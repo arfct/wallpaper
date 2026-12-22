@@ -1,0 +1,247 @@
+diff --git a/apple/AlchemyKit/Package.swift b/apple/AlchemyKit/Package.swift
+index 6be759230b9d04f00d56ab806be197e2ed5d3553..e167bb61e9e0cbde2c0abd1d36fa3197b26cd491 100644
+--- a/apple/AlchemyKit/Package.swift
++++ b/apple/AlchemyKit/Package.swift
+@@ -46,6 +46,10 @@ let package = Package(
+         // from Contacts, and the matcher that ranks them by every name they
+         // go by, with no Contacts framework, so the share extension links it too.
+         .library(name: "AlchemyPeople", targets: ["AlchemyPeople"]),
++        // Plan 49's wallpaper: the colors, the gradient and the photo's wash,
++        // ported from Android's ColorWallpaper and PhotoWash and held to them
++        // by fixtures/wallpaper. Pixels only; the app sets the picture.
++        .library(name: "AlchemyWallpaper", targets: ["AlchemyWallpaper"]),
+     ],
+     targets: [
+         .target(name: "AlchemyRanking"),
+@@ -113,5 +117,7 @@ let package = Package(
+             name: "AlchemyPeopleTests",
+             dependencies: ["AlchemyPeople", "AlchemyRanking"]
+         ),
++        .target(name: "AlchemyWallpaper"),
++        .testTarget(name: "AlchemyWallpaperTests", dependencies: ["AlchemyWallpaper"]),
+     ]
+ )
+diff --git a/apple/AlchemyKit/Sources/AlchemySources/SystemCommandsSource.swift b/apple/AlchemyKit/Sources/AlchemySources/SystemCommandsSource.swift
+index e90e77aaa8b25df5eb0ed3495c26d6a1c1590437..b33d0ad224b61be0a261292e53e76a473312222f 100644
+--- a/apple/AlchemyKit/Sources/AlchemySources/SystemCommandsSource.swift
++++ b/apple/AlchemyKit/Sources/AlchemySources/SystemCommandsSource.swift
+@@ -6,7 +6,7 @@ import AlchemyCatalog
+ /// app's (`SystemCommands` in Quicksilver), since it takes Apple events,
+ /// `pmset`, or the workspace.
+ public enum SystemCommand: String, CaseIterable, Sendable {
+-    case restart, shutDown, logOut, sleep, sleepDisplays, lockScreen, screenSaver, emptyTrash, ejectAll
++    case restart, shutDown, logOut, sleep, sleepDisplays, lockScreen, screenSaver, emptyTrash, ejectAll, wallpaper
+ 
+     public var name: String {
+         switch self {
+@@ -19,6 +19,7 @@ public enum SystemCommand: String, CaseIterable, Sendable {
+         case .screenSaver: "Start Screen Saver"
+         case .emptyTrash: "Empty Trash"
+         case .ejectAll: "Eject All Disks"
++        case .wallpaper: "Quicksilver Wallpaper"
+         }
+     }
+ 
+@@ -34,6 +35,7 @@ public enum SystemCommand: String, CaseIterable, Sendable {
+         case .screenSaver: ["Screensaver"]
+         case .emptyTrash: ["Trash"]
+         case .ejectAll: ["Eject", "Unmount"]
++        case .wallpaper: ["Wallpaper", "Desktop Picture", "Background"]
+         }
+     }
+ 
+@@ -47,6 +49,7 @@ public enum SystemCommand: String, CaseIterable, Sendable {
+         case .screenSaver: "Starts it now"
+         case .emptyTrash: "Through Finder"
+         case .ejectAll: "Removable disks and disk images"
++        case .wallpaper: "A color, a gradient, or a photo"
+         }
+     }
+ 
+@@ -62,6 +65,7 @@ public enum SystemCommand: String, CaseIterable, Sendable {
+         case .screenSaver: "sparkles.tv"
+         case .emptyTrash: "trash"
+         case .ejectAll: "eject"
++        case .wallpaper: "photo.on.rectangle"
+         }
+     }
+ 
+diff --git a/apple/AlchemyKit/Tests/AlchemySourcesTests/SystemCommandsSourceTests.swift b/apple/AlchemyKit/Tests/AlchemySourcesTests/SystemCommandsSourceTests.swift
+index 09739ae37f6ef41a43439863e4dad83a82856587..573e34743d59e5c08b6e6492252ca37fb5820318 100644
+--- a/apple/AlchemyKit/Tests/AlchemySourcesTests/SystemCommandsSourceTests.swift
++++ b/apple/AlchemyKit/Tests/AlchemySourcesTests/SystemCommandsSourceTests.swift
+@@ -20,7 +20,7 @@ struct SystemCommandsSourceTests {
+         ("restart", "Restart"), ("reboot", "Restart"), ("shut", "Shut Down"), ("power off", "Shut Down"),
+         ("log out", "Log Out"), ("sign out", "Log Out"), ("lock", "Lock Screen"), ("empty", "Empty Trash"),
+         ("trash", "Empty Trash"), ("eject", "Eject All Disks"), ("screen saver", "Start Screen Saver"),
+-        ("sleep d", "Sleep Displays"),
++        ("sleep d", "Sleep Displays"), ("wallpaper", "Quicksilver Wallpaper"),
+     ])
+     func ranksFirst(query: String, expected: String) async throws {
+         let objects = try await SystemCommandsSource().objects()
+diff --git a/apple/Quicksilver/Sources/Actions.swift b/apple/Quicksilver/Sources/Actions.swift
+index 0aea65ec09b3e37c1c0ffeaccbda44e49658d9e7..7adf06170585e0be8857143c3cc6eb87db69977d 100644
+--- a/apple/Quicksilver/Sources/Actions.swift
++++ b/apple/Quicksilver/Sources/Actions.swift
+@@ -67,8 +67,12 @@ struct Action: Identifiable, Hashable {
+         // Open on the Shelf lists its items.
+         Action(id: "openShelf", name: "Show Items", systemImage: "tray.full", applies: { $0.isShelf }) { _ in ShelfStore.shared.onOpen?() },
+     ] + editionActions + [
++        // The wallpaper's window ends nothing, so unlike Run it does not wait for "yes" by voice.
++        Action(id: "openWallpaper", name: "Open", systemImage: "photo.on.rectangle", applies: { $0.id == SystemCommand.wallpaper.id }) { object in
++            SystemCommands.run(object)
++        },
+         // Listed before Copy Name so it is a command's default action.
+-        Action(id: "run", name: "Run", systemImage: "play", applies: { $0.isSystemCommand }) { object in
++        Action(id: "run", name: "Run", systemImage: "play", applies: { $0.isSystemCommand && $0.id != SystemCommand.wallpaper.id }) { object in
+             SystemCommands.run(object)
+         },
+         // Listed before Switch to Tab so a Slack conversation, tab or page,
+diff --git a/apple/Quicksilver/Sources/AgentHub.swift b/apple/Quicksilver/Sources/AgentHub.swift
+index 37df889c9aa69377a9af3417ad9e0c086b16c0e3..b0b1f09f74225e4e6dc7eedba77040fa240b45c5 100644
+--- a/apple/Quicksilver/Sources/AgentHub.swift
++++ b/apple/Quicksilver/Sources/AgentHub.swift
+@@ -31,10 +31,10 @@ final class AgentHub {
+     static let shared = AgentHub(keeping: sharedKeeping)
+ 
+     /// The Keychain, but memory for a Debug offscreen render
+-    /// (`--render-accounts`), which must not stop on a keychain prompt.
++    /// (`--render-accounts`, `--render-wallpaper`), which must not stop on a keychain prompt.
+     private static var sharedKeeping: AgentKeeping {
+         #if DEBUG
+-        if CommandLine.arguments.contains("--render-accounts") { return MemoryAgentKeeping() }
++        if CommandLine.arguments.contains("--render-accounts") || CommandLine.arguments.contains("--render-wallpaper") { return MemoryAgentKeeping() }
+         #endif
+         return KeychainAgentKeeping()
+     }
+diff --git a/apple/Quicksilver/Sources/AppDelegate.swift b/apple/Quicksilver/Sources/AppDelegate.swift
+index a15abff4f65d92aaa35227b5f41c29adb9a65b72..7c36ef8fa7ebdbec51a428c0a28cd60c323993c2 100644
+--- a/apple/Quicksilver/Sources/AppDelegate.swift
++++ b/apple/Quicksilver/Sources/AppDelegate.swift
+@@ -43,7 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
+     }
+ 
+     /// Arguments that drive the build from a terminal, which shows nothing on its own.
+-    private static let scriptedArguments = ["--dump", "--render", "--rank", "--sites", "--show", "--settings", "--install-extension", "--render-monochrome", "--render-catalog", "--continue", "--render-voice", "--render-accounts"]
++    private static let scriptedArguments = ["--dump", "--render", "--rank", "--sites", "--show", "--settings", "--install-extension", "--render-monochrome", "--render-catalog", "--continue", "--render-voice", "--render-accounts", "--render-wallpaper"]
+     private var launchedAsLoginItem = false
+     private var scriptedArgumentsPresent: Bool { CommandLine.arguments.contains(where: Self.scriptedArguments.contains) }
+ 
+@@ -169,6 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
+                 self.model.query = text
+             }
+             SentItems.shared.start()
++            MacWallpaper.shared.start()
+             MacHandoff.shared.start(model: model)
+         }
+         // The first launch opens Setup's window, which asks for each
+@@ -383,6 +384,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
+                 NSApplication.shared.terminate(nil)
+             }
+             #endif
++            #if DEBUG
++            if let index = arguments.firstIndex(of: "--render-wallpaper"), arguments.indices.contains(index + 1) {
++                // `--render-wallpaper <folder>`: the wallpaper's window on sample colors and a sample photo, light and dark, offscreen; sets nothing.
++                let folder = URL(fileURLWithPath: arguments[index + 1])
++                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
++                print(await WallpaperRender.render(into: folder).map(\.path).joined(separator: "\n"))
++                NSApplication.shared.terminate(nil)
++            }
++            #endif
+             if arguments.contains("--settings") {
+                 PanelController.showSettings()
+             }
+@@ -751,7 +761,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
+     }
+ 
+     private static func isSettings(_ window: NSWindow) -> Bool {
+-        window.identifier == SetupWindow.identifier || window.identifier?.rawValue.contains("Settings") == true
++        window.identifier == SetupWindow.identifier || window.identifier == WallpaperWindow.identifier || window.identifier?.rawValue.contains("Settings") == true
+             // FeedbackKit's sheet (Feedback.windowIdentifier) is a window of its own, so it gets the Dock icon too.
+             || window.identifier?.rawValue == "com.artifact.feedback.window"
+     }
+diff --git a/apple/Quicksilver/Sources/SystemCommands.swift b/apple/Quicksilver/Sources/SystemCommands.swift
+index 38c06fa7b6ab694e017b6f8312c572201663f9b4..388244da756121d8717f107c0a716dd77eb8b2a7 100644
+--- a/apple/Quicksilver/Sources/SystemCommands.swift
++++ b/apple/Quicksilver/Sources/SystemCommands.swift
+@@ -30,6 +30,7 @@ enum SystemCommands {
+             NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: "/System/Library/CoreServices/ScreenSaverEngine.app"), configuration: NSWorkspace.OpenConfiguration())
+         case .emptyTrash: emptyTrash()
+         case .ejectAll: ejectAll()
++        case .wallpaper: Task { @MainActor in WallpaperWindow.show() }
+         }
+     }
+ 
+diff --git a/apple/Quicksilver/project.yml b/apple/Quicksilver/project.yml
+index f5d25f10e4c377ef68d8b21b10c712dba153bffc..75d76ea0efd13e7fb48710614a33664c073daae1 100644
+--- a/apple/Quicksilver/project.yml
++++ b/apple/Quicksilver/project.yml
+@@ -125,6 +125,7 @@ schemes:
+         - package: AlchemyKit/AlchemyAgentsTests
+         - package: AlchemyKit/AlchemyLinkTests
+         - package: AlchemyKit/AlchemyVoiceTests
++        - package: AlchemyKit/AlchemyWallpaperTests
+     archive:
+       config: Release
+   Quicksilver Pro:
+@@ -144,6 +145,7 @@ schemes:
+         - package: AlchemyKit/AlchemyAgentsTests
+         - package: AlchemyKit/AlchemyLinkTests
+         - package: AlchemyKit/AlchemyVoiceTests
++        - package: AlchemyKit/AlchemyWallpaperTests
+     archive:
+       config: Release
+   # The phone app and its tests, which run inside it on a simulator. Not part
+@@ -233,6 +235,9 @@ targetTemplates:
+       # Plans 16 and 30's voice rules: control words, the shelf, slots from keys and voice.
+       - package: AlchemyKit
+         product: AlchemyVoice
++      # Plan 49's wallpaper: the colors and the photo's wash, as Android draws them.
++      - package: AlchemyKit
++        product: AlchemyWallpaper
+     info:
+       # `path` is each target's own: the editions' Info.plists differ.
+       properties:
+diff --git a/apple/README.md b/apple/README.md
+index a64b08423d636834a558fd7792f02e3bc686fc48..e10101c2f9766c7df1f7ca2d9e712211a954b194 100644
+--- a/apple/README.md
++++ b/apple/README.md
+@@ -40,7 +40,7 @@ History comes from the same browsers, default first: in Quicksilver Pro, from a
+ 
+ Menu commands come from the app that was frontmost when the panel opened, read through Accessibility each time it opens and only once Accessibility is allowed; without it the source is empty and Settings › Search opens the Accessibility pane. Every enabled item is a result, named by its title, labeled with its path (`File › Export…`) so either can be typed, and shown with the app's icon and its shortcut. The Apple menu, separators, disabled items, and items under a disabled submenu are left out; an app gets 0.25 seconds to answer each request and the walk stops at 3,000 commands. Here Safari's 884 to 887 commands took 225 to 450 ms over four reads. A command's default action, Choose, activates the app and presses the item. Commands are remembered as abbreviations per app and path, so a learned abbreviation finds the same command the next time the panel opens over that app; commands of the previous app are not offered while the menus re-read. Items an app greys out while it is in the background, such as TextEdit's Format menu, are read while it is in front, which is when the panel opens over it.
+ 
+-The Mac's own commands are in the catalog too: Restart, Shut Down, Log Out, Sleep, Sleep Displays, Lock Screen, Start Screen Saver, Empty Trash, and Eject All Disks, each found by its name or a common other name ("reboot", "power off", "sign out", "lock", "trash", "eject"), with Run as its default action (`SystemCommands.swift`, `SystemCommandsSource` in AlchemySources). Restart, Shut Down, and Log Out send loginwindow the Apple events for the Apple menu's own confirmation (`rrst`, `rsdn`, `logo`), so nothing ends without a second click there; Sleep and Sleep Displays run `pmset sleepnow` and `displaysleepnow`; Lock Screen calls the login framework's `SACLockScreenImmediate`, falling back to sleeping the displays; Start Screen Saver opens ScreenSaverEngine; Empty Trash asks Finder (`empty trash`), which needs Automation for Finder; Eject All Disks unmounts and ejects every ejectable or removable volume. Both editions have them since 2026-11-22. In the App Sandbox, ejecting works and `pmset` runs; an Apple event reached loginwindow with no entitlement, and reaches Finder only through `com.apple.security.temporary-exception.apple-events` naming `com.apple.finder`, which the store target carries for Empty Trash and App Review has not yet seen. The store edition's Lock Screen only sleeps the displays, since the lock is a private symbol its binary leaves out. Nothing asks for Automation ahead of time: macOS asks the first time a command sends loginwindow or Finder an event ([research 15](../research/15-editions-what-works.md)). Settings › Search can turn them off. None has been run on a Mac yet: each ends a session, sleeps, locks, or deletes on the Mac it runs on.
++The Mac's own commands are in the catalog too: Restart, Shut Down, Log Out, Sleep, Sleep Displays, Lock Screen, Start Screen Saver, Empty Trash, Eject All Disks, and Quicksilver Wallpaper, each found by its name or a common other name ("reboot", "power off", "sign out", "lock", "trash", "eject"), with Run as its default action (`SystemCommands.swift`, `SystemCommandsSource` in AlchemySources). Restart, Shut Down, and Log Out send loginwindow the Apple events for the Apple menu's own confirmation (`rrst`, `rsdn`, `logo`), so nothing ends without a second click there; Sleep and Sleep Displays run `pmset sleepnow` and `displaysleepnow`; Lock Screen calls the login framework's `SACLockScreenImmediate`, falling back to sleeping the displays; Start Screen Saver opens ScreenSaverEngine; Empty Trash asks Finder (`empty trash`), which needs Automation for Finder; Eject All Disks unmounts and ejects every ejectable or removable volume. Both editions have them since 2026-11-22. In the App Sandbox, ejecting works and `pmset` runs; an Apple event reached loginwindow with no entitlement, and reaches Finder only through `com.apple.security.temporary-exception.apple-events` naming `com.apple.finder`, which the store target carries for Empty Trash and App Review has not yet seen. The store edition's Lock Screen only sleeps the displays, since the lock is a private symbol its binary leaves out. Nothing asks for Automation ahead of time: macOS asks the first time a command sends loginwindow or Finder an event ([research 15](../research/15-editions-what-works.md)). Settings › Search can turn them off. None of those has been run on a Mac yet: each ends a session, sleeps, locks, or deletes on the Mac it runs on. Quicksilver Wallpaper opens a window instead, its action Open: a color, a gradient or a photo washed with them, set on each display and, while Quicksilver runs, on each Space as it is entered ([plan 49](../plans/49-quicksilver-wallpaper.md), On the Mac; `MacWallpaper.swift`, `WallpaperWindow.swift`).
+ 
+ The comma gathers objects into the object pane, as Quicksilver's comma trick did (`QSCollectingSearchObjectView`). With a result selected, a comma (read by character, so it is the comma on any layout) adds it to the collection, remembers what found it, and empties the field for the next search; the same object is added once. The collection is shown as tokens in the search field before the typed text: icon and name while there are one or two, icons alone from three, and from eight the first six and a count; clicking a token takes it out, and Delete on an empty search takes the last one back. Between searches the object pane fans the last three, newest in front, and a badge on the pane counts what the command will act on: the collection, then the selected result when it is not already in it, as upstream merged them. The label names them all ("Safari, Mail, and Notes"). The action pane offers only actions that apply to every object, and Return runs the action on each, or once for all of them where the action takes a collection: Copy Name and Copy Address copy one line per object. Escape empties the field, then the collection, then closes the panel.
+ 
+@@ -60,6 +60,7 @@ Debug arguments, for a build run from a terminal or `open --args`:
+ - `--settings` opens the Settings window.
+ - `--render-catalog <folder>` draws Settings › Search and its Google Drive page, light and dark, offscreen, writes them to the folder, and exits.
+ - `--render-accounts <folder>` (Debug) draws Settings › Accounts with sample accounts and with none, Add Account (with sample finds on this Mac, so every option shows), an account's page, the Paseo page, and Settings › Agents with its From Accounts section, light and dark, offscreen, and exits. The store edition's Debug build is sandboxed, so give it a folder in its container.
++- `--render-wallpaper <folder>` (Debug) draws the wallpaper window on its first colors, a gradient with a middle color, and a photo, light and dark, offscreen, and exits. It sets nothing.
+ - `--render-monochrome <folder>` (Quicksilver Pro) draws Settings › Web and each of its pages, light and dark, each in a NavigationStack pushed to it, to `browser[-page]-light|dark.png` on scratch settings and sample rules, and the ⌘L/⌘T command bar in each state and both placements to `command-bar-*.png` on sample history, then quits.
+ - `--render-action <text>` (with `--render`) draws the action pane searched for `<text>`; `--render-send` offers Send to Phone in a build not signed for CloudKit, to draw it (plan 25).
+ - `--continue <address> [--face chat|summary --tab <id>]` prints what the Mac would do with a tab handed off from the phone, and quits without opening anything (plan 25).
+diff --git a/plans/49-quicksilver-wallpaper.md b/plans/49-quicksilver-wallpaper.md
+index 08f296be64e1c30815dd104df1b2ee4b2d8e225b..dbe51c01f317e9564a1273f73242d778f55ec1ce 100644
+--- a/plans/49-quicksilver-wallpaper.md
++++ b/plans/49-quicksilver-wallpaper.md
+@@ -124,6 +124,17 @@ One Wallpaper sheet holds both: Color or Photo at its top, then the same swatche
+ - Then the sheet lost more (Nicholas). The Saturation slider is gone: the colors chosen are how vivid the result is, and a saturation kept from before stays as it was. The blend menu drops None and Soft overlay and reads Blend (Tint renamed), Duotone, Multiply, Screen, Soft light, Hard light, Color; Strength at 0 is the photo bare, and a photo kept bare opens as Blend at 0. Wallpapers kept with None or Soft overlay still read. The photo and blend buttons are filled only while their menu is open. The middle color's hint row and its Remove button are gone: a swipe sideways on its dot removes it, and TalkBack has it as an action.
+ - The alternatives rendered for the choice: the square drawn as a disc, the gamut's true slice at one chroma scale, and hue wheels.
+ 
++## On the Mac (2026-12-22)
++
++Nicholas chose a command in the Mac app over a separate wallpaper app or a page on the web, with the Mac first.
++
++- The command is Quicksilver Wallpaper, among the Mac's own commands, in both editions. It opens a window with the sheet's preview, dots, Okhsv field and hue strip, and the photo's blend and strength. The photo comes from a file. There is no tilt, live preview on the desktop, or ink: the Mac's picture is still.
++- The colors and the washes are a Swift port, `AlchemyWallpaper` in AlchemyKit. `fixtures/wallpaper/golden.json` holds pictures drawn by the Kotlin, and both sides' tests are held to it, the Swift within one 8-bit step. The kept line has the same format as Android's; nothing syncs it.
++- The picture is a Display P3 PNG at each display's pixels, set with `NSWorkspace.setDesktopImageURL`. That reaches a display's current Space alone, and macOS has no public call for all of them. Set on every Space, on at first, sets the others as they are entered, while Quicksilver runs.
++- Another picture chosen in System Settings stops that. It is noticed on leaving System Settings, by the picture having changed on the same Space. A choice made there and followed by a change of Space before leaving is not noticed, nor is one made outside System Settings, such as Finder's Set Desktop Picture; turning Set on every Space off stops it in those cases.
++- `--render-wallpaper <folder>` (Debug) draws the window offscreen and sets nothing.
++- Not run yet: setting the picture on a Mac, changing Spaces with it, more than one display, and the App Sandbox, where macOS has to read the picture from the app's container.
++
+ ## Costs
+ 
+ - Setting it replaces the phone maker's wallpaper and its effects.
