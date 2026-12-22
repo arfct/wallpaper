@@ -11,26 +11,52 @@ enum WallpaperWindow {
 
     static func show() {
         if window == nil {
-            let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
-            window.title = "Quicksilver Wallpaper"
-            window.identifier = identifier
-            window.isReleasedWhenClosed = false
-            window.collectionBehavior = [.moveToActiveSpace]
-            self.window = window
+            window = make()
         }
         guard let window else { return }
         if !window.isVisible {
             let screen = NSScreen.main
             let shape = screen.map { $0.frame.width / $0.frame.height } ?? 1.6
-            let host = NSHostingController(rootView: WallpaperEditor(model: WallpaperEditorModel(MacWallpaper.shared.kept()), shape: shape) { window.close() })
-            // The window follows the editor's height: a photo adds a row.
-            host.sizingOptions = [.preferredContentSize]
-            window.contentViewController = host
-            window.setContentSize(host.view.fittingSize)
+            fill(window, model: WallpaperEditorModel(MacWallpaper.shared.kept()), shape: shape)
             window.center()
         }
         PanelController.activateForWindow()
         window.makeKeyAndOrderFront(nil)
+    }
+
+    static func make() -> NSWindow {
+        let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.title = "Quicksilver Wallpaper"
+        window.identifier = identifier
+        window.isReleasedWhenClosed = false
+        window.collectionBehavior = [.moveToActiveSpace]
+        return window
+    }
+
+    static func fill(_ window: NSWindow, model: WallpaperEditorModel, shape: CGFloat) {
+        let editor = WallpaperEditor(model: model, shape: shape) { [weak window] in window?.close() }
+            // The window follows the editor's height: a photo adds a row. It is resized on the next turn of the
+            // main queue, never by constraints: those resize it inside AppKit's layout pass, where SwiftUI asking
+            // for another update throws.
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                DispatchQueue.main.async { [weak window] in
+                    if let window { resize(window, to: size) }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        let host = NSHostingView(rootView: editor)
+        let size = host.fittingSize
+        host.sizingOptions = []
+        window.contentView = host
+        window.setContentSize(size)
+    }
+
+    /// Keeps the title bar where it is.
+    private static func resize(_ window: NSWindow, to size: CGSize) {
+        guard size.width > 0, size.height > 0, let now = window.contentView?.frame.size, now != size else { return }
+        var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: size))
+        frame.origin = NSPoint(x: window.frame.minX, y: window.frame.maxY - frame.height)
+        window.setFrame(frame, display: true)
     }
 }
 
@@ -475,16 +501,27 @@ enum WallpaperRender {
         var written: [URL] = []
         for (name, make) in [("wallpaper-first", first), ("wallpaper-custom", custom), ("wallpaper-photo", duotone)] {
             for dark in [false, true] {
-                let controller = NSHostingController(rootView: WallpaperEditor(model: make(), shape: 1.6) {}.background(Color(nsColor: .windowBackgroundColor)).environment(\.colorScheme, dark ? .dark : .light))
-                controller.sizingOptions = [.preferredContentSize]
-                let host = controller.view
-                let window = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 10, height: 10), styleMask: .borderless, backing: .buffered, defer: false)
+                // The command's own window, unseen: a borderless stand-in once hid a crash in how this one is sized.
+                let model = make()
+                let window = WallpaperWindow.make()
+                window.alphaValue = 0
                 window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-                window.contentViewController = controller
-                window.setContentSize(host.fittingSize)
+                WallpaperWindow.fill(window, model: model, shape: 1.6)
+                window.center()
                 window.orderFrontRegardless()
                 // Suspended rather than spinning the run loop, so the preview's own task can draw.
-                try? await Task.sleep(for: .seconds(2))
+                try? await Task.sleep(for: .seconds(1))
+                // A photo adds a row and removing it takes the row away, so the window is resized while it is up.
+                let had = model.photo
+                let before = window.frame.height
+                if had == nil, let photo { model.load(photo) } else { model.removePhoto() }
+                try? await Task.sleep(for: .seconds(0.5))
+                let between = window.frame.height
+                if let had { model.load(had) } else { model.removePhoto() }
+                try? await Task.sleep(for: .seconds(1))
+                print("\(name) \(dark ? "dark" : "light") heights: \(before) \(between) \(window.frame.height)")
+                // The frame view, which draws the title bar and the background.
+                guard let host = window.contentView?.superview else { continue }
                 let url = folder.appendingPathComponent("\(name)-\(dark ? "dark" : "light").png")
                 if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
                     host.cacheDisplay(in: host.bounds, to: rep)
