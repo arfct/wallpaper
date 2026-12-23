@@ -1,6 +1,6 @@
 # Quicksilver Wallpaper
 
-A standalone Mac app (bundle id `com.artifact.quicksilver.wallpaper`) that adds a Quicksilver wallpaper to System Settings › Wallpaper. The app's window is its settings: the colors, a photo and its blend, and the motion (Still, Drift or Hue) with its duration. Quicksilver isn't needed.
+A standalone Mac app (bundle id `com.artifact.quicksilver.wallpaper`) that adds a row of Quicksilver wallpapers to System Settings › Wallpaper: Custom, and the presets Ink, Paper, Clay, Ocean, Fern and Berry. Each has Motion and Duration rows in the pane, and Custom has its colors there too. The app's window sets the Custom tile: the colors, a photo and its blend, and the motion (Still, Drift or Hue) with its duration. Right-click the Custom tile and choose Customize… to open it. The app has no Dock icon. Quicksilver isn't needed.
 
 - `App/` is the window. Its editor began as a copy of Quicksilver's `WallpaperWindow.swift`.
 - `Extension/` is a `com.apple.wallpaper` extension, which WallpaperAgent runs whether or not the app is open.
@@ -14,14 +14,16 @@ The colors and washes come from AlchemyKit's `AlchemyWallpaper`. A photo is alwa
     xcodebuild -project QuicksilverWallpaper.xcodeproj -scheme QuicksilverWallpaper -configuration Release -derivedDataPath build build
     open "build/Build/Products/Release/Quicksilver Wallpaper.app"
 
-Then choose Quicksilver in System Settings › Wallpaper. If it isn't listed, quit System Settings and open it again. Logs: `log stream --predicate 'subsystem == "com.artifact.quicksilver.wallpaper"'`.
+Then choose a tile under Quicksilver in System Settings › Wallpaper. If it isn't listed, quit System Settings and open it again. Logs: `log stream --predicate 'subsystem == "com.artifact.quicksilver.wallpaper"'`.
 
 ## Limits
 
 - The extension point and its classes are private API. A macOS update can break them, and App Review Guideline 2.5.1 allows only public APIs, so this can't go to the Mac App Store.
 - The private-API plumbing follows Aerial's wallpaper extension, MIT: `Extension/LICENSE-Aerial`.
 
-## Checked on 2026-12-22, macOS 27.2.1
+## Checked on 2026-12-23, macOS 27.2.1
 
-- The extension loads and System Settings lists it with its thumbnail. A change of motion in the window reaches the extension.
-- Not checked: choosing it, so it hasn't been seen on a desktop, the Lock Screen or the screen saver; the photo file picker; CPU and GPU use; sleep and wake; more than one display; a Developer ID build and notarization.
+- System Settings lists the tiles. Ink, chosen there, draws on the desktop.
+- WallpaperAgent takes the still image of Ink and finishes its export without an exception. The exported picture itself hasn't been looked at.
+- Customize…, chosen through accessibility, opens the app in front. A right-click by hand hasn't been tried.
+- Not checked: the Lock Screen and the screen saver; the photo file picker; CPU and GPU use; sleep and wake; more than one display; a Developer ID build and notarization.

@@ -5,6 +5,8 @@ struct WallpaperApp: App {
     @NSApplicationDelegateAdaptor private var delegate: Delegate
 
     final class Delegate: NSObject, NSApplicationDelegate {
+        /// With no Dock icon, the window has to come forward by itself.
+        func applicationDidFinishLaunching(_ notification: Notification) { NSApp.activate(ignoringOtherApps: true) }
         func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     }
 

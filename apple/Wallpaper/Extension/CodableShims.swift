@@ -101,6 +101,7 @@ struct SettingsItem: Codable, Equatable {
     var showInTopLevel: Bool
     var sortOrder: Int
     var disposability: Disposability
+    var contextMenu: ContextMenu?
 }
 
 /// WallpaperSettingsItem.ContentBadge — cases: none, video, dynamic
@@ -225,13 +226,37 @@ struct ChoiceDescriptor: Codable, Equatable {
     var options: [WallpaperOption]
 }
 
-/// PLACEHOLDER — never populate. Apple decodes `options` as
-/// `[WallpaperOptionEnum]` (a one-key enum container per element), and
-/// this empty struct encodes as `{}`, which the real decoder rejects
-/// ("Invalid number of keys found, expected one"). Production always
-/// sends `options: []`, which decodes fine; the ABI canary test pins
-/// both facts (CodableShimsABITests).
-struct WallpaperOption: Codable, Equatable {}
+/// `WallpaperTypes.WallpaperOptionEnum`: a row of the pane's settings box.
+indirect enum WallpaperOption: Codable, Equatable {
+    struct Picker: Codable, Equatable {
+        enum Entry: Codable, Equatable { case item(Item) }
+        struct Item: Codable, Equatable {
+            var id: String
+            var localizedName: String
+            var isDownloaded: Bool
+        }
+        var id: String
+        var localizedLabel: String
+        var defaultValueID: String
+        var items: [Entry]
+    }
+
+    struct Color: Codable, Equatable {
+        var id: String
+        var localizedLabel: String
+        var defaultColor: PaneColor
+    }
+
+    struct Group: Codable, Equatable {
+        var id: String
+        var localizedLabel: String
+        var options: [WallpaperOption]
+    }
+
+    case picker(Picker)
+    case color(Color)
+    case group(Group)
+}
 
 struct ChoiceProviderID: Codable, Equatable {
     var rawValue: String
@@ -281,8 +306,10 @@ struct ContextMenu: Codable, Equatable {
 }
 
 struct ContextMenuItem: Codable, Equatable {
-    var identifier: String
-    var name: String
+    struct ID: Codable, Equatable { var id: String }
+    var id: ID
+    var localizedTitle: String
+    var isDestructive = false
 }
 
 enum EmptyCodingKeys: CodingKey {}

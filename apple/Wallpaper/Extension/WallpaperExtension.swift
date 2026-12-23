@@ -15,7 +15,6 @@ final class WallpaperExtension: NSObject, AppExtension {
         super.init()
         let ok = dlopen("/System/Library/PrivateFrameworks/WallpaperExtensionKit.framework/WallpaperExtensionKit", RTLD_LAZY) != nil
         debugLog("INIT pid=\(getpid()) framework=\(ok)")
-        patchSnapshotEncode()
         let center = CFNotificationCenterGetDarwinNotifyCenter()
         CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in DispatchQueue.main.async { Hosted.reload() } },
                                         WallpaperStore.changed as CFString, nil, .deliverImmediately)
@@ -23,27 +22,17 @@ final class WallpaperExtension: NSObject, AppExtension {
     }
 
     var configuration: some AppExtensionConfiguration { Config() }
-
-    /// The system's encode wants exactly NSXPCCoder, and XPC hands it a subclass.
-    private func patchSnapshotEncode() {
-        let sel = NSSelectorFromString("encodeWithCoder:")
-        guard let cls = objc_getClass("WallpaperSnapshotXPC") as? AnyClass,
-              let method = class_getInstanceMethod(cls, sel), let coderClass = NSClassFromString("NSXPCCoder") else {
-            return debugLog("snapshot patch: class or method missing")
-        }
-        typealias Encode = @convention(c) (AnyObject, Selector, NSCoder) -> Void
-        let original = unsafeBitCast(method_getImplementation(method), to: Encode.self)
-        let block: @convention(block) (AnyObject, NSCoder) -> Void = { obj, coder in
-            let was: AnyClass = object_getClass(coder)!
-            object_setClass(coder, coderClass)
-            original(obj, sel, coder)
-            object_setClass(coder, was)
-        }
-        method_setImplementation(method, imp_implementationWithBlock(block))
-    }
 }
 
 struct Config: AppExtensionConfiguration {
+    /// WallpaperAgent's connection, to send it new tiles.
+    private static weak var latest: NSXPCConnection?
+
+    static func sendTiles() {
+        guard let models = Picker.models(), let agent = latest?.remoteObjectProxyWithErrorHandler({ debugLog("TILES not sent: \($0)") }) as? any WallpaperExtensionProxyXPCProtocol else { return }
+        agent.updateSettingsViewModels(models) { debugLog("TILES sent, error=\(String(describing: $0))") }
+    }
+
     func accept(connection: NSXPCConnection) -> Bool {
         debugLog("ACCEPT from pid=\(connection.processIdentifier)")
         let exported = NSXPCInterface(with: (any WallpaperExtensionXPCProtocol).self)
@@ -89,6 +78,7 @@ struct Config: AppExtensionConfiguration {
         connection.interruptionHandler = { debugLog("XPC interrupted") }
         connection.invalidationHandler = { debugLog("XPC invalidated") }
         connection.resume()
+        Config.latest = connection
         return true
     }
 }
@@ -103,21 +93,26 @@ final class Hosted {
     var scale: CGFloat
     /// The display is off or covered.
     var suspended: Bool
+    let tile: PaneTile
+    let values: PaneValues
 
-    init(context: CAContext, size: CGSize, scale: CGFloat, suspended: Bool) {
+    init(context: CAContext, size: CGSize, scale: CGFloat, suspended: Bool, tile: PaneTile, values: PaneValues) {
+        self.tile = tile
+        self.values = values
         self.context = context
         self.size = size
         self.scale = scale
         self.suspended = suspended
     }
 
-    func draw(_ kept: WallpaperStore.Kept) { drawing.show(kept, size: size, scale: scale, moving: !suspended) }
+    func draw() { drawing.show(tile.kept(values), size: size, scale: scale, moving: !suspended) }
 
     static func reload() {
         let kept = WallpaperStore.load()
         debugLog("RELOAD \(ColorWallpaper.write(kept.spec)) \(kept.motion.rawValue) \(kept.seconds) on \(hosted.count)")
-        for h in hosted.values { h.draw(kept) }
+        for h in hosted.values { h.draw() }
         CATransaction.flush()
+        Config.sendTiles()
     }
 }
 
@@ -167,8 +162,12 @@ final class Handler: NSObject, WallpaperExtensionXPCProtocol {
                 debugLog("ACQUIRE failed: no context")
                 return reply(nil, NSError(domain: "QuicksilverWallpaper", code: 1))
             }
-            let shown = Hosted(context: context, size: d.size, scale: d.scale, suspended: state(request).contains("activityState=suspended"))
-            shown.draw(WallpaperStore.load())
+            let descriptor = inner(request).flatMap { Mirror(reflecting: $0).children.first { $0.label == "descriptor" }?.value }
+            let (tile, values) = PaneValues.read(descriptor)
+            debugLog("TILE \(tile.id) values=\(values.values.keys.sorted()) motion=\(values.motion?.rawValue ?? "-") seconds=\(values.seconds ?? 0)")
+            if tile == .custom, !state(request).contains("isPreview=true") { debugLog("pane saved=\(values.saveCustom())") }
+            let shown = Hosted(context: context, size: d.size, scale: d.scale, suspended: state(request).contains("activityState=suspended"), tile: tile, values: values)
+            shown.draw()
             context.layer = shown.drawing.root
             CATransaction.flush()
             hosted[key(id)] = shown
@@ -188,7 +187,7 @@ final class Handler: NSObject, WallpaperExtensionXPCProtocol {
                 h.size = d.size
                 h.scale = d.scale
                 h.suspended = state(request).contains("activityState=suspended")
-                h.draw(WallpaperStore.load())
+                h.draw()
                 CATransaction.flush()
             }
             reply(nil)
@@ -205,9 +204,9 @@ final class Handler: NSObject, WallpaperExtensionXPCProtocol {
 
     func snapshot(withId id: Any?, reply: @escaping (Any?, (any Error)?) -> Void) {
         debugLog("SNAPSHOT \(key(id))")
-        let shown = DispatchQueue.main.sync { hosted[key(id)].map { ($0.size, $0.scale) } } ?? (CGSize(width: 1512, height: 948), 1)
+        let shown = DispatchQueue.main.sync { hosted[key(id)].map { ($0.size, $0.scale, $0.tile.kept($0.values)) } } ?? (CGSize(width: 1512, height: 948), 1, WallpaperStore.load())
         let (w, h) = (max(Int(shown.0.width * shown.1), 1), max(Int(shown.0.height * shown.1), 1))
-        guard let image = WallpaperLayer.still(WallpaperStore.load(), width: w, height: h),
+        guard let image = WallpaperLayer.still(shown.2, width: w, height: h),
               let surface = IOSurface(properties: [.width: w, .height: h, .bytesPerElement: 4, .pixelFormat: 0x4247_5241]),
               let cls = objc_getClass("WallpaperSnapshotXPC") as? AnyClass, let raw = class_createInstance(cls, 0) else { return reply(nil, NSError(domain: "QuicksilverWallpaper", code: 2)) }
         surface.lock(options: [], seed: nil)
@@ -228,8 +227,16 @@ final class Handler: NSObject, WallpaperExtensionXPCProtocol {
     func addChoiceRequest(withChoiceRequest r: Any?, onBehalfOfProcess p: Any?, reply: @escaping (Any?, (any Error)?) -> Void) { reply(nil, nil) }
     func removeChoiceRequest(withChoiceRequest r: Any?, reply: @escaping Done) { reply(nil) }
     func selectedChoicesDidChange(for id: Any?, reply: @escaping Done) { debugLog("SELECTED changed"); reply(nil) }
-    func invokeContextMenuAction(withMenuItemID m: Any?, groupItemID g: Any?, reply: @escaping Done) { reply(nil) }
-    func isChoiceDownloaded(with c: Any?, reply: @escaping (Bool, (any Error)?) -> Void) { reply(true, nil) }
+    /// The tile's Customize… opens the app, which this extension is inside: App.app/Contents/Extensions/This.appex.
+    func invokeContextMenuAction(withMenuItemID m: Any?, groupItemID g: Any?, reply: @escaping Done) {
+        debugLog("MENU \(String(describing: m)) on \(String(describing: g))")
+        let app = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        NSWorkspace.shared.openApplication(at: app, configuration: .init()) { _, error in
+            debugLog("MENU opened \(app.lastPathComponent), error=\(String(describing: error))")
+            reply(error)
+        }
+    }
+    func isChoiceDownloaded(with c: Any?, reply: @escaping (NSNumber?, (any Error)?) -> Void) { reply(true, nil) }
     func download(withChoiceID c: Any?, reply: @escaping Done) -> Any? { reply(nil); return nil }
     func pauseDownload(for c: Any?, reply: @escaping Done) { reply(nil) }
     func cancelDownload(for c: Any?, reply: @escaping Done) { reply(nil) }
@@ -243,16 +250,21 @@ final class Handler: NSObject, WallpaperExtensionXPCProtocol {
     func handleNotification(withNamed n: Any?, reply: @escaping Done) { debugLog("NOTIFICATION \(String(describing: n))"); reply(nil) }
 }
 
-/// The one entry in System Settings' Wallpaper pane.
+/// The row of tiles in System Settings' Wallpaper pane.
 enum Picker {
     static func models() -> AnyObject? {
         let provider = ChoiceProviderID(rawValue: Bundle.main.bundleIdentifier!)
-        guard let thumb = thumbnail() else { return nil }
-        let id = ChoiceID(id: "quicksilver", descriptor: .init(provider: provider, identifier: "quicksilver", files: [], configuration: Data("quicksilver".utf8)))
-        let choice = ChoiceDescriptor(id: id, provider: provider, identifier: "quicksilver", name: "Quicksilver", localizedDescription: "Your colors, set in Quicksilver Wallpaper",
-                                      thumbnail: .image(url: thumb), isDownloaded: true, options: [])
-        let item = SettingsItem(id: id, localizedName: "Quicksilver", thumbnail: .image(url: thumb), choice: choice, contentBadge: .dynamic, showInTopLevel: true, sortOrder: 0, disposability: .none)
-        let group = SettingsGroup(id: .init(id: "quicksilver"), items: [item], localizedName: "Quicksilver", disposability: .none, sortOrder: -50,
+        let items = PaneTile.all.enumerated().compactMap { order, tile -> SettingsItem? in
+            let kept = tile.kept(.init())
+            guard let thumb = thumbnail(tile, kept) else { return nil }
+            let id = ChoiceID(id: tile.id, descriptor: .init(provider: provider, identifier: tile.id, files: [], configuration: Data(tile.id.utf8)))
+            let choice = ChoiceDescriptor(id: id, provider: provider, identifier: tile.id, name: tile.name, localizedDescription: tile.name,
+                                          thumbnail: .image(url: thumb), isDownloaded: true, options: tile.options(kept))
+            return SettingsItem(id: id, localizedName: tile.name, thumbnail: .image(url: thumb), choice: choice, contentBadge: .dynamic, showInTopLevel: true, sortOrder: order, disposability: .none,
+                                contextMenu: tile == .custom ? .init(items: [.init(id: .init(id: "customize"), localizedTitle: "Customize…")]) : nil)
+        }
+        guard !items.isEmpty else { return nil }
+        let group = SettingsGroup(id: .init(id: "quicksilver"), items: items, localizedName: "Quicksilver", disposability: .none, sortOrder: -50,
                                   sortID: .init(id: "com.apple.wallpaper.aerials"), allChoiceID: nil, shouldHideItemLabels: false, contextMenu: nil, thumbnail: nil)
         let model = SettingsViewModel(groups: [group], refreshPolicy: .default, isModificationDisabled: false)
         guard let data = try? NSKeyedArchiver.archivedData(withRootObject: ShimViewModelsXPC(value: .init(desktop: model, screenSaver: model)), requiringSecureCoding: false),
@@ -265,11 +277,20 @@ enum Picker {
         return out as AnyObject?
     }
 
-    static func thumbnail() -> URL? {
-        guard let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first, let image = WallpaperLayer.still(WallpaperStore.load(), width: 480, height: 300) else { return nil }
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent("quicksilver.png")
-        guard let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return nil }
-        do { try png.write(to: url); return url } catch { debugLog("thumbnail \(error)"); return nil }
+    /// Named for what it shows, so the pane never keeps an old picture.
+    private static func thumbnail(_ tile: PaneTile, _ kept: WallpaperStore.Kept) -> URL? {
+        guard let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        var hash: UInt64 = 5381
+        for byte in ColorWallpaper.write(kept.spec).utf8 { hash = hash &* 33 &+ UInt64(byte) }
+        for byte in kept.photo ?? Data() { hash = hash &* 33 &+ UInt64(byte) }
+        let url = dir.appendingPathComponent("\(tile.id)-\(String(hash, radix: 16)).png")
+        if FileManager.default.fileExists(atPath: url.path) { return url }
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            for old in try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) where old.lastPathComponent.hasPrefix(tile.id + "-") { try? FileManager.default.removeItem(at: old) }
+            guard let image = WallpaperLayer.still(kept, width: 480, height: 300) else { return nil }
+            try WallpaperPicture.write(image, to: url)
+            return url
+        } catch { debugLog("thumbnail \(error)"); return nil }
     }
 }
