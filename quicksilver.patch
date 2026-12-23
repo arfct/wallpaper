@@ -203,10 +203,18 @@ index f5d25f10e4c377ef68d8b21b10c712dba153bffc..75d76ea0efd13e7fb48710614a33664c
        # `path` is each target's own: the editions' Info.plists differ.
        properties:
 diff --git a/apple/README.md b/apple/README.md
-index a64b08423d636834a558fd7792f02e3bc686fc48..e10101c2f9766c7df1f7ca2d9e712211a954b194 100644
+index a64b08423d636834a558fd7792f02e3bc686fc48..5b8c00a3c05711d7e76d3f17a3dd04487e1797b9 100644
 --- a/apple/README.md
 +++ b/apple/README.md
-@@ -40,7 +40,7 @@ History comes from the same browsers, default first: in Quicksilver Pro, from a
+@@ -7,6 +7,7 @@ The first interface: a floating panel with two panes, object and action, over a
+ | `AlchemyKit/` | Swift package. `AlchemyRanking` is the scorer ported from upstream `QSSense.m`, the mnemonics tables, and the ranker; `AlchemyCatalog` is the object model, catalog, and mnemonics store; `AlchemySources` indexes applications and contacts and reads an app's menu bar through Accessibility. Tests run the shared vectors in `../fixtures/ranking/sense.json`. |
+ | `StetCore/` | Swift package. The Quicksilver keyboard's correction engines, guards, settings and typing model, copied from arfct/stet ([plan 38](../plans/38-quicksilver-keyboard.md)); its README names the commit. |
+ | `Quicksilver/` | Quicksilver, the first app of the Alchemy suite (bundle id `com.artifact.quicksilver`). XcodeGen project; the `.xcodeproj` is generated, not committed. |
++| `Wallpaper/` | Quicksilver Wallpaper, a standalone app with a macOS wallpaper extension (bundle id `com.artifact.quicksilver.wallpaper`). See its [README](Wallpaper/README.md). |
+ 
+ ## Build and run
+ 
+@@ -40,7 +41,7 @@ History comes from the same browsers, default first: in Quicksilver Pro, from a
  
  Menu commands come from the app that was frontmost when the panel opened, read through Accessibility each time it opens and only once Accessibility is allowed; without it the source is empty and Settings › Search opens the Accessibility pane. Every enabled item is a result, named by its title, labeled with its path (`File › Export…`) so either can be typed, and shown with the app's icon and its shortcut. The Apple menu, separators, disabled items, and items under a disabled submenu are left out; an app gets 0.25 seconds to answer each request and the walk stops at 3,000 commands. Here Safari's 884 to 887 commands took 225 to 450 ms over four reads. A command's default action, Choose, activates the app and presses the item. Commands are remembered as abbreviations per app and path, so a learned abbreviation finds the same command the next time the panel opens over that app; commands of the previous app are not offered while the menus re-read. Items an app greys out while it is in the background, such as TextEdit's Format menu, are read while it is in front, which is when the panel opens over it.
  
@@ -215,7 +223,7 @@ index a64b08423d636834a558fd7792f02e3bc686fc48..e10101c2f9766c7df1f7ca2d9e712211
  
  The comma gathers objects into the object pane, as Quicksilver's comma trick did (`QSCollectingSearchObjectView`). With a result selected, a comma (read by character, so it is the comma on any layout) adds it to the collection, remembers what found it, and empties the field for the next search; the same object is added once. The collection is shown as tokens in the search field before the typed text: icon and name while there are one or two, icons alone from three, and from eight the first six and a count; clicking a token takes it out, and Delete on an empty search takes the last one back. Between searches the object pane fans the last three, newest in front, and a badge on the pane counts what the command will act on: the collection, then the selected result when it is not already in it, as upstream merged them. The label names them all ("Safari, Mail, and Notes"). The action pane offers only actions that apply to every object, and Return runs the action on each, or once for all of them where the action takes a collection: Copy Name and Copy Address copy one line per object. Escape empties the field, then the collection, then closes the panel.
  
-@@ -60,6 +60,7 @@ Debug arguments, for a build run from a terminal or `open --args`:
+@@ -60,6 +61,7 @@ Debug arguments, for a build run from a terminal or `open --args`:
  - `--settings` opens the Settings window.
  - `--render-catalog <folder>` draws Settings › Search and its Google Drive page, light and dark, offscreen, writes them to the folder, and exits.
  - `--render-accounts <folder>` (Debug) draws Settings › Accounts with sample accounts and with none, Add Account (with sample finds on this Mac, so every option shows), an account's page, the Paseo page, and Settings › Agents with its From Accounts section, light and dark, offscreen, and exits. The store edition's Debug build is sandboxed, so give it a folder in its container.
@@ -224,10 +232,10 @@ index a64b08423d636834a558fd7792f02e3bc686fc48..e10101c2f9766c7df1f7ca2d9e712211
  - `--render-action <text>` (with `--render`) draws the action pane searched for `<text>`; `--render-send` offers Send to Phone in a build not signed for CloudKit, to draw it (plan 25).
  - `--continue <address> [--face chat|summary --tab <id>]` prints what the Mac would do with a tab handed off from the phone, and quits without opening anything (plan 25).
 diff --git a/plans/49-quicksilver-wallpaper.md b/plans/49-quicksilver-wallpaper.md
-index 08f296be64e1c30815dd104df1b2ee4b2d8e225b..dbe51c01f317e9564a1273f73242d778f55ec1ce 100644
+index 08f296be64e1c30815dd104df1b2ee4b2d8e225b..4833673d510bb6073c47851a111dee45e869b90d 100644
 --- a/plans/49-quicksilver-wallpaper.md
 +++ b/plans/49-quicksilver-wallpaper.md
-@@ -124,6 +124,17 @@ One Wallpaper sheet holds both: Color or Photo at its top, then the same swatche
+@@ -124,6 +124,21 @@ One Wallpaper sheet holds both: Color or Photo at its top, then the same swatche
  - Then the sheet lost more (Nicholas). The Saturation slider is gone: the colors chosen are how vivid the result is, and a saturation kept from before stays as it was. The blend menu drops None and Soft overlay and reads Blend (Tint renamed), Duotone, Multiply, Screen, Soft light, Hard light, Color; Strength at 0 is the photo bare, and a photo kept bare opens as Blend at 0. Wallpapers kept with None or Soft overlay still read. The photo and blend buttons are filled only while their menu is open. The middle color's hint row and its Remove button are gone: a swipe sideways on its dot removes it, and TalkBack has it as an action.
  - The alternatives rendered for the choice: the square drawn as a disc, the gamut's true slice at one chroma scale, and hue wheels.
  
@@ -241,6 +249,10 @@ index 08f296be64e1c30815dd104df1b2ee4b2d8e225b..dbe51c01f317e9564a1273f73242d778
 +- Another picture chosen in System Settings stops that. It is noticed on leaving System Settings, by the picture having changed on the same Space. A choice made there and followed by a change of Space before leaving is not noticed, nor is one made outside System Settings, such as Finder's Set Desktop Picture; turning Set on every Space off stops it in those cases.
 +- `--render-wallpaper <folder>` (Debug) draws the window offscreen and sets nothing.
 +- Not run yet: setting the picture on a Mac, changing Spaces with it, more than one display, and the App Sandbox, where macOS has to read the picture from the app's container.
++
++## Standalone on the Mac (2026-12-22)
++
++Nicholas then chose a standalone app with its settings, in [`apple/Wallpaper`](../apple/Wallpaper/README.md). It is a macOS wallpaper extension, so the picture can move, and macOS offers it in System Settings. It rests on private API. Quicksilver's command is unchanged.
 +
  ## Costs
  

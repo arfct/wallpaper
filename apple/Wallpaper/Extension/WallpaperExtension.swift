@@ -1,3 +1,4 @@
+import AlchemyWallpaper
 import AppKit
 import ExtensionFoundation
 import IOSurface
@@ -5,16 +6,20 @@ import os
 
 // The private-API plumbing here follows Aerial's WallpaperExtension (MIT, LICENSE-Aerial).
 
-let logger = Logger(subsystem: "com.artifact.quicksilver.spike", category: "wallpaper")
+let logger = Logger(subsystem: "com.artifact.quicksilver.wallpaper", category: "wallpaper")
 func debugLog(_ s: String) { logger.notice("\(s, privacy: .public)") }
 
 @main
-final class SpikeWallpaper: NSObject, AppExtension {
+final class WallpaperExtension: NSObject, AppExtension {
     override required init() {
         super.init()
         let ok = dlopen("/System/Library/PrivateFrameworks/WallpaperExtensionKit.framework/WallpaperExtensionKit", RTLD_LAZY) != nil
         debugLog("INIT pid=\(getpid()) framework=\(ok)")
         patchSnapshotEncode()
+        let center = CFNotificationCenterGetDarwinNotifyCenter()
+        CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in DispatchQueue.main.async { Hosted.reload() } },
+                                        WallpaperStore.changed as CFString, nil, .deliverImmediately)
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { _ in Hosted.reload() }
     }
 
     var configuration: some AppExtensionConfiguration { Config() }
@@ -89,7 +94,32 @@ struct Config: AppExtensionConfiguration {
 }
 
 /// What is on screen, by wallpaper ID. Main queue only.
-var hosted: [String: (context: CAContext, layer: CALayer)] = [:]
+var hosted: [String: Hosted] = [:]
+
+final class Hosted {
+    let context: CAContext
+    let drawing = WallpaperLayer()
+    var size: CGSize
+    var scale: CGFloat
+    /// The display is off or covered.
+    var suspended: Bool
+
+    init(context: CAContext, size: CGSize, scale: CGFloat, suspended: Bool) {
+        self.context = context
+        self.size = size
+        self.scale = scale
+        self.suspended = suspended
+    }
+
+    func draw(_ kept: WallpaperStore.Kept) { drawing.show(kept, size: size, scale: scale, moving: !suspended) }
+
+    static func reload() {
+        let kept = WallpaperStore.load()
+        debugLog("RELOAD \(ColorWallpaper.write(kept.spec)) \(kept.motion.rawValue) \(kept.seconds) on \(hosted.count)")
+        for h in hosted.values { h.draw(kept) }
+        CATransaction.flush()
+    }
+}
 
 final class Handler: NSObject, WallpaperExtensionXPCProtocol {
     typealias Done = ((any Error)?) -> Void
@@ -135,12 +165,13 @@ final class Handler: NSObject, WallpaperExtensionXPCProtocol {
             guard let context = CAContext.remoteContext(withOptions: options) as? CAContext, context.contextId != 0,
                   let cls = objc_getClass("WallpaperRemoteContextXPC") as? AnyClass, let raw = class_createInstance(cls, 0) else {
                 debugLog("ACQUIRE failed: no context")
-                return reply(nil, NSError(domain: "Spike", code: 1))
+                return reply(nil, NSError(domain: "QuicksilverWallpaper", code: 1))
             }
-            let layer = Drift.layer(size: d.size, scale: d.scale)
-            context.layer = layer
+            let shown = Hosted(context: context, size: d.size, scale: d.scale, suspended: state(request).contains("activityState=suspended"))
+            shown.draw(WallpaperStore.load())
+            context.layer = shown.drawing.root
             CATransaction.flush()
-            hosted[key(id)] = (context, layer)
+            hosted[key(id)] = shown
             let box = raw as AnyObject
             let offset = class_getInstanceVariable(cls, "box").map(ivar_getOffset) ?? 8
             Unmanaged.passUnretained(box).toOpaque().advanced(by: offset).storeBytes(of: context.contextId, as: UInt32.self)
@@ -154,10 +185,10 @@ final class Handler: NSObject, WallpaperExtensionXPCProtocol {
             debugLog("UPDATE \(key(id)) \(state(request))")
             if let h = hosted[key(id)] {
                 let d = destination(request)
-                CATransaction.begin()
-                CATransaction.setDisableActions(true)
-                h.layer.frame = CGRect(origin: .zero, size: d.size)
-                CATransaction.commit()
+                h.size = d.size
+                h.scale = d.scale
+                h.suspended = state(request).contains("activityState=suspended")
+                h.draw(WallpaperStore.load())
                 CATransaction.flush()
             }
             reply(nil)
@@ -174,10 +205,11 @@ final class Handler: NSObject, WallpaperExtensionXPCProtocol {
 
     func snapshot(withId id: Any?, reply: @escaping (Any?, (any Error)?) -> Void) {
         debugLog("SNAPSHOT \(key(id))")
-        let (w, h) = (1512, 948)
-        guard let image = Drift.image(width: w, height: h),
+        let shown = DispatchQueue.main.sync { hosted[key(id)].map { ($0.size, $0.scale) } } ?? (CGSize(width: 1512, height: 948), 1)
+        let (w, h) = (max(Int(shown.0.width * shown.1), 1), max(Int(shown.0.height * shown.1), 1))
+        guard let image = WallpaperLayer.still(WallpaperStore.load(), width: w, height: h),
               let surface = IOSurface(properties: [.width: w, .height: h, .bytesPerElement: 4, .pixelFormat: 0x4247_5241]),
-              let cls = objc_getClass("WallpaperSnapshotXPC") as? AnyClass, let raw = class_createInstance(cls, 0) else { return reply(nil, NSError(domain: "Spike", code: 2)) }
+              let cls = objc_getClass("WallpaperSnapshotXPC") as? AnyClass, let raw = class_createInstance(cls, 0) else { return reply(nil, NSError(domain: "QuicksilverWallpaper", code: 2)) }
         surface.lock(options: [], seed: nil)
         CGContext(data: surface.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: surface.bytesPerRow, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                   bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)?.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
@@ -216,10 +248,10 @@ enum Picker {
     static func models() -> AnyObject? {
         let provider = ChoiceProviderID(rawValue: Bundle.main.bundleIdentifier!)
         guard let thumb = thumbnail() else { return nil }
-        let id = ChoiceID(id: "drift", descriptor: .init(provider: provider, identifier: "drift", files: [], configuration: Data("drift".utf8)))
-        let choice = ChoiceDescriptor(id: id, provider: provider, identifier: "drift", name: "Drift", localizedDescription: "Quicksilver's gradient, moving",
+        let id = ChoiceID(id: "quicksilver", descriptor: .init(provider: provider, identifier: "quicksilver", files: [], configuration: Data("quicksilver".utf8)))
+        let choice = ChoiceDescriptor(id: id, provider: provider, identifier: "quicksilver", name: "Quicksilver", localizedDescription: "Your colors, set in Quicksilver Wallpaper",
                                       thumbnail: .image(url: thumb), isDownloaded: true, options: [])
-        let item = SettingsItem(id: id, localizedName: "Drift", thumbnail: .image(url: thumb), choice: choice, contentBadge: .dynamic, showInTopLevel: true, sortOrder: 0, disposability: .none)
+        let item = SettingsItem(id: id, localizedName: "Quicksilver", thumbnail: .image(url: thumb), choice: choice, contentBadge: .dynamic, showInTopLevel: true, sortOrder: 0, disposability: .none)
         let group = SettingsGroup(id: .init(id: "quicksilver"), items: [item], localizedName: "Quicksilver", disposability: .none, sortOrder: -50,
                                   sortID: .init(id: "com.apple.wallpaper.aerials"), allChoiceID: nil, shouldHideItemLabels: false, contextMenu: nil, thumbnail: nil)
         let model = SettingsViewModel(groups: [group], refreshPolicy: .default, isModificationDisabled: false)
@@ -234,9 +266,9 @@ enum Picker {
     }
 
     static func thumbnail() -> URL? {
-        guard let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first, let image = Drift.image(width: 480, height: 300) else { return nil }
+        guard let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first, let image = WallpaperLayer.still(WallpaperStore.load(), width: 480, height: 300) else { return nil }
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent("drift.png")
+        let url = dir.appendingPathComponent("quicksilver.png")
         guard let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return nil }
         do { try png.write(to: url); return url } catch { debugLog("thumbnail \(error)"); return nil }
     }
