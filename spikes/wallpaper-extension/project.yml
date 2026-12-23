@@ -1,0 +1,31 @@
+name: WallpaperSpike
+options: {bundleIdPrefix: com.artifact.quicksilver.spike, deploymentTarget: {macOS: "26.0"}}
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "Apple Development"
+    DEVELOPMENT_TEAM: TVA9Z8LD95
+    ENABLE_HARDENED_RUNTIME: YES
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  QuicksilverWallpaperSpike:
+    type: application
+    platform: macOS
+    sources: [App]
+    settings: {base: {PRODUCT_BUNDLE_IDENTIFIER: com.artifact.quicksilver.spike, GENERATE_INFOPLIST_FILE: YES}}
+    dependencies: [{target: SpikeWallpaper, embed: true}]
+  SpikeWallpaper:
+    type: extensionkit-extension
+    platform: macOS
+    sources:
+      - Extension
+      - ../../apple/AlchemyKit/Sources/AlchemyWallpaper/ColorWallpaper.swift
+      - ../../apple/AlchemyKit/Sources/AlchemyWallpaper/PhotoWash.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.artifact.quicksilver.spike.wallpaper
+        INFOPLIST_FILE: Extension/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Extension/Spike.entitlements
+        SWIFT_OBJC_BRIDGING_HEADER: Extension/Bridging.h
