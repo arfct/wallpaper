@@ -1,8 +1,10 @@
 /**
  * The sheet the wallpaper is on, bent into part of a cylinder or a ball and
- * seen from straight in front. Its texture or photo bends with it. Bent all the
- * way, the sheet is edge-on where the screen ends, and its pattern closes up
- * without limit there. The gradient is the light on it, and stays on the screen.
+ * seen from straight in front. Its texture or photo bends with it. A bulge's
+ * middle is at the screen and its edges fall away: bent all the way, they are
+ * edge-on, and the pattern closes up without limit there. A hollow's edges are
+ * at the screen and its middle is further off, so the pattern is smallest there.
+ * The gradient is the light on it, and stays on the screen.
  */
 import { clamp } from './color';
 
@@ -14,8 +16,9 @@ export interface Curve {
   amount: number;
 }
 
-/** How far away a bulge is seen from, in halves of the screen along the bend. */
+/** How far away a bulge is seen from, in halves of the screen along the bend, and a hollow, nearer so that its middle recedes. */
 const FAR = 3;
+const NEAR = 1;
 /** The most pixels a photo is scaled up to for a bend: Safari's canvases hold little more. */
 const PHOTO_AREA = 16e6;
 
@@ -27,6 +30,8 @@ export interface Bend {
   radius: number;
   /** One over how far away it is seen from. */
   eye: number;
+  /** The cosine of the sheet's turn where it is at the screen. */
+  level: number;
   /** The most of the sheet that shows, in halves of the screen: a photo is scaled by it to reach the edges. */
   zoom: number;
 }
@@ -36,22 +41,28 @@ export function bendOf(curve?: Curve): Bend | undefined {
   const { axis } = curve;
   const way = Math.sign(curve.amount);
   const share = Math.abs(clamp(curve.amount, -1, 1));
-  // A bulge is edge-on where a line from the eye only touches it. A hollow never is from
-  // nearby, so the eye moves away as it deepens, until the lines to it are parallel.
-  const eye = way > 0 ? 1 / FAR : (1 - share ** 4) / FAR;
+  // A bulge is edge-on where a line from the eye only touches it.
   const turn = share * (way > 0 ? Math.atan(FAR) : Math.PI / 2);
-  const deep = 1 - Math.cos(turn);
+  const eye = 1 / (way > 0 ? FAR : NEAR);
+  const level = way > 0 ? 1 : Math.cos(turn);
   // The radius that puts that turn at the screen's edge.
-  const radius = 1 / (Math.sin(turn) - way * deep * eye);
-  const wide = axis === 'spherical' || axis === 'pillow' ? 1 : 1 + way * radius * deep * eye;
-  return { axis, way, radius, eye, zoom: Math.max(radius * turn, wide, 1) };
+  const radius = 1 / (Math.sin(turn) - way * (level - Math.cos(turn)) * eye);
+  const bend = { axis, way, radius, eye, level };
+  // A cylinder's own lines show the most where they are furthest off.
+  const wide =
+    axis === 'spherical' || axis === 'pillow' ? 1 : Math.max(meets(bend, 0)[1], meets(bend, 1)[1]);
+  return { ...bend, zoom: Math.max(radius * turn, wide) };
 }
 
 /** Where a line of the screen `p` along the bend, -1 to 1, meets the sheet: how far along the sheet that is, how much wider the sheet's own lines are there, and its lean. */
-export function meets({ way, radius, eye }: Bend, p: number): [number, number, number] {
+export function meets(
+  { way, radius, eye, level }: Omit<Bend, 'zoom'>,
+  p: number,
+): [number, number, number] {
   const a = way * p * eye;
-  const turn = Math.asin(clamp((p / radius + a) / Math.sqrt(1 + a * a), -1, 1)) - Math.atan(a);
-  return [radius * turn, 1 + way * radius * (1 - Math.cos(turn)) * eye, way * Math.sin(turn)];
+  const turn =
+    Math.asin(clamp((p / radius + a * level) / Math.sqrt(1 + a * a), -1, 1)) - Math.atan(a);
+  return [radius * turn, 1 + way * radius * (level - Math.cos(turn)) * eye, way * Math.sin(turn)];
 }
 
 /** A place on the sheet in pixels from its middle, and its lean across and down. */

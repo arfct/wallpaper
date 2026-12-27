@@ -51,6 +51,7 @@ uniform float place;
 uniform float depth;
 uniform int axis;
 uniform float eye;
+uniform float level;
 uniform float way;
 uniform float radius;
 uniform float zoom;
@@ -110,8 +111,8 @@ vec3 washed(vec3 b, float t) {
 /** How far along the sheet a line p along the bend meets it, how much wider it is there, and its lean: meets in curve.ts. */
 vec3 meets(float p) {
   float a = way * p * eye;
-  float turn = asin(clamp((p / radius + a) / sqrt(1.0 + a * a), -1.0, 1.0)) - atan(a);
-  return vec3(radius * turn, 1.0 + way * radius * (1.0 - cos(turn)) * eye, way * sin(turn));
+  float turn = asin(clamp((p / radius + a * level) / sqrt(1.0 + a * a), -1.0, 1.0)) - atan(a);
+  return vec3(radius * turn, 1.0 + way * radius * (level - cos(turn)) * eye, way * sin(turn));
 }
 
 /** A pixel's place on the sheet, from its middle, and its lean there: sheet in curve.ts. */
@@ -379,6 +380,7 @@ export class Renderer {
     const bend = bendOf(curve);
     gl.uniform1i(at.axis, bend ? AXES.indexOf(bend.axis) : -1);
     gl.uniform1f(at.eye, bend?.eye ?? 0);
+    gl.uniform1f(at.level, bend?.level ?? 1);
     gl.uniform1f(at.way, bend?.way ?? 1);
     gl.uniform1f(at.radius, bend?.radius ?? 1);
     gl.uniform1f(at.zoom, bend?.zoom ?? 1);

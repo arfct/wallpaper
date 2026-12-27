@@ -79,12 +79,18 @@ test.each(CURVES)('the sheet bends evenly from its middle: $axis $amount', (curv
   expect(before).toBeCloseTo(-after);
   expect(left).toBeCloseTo(-right);
   expect(Math.sign(right)).toBe(Math.sign(curve.amount));
-  // Bent all the way it is edge-on at the screen's edge, and its pattern closes up without limit.
-  const near = meets(bend, 0.001)[0] / 0.001;
-  const far = (after - meets(bend, 0.999)[0]) / 0.001;
-  if (Math.abs(curve.amount) === 1) expect(far).toBeGreaterThan(near * 15);
-  else if (curve.amount > 0) expect(far).toBeGreaterThan(near);
-  else expect(far).toBeLessThan(near);
+  // How much of the sheet a little of the screen holds.
+  const middling = meets(bend, 0.001)[0] / 0.001;
+  const edge = (after - meets(bend, 0.999)[0]) / 0.001;
+  if (curve.amount < 0) {
+    // A hollow's middle is further off than its edge, so its pattern is smaller there.
+    expect(middling).toBeGreaterThan(1.1);
+    expect(edge).toBeLessThan(middling * 0.8);
+  } else {
+    // A bulge's edge falls away, without limit when it is bent all the way.
+    expect(middling).toBeCloseTo(1, 2);
+    expect(edge).toBeGreaterThan(curve.amount === 1 ? 15 : 1);
+  }
 });
 
 test.each(CURVES)('a photo reaches every edge of the sheet: $axis $amount', (curve) => {
