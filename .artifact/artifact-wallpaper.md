@@ -16,6 +16,7 @@ media:
   - src: gradient.png
     caption: A gradient with a middle color, the third dot on the preview, and the Okhsv field on the top color's hue
     alt: A phone screen filled from orange at the top through pink to violet at the bottom. On a white sheet below, a small copy of the gradient carries an orange, a pink and a violet dot, beside a field that runs from white at its top left to orange at its top right and black along its bottom, above a rainbow strip
+credits: [alcor]
 unconfirmed: [date, status, category, tags, media]
 ---
 
