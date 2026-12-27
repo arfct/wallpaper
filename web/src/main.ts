@@ -5,7 +5,7 @@ import { BLENDS, type Blend, OFFERED } from './core/wash';
 import { Editor, type Stop, type Type } from './editor';
 import { cover, put } from './pixels';
 import { photoFrom, Renderer } from './renderer';
-import { screens } from './screens';
+import { here, type Screen, screens } from './screens';
 import type { Job } from './worker';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -349,7 +349,13 @@ slide('#size', (size) => editor.changeTexture({ size }));
 // The picture
 
 const sizes = screens();
-const chosen = () => sizes[screen.selectedIndex];
+const label = ({ name, w, h }: Screen) => `${name}, ${w} × ${h}`;
+/** The size chosen, this screen's measured again. */
+const chosen = () => {
+  sizes[0] = here();
+  screen.options[0].text = label(sizes[0]);
+  return sizes[screen.selectedIndex];
+};
 
 /** Draws the picture at the size chosen, away from the page. A worker of its own gives its memory back when it is done. */
 function make(): Promise<Blob> {
@@ -418,7 +424,7 @@ addEventListener('hashchange', () => {
 
 kind.append(...KIND_KEYS.map((key) => new Option(key[0].toUpperCase() + key.slice(1), key)));
 blend.append(...OFFERED.map((key) => new Option(BLENDS[key].label, key)));
-screen.append(...sizes.map(({ name, w, h }) => new Option(`${name}, ${w} × ${h}`)));
+screen.append(...sizes.map((size) => new Option(label(size))));
 const strip = Array.from({ length: 37 }, (_, i) => css({ l: STRIP_L, c: STRIP_C, h: i * 10 }));
 const inset = 'var(--bar) / 2';
 hue.style.setProperty(

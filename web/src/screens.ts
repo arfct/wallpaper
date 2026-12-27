@@ -5,12 +5,17 @@ export interface Screen {
   h: number;
 }
 
-/** This device's display in pixels. A long phone's is upright however it is held. */
-function here(): Screen {
-  const touch = matchMedia('(pointer: coarse)').matches;
+/**
+ * This device's display in pixels, as it is now: the window can move to another
+ * display, and a tablet can turn. A phone's is upright however it is held.
+ */
+export function here(): Screen {
   // A page zoomed in Chrome counts its zoom here: the picture is larger or smaller, in the same shape.
   let [w, h] = [screen.width, screen.height].map((v) => Math.round(v * devicePixelRatio));
-  if (touch && w > h * 1.6) [w, h] = [h, w];
+  // iPhones and iPads give the upright size when they are on their side.
+  const apple = navigator.vendor.startsWith('Apple');
+  if (apple && Math.abs(window.orientation) === 90 && w < h) [w, h] = [h, w];
+  if (matchMedia('(pointer: coarse)').matches && w > h * 1.6) [w, h] = [h, w];
   return { name: 'This screen', w, h };
 }
 
