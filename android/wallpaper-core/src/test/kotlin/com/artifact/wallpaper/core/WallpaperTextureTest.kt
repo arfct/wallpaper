@@ -28,6 +28,14 @@ class WallpaperTextureTest {
     }
 
     @Test
+    fun noPixelLeansFurtherThanAllTheWay() {
+        for (kind in Kind.entries) {
+            val tile = WallpaperTexture.tile(Texture(kind), 3.0)
+            for (i in tile.values.indices step 3) assertTrue(Math.hypot(tile.values[i].toDouble(), tile.values[i + 1].toDouble()) <= 1 + 1e-5, "$kind at $i")
+        }
+    }
+
+    @Test
     fun theLightIsWhereTheGradientIsLightest() {
         assertEquals(-WallpaperTexture.RAKE, Light(Spec(light)).place, 1e-9)
         assertEquals(-WallpaperTexture.RAKE, Light(Spec(light, true, dark)).place, 1e-9)

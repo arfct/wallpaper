@@ -89,6 +89,7 @@ struct PhoneEditor: View {
         let preview = CGSize(width: max(tall * full.width / full.height, 104), height: tall)
         return VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
+                RandomButton(model: model)
                 ImageMenus(model: model, choosingFile: $choosingFile, choosingPhoto: $choosingPhoto)
                 Spacer(minLength: 8)
                 Button("Save to Photos", systemImage: "square.and.arrow.down") { save() }

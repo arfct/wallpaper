@@ -10,10 +10,16 @@ import mosaicFile from '@textures/mosaic?raw';
 import { clamp } from './color';
 import { KINDS, type Kind, type Tile } from './texture';
 
-/** One row of a surface: each pixel's height in points, and how much it catches the light itself. */
+/**
+ * One row of a surface: each pixel's height in points, and how much it catches
+ * the light itself. A pixel takes its light from the way its slope faces. One
+ * that shows light from elsewhere, as glass bends it or metal throws it back,
+ * adds that way as its aim, across and down, each -1 to 1.
+ */
 interface Row {
   height: Float64Array;
   sheen: Float64Array;
+  aim?: { x: Float64Array; y: Float64Array };
 }
 
 /** A surface's rows, by their place down the tile in points. */
@@ -47,8 +53,12 @@ export function drawTile(kind: Kind, w: number): Tile {
       // Steeper than the scale bends over, not clipped, so an edge keeps its direction.
       const bend = mean / Math.sqrt(1 + nx * nx + ny * ny);
       const p = (line + Math.floor(x / k)) * 3;
-      values[p] += nx * bend;
-      values[p + 1] += ny * bend;
+      const ax = nx * bend + (here.aim?.x[x] ?? 0) * mean;
+      const ay = ny * bend + (here.aim?.y[x] ?? 0) * mean;
+      // No pixel leans further than all the way.
+      const most = Math.max(Math.sqrt(ax * ax + ay * ay) / mean, 1);
+      values[p] += ax / most;
+      values[p + 1] += ay / most;
       values[p + 2] += clamp(here.sheen[x], -1, 1) * mean;
     }
     above = here;
@@ -326,30 +336,29 @@ function reeded(w: number, scale: number): Surface {
   return () => row;
 }
 
-/** Seeded glass: air bubbles of every size held in a sheet that is not quite flat. */
+/** Seeded glass: air bubbles drawn out along the sheet like seeds, the small ones still round. */
 function seeded(w: number, scale: number): Surface {
   const { across, down } = KINDS.seeded;
   const bubbles: { x: number; y: number; wide: number; tall: number }[] = [];
   let n = 0;
-  // The largest first, so the small ones fill in between.
-  for (const [count, least, most] of [
-    [9, 4.6, 7.5],
-    [48, 2.2, 4.4],
-    [150, 0.9, 2.1],
-    [260, 0.45, 0.85],
+  // The longest first, so the small ones fill in between: how many, half their length, and how many times as long as wide.
+  for (const [count, least, most, round, thin] of [
+    [10, 7, 12.5, 2.3, 4.2],
+    [44, 3.2, 6.5, 1.7, 4.4],
+    [120, 1.4, 3, 1.3, 2.9],
+    [330, 0.45, 1.1, 1, 1.5],
   ]) {
     let left = count;
     while (left > 0) {
       const x = roll(41, n) * across;
       const y = roll(42, n) * down;
-      const wide = least + (most - least) * roll(43, n) * roll(44, n);
-      // Drawn glass stretches its bubbles, some more than others.
-      const tall = wide * (1 + 0.35 * roll(45, n));
+      const tall = least + (most - least) * roll(43, n) * roll(44, n);
+      const wide = tall / (round + (thin - round) * roll(45, n));
       n++;
       const clear = bubbles.every((other) => {
-        const dx = apart(x, other.x, across);
-        const dy = apart(y, other.y, down);
-        return dx * dx + dy * dy > (tall + other.tall + 1.2) ** 2;
+        const dx = apart(x, other.x, across) / (wide + other.wide + 1.2);
+        const dy = apart(y, other.y, down) / (tall + other.tall + 1.2);
+        return dx * dx + dy * dy > 1;
       });
       if (clear) {
         bubbles.push({ x, y, wide, tall });
@@ -361,23 +370,29 @@ function seeded(w: number, scale: number): Surface {
   return (y) => {
     const knots = wave(y / down);
     const row = blank(w);
+    const aim = { x: new Float64Array(w), y: new Float64Array(w) };
+    row.aim = aim;
     for (let x = 0; x < w; x++) row.height[x] = 0.9 * along(knots, (x + 0.5) / scale / across);
     for (const { x, y: center, wide, tall } of bubbles) {
       const v = apart(y, center, down) / tall;
-      if (Math.abs(v) >= 1.3) continue;
-      near(x, wide * 1.3, w, scale, (i, right) => {
+      if (Math.abs(v) >= 1 + 1 / (tall * scale)) continue;
+      near(x, wide + 1 / scale, w, scale, (i, right) => {
         const u = right / wide;
         const r = Math.sqrt(u * u + v * v);
-        if (r >= 1.3) return;
-        const cover = clamp((1 - r) * wide * scale + 0.5);
-        // The glass is drawn in a little around the bubble, and the bubble is a hollow in it.
-        row.height[i] +=
-          0.16 * wide * (1 - smooth(r, 0.95, 1.3)) -
-          0.62 * wide * Math.sqrt(Math.max(1 - r * r, 0));
-        // A dark rim where the air turns the light away, and a glint near the top.
-        const rim = smooth(r, 0.62, 0.97);
-        const glint = 1 - smooth(Math.sqrt((u + 0.36) ** 2 + (v + 0.42) ** 2), 0.1, 0.26);
-        row.sheen[i] += cover * (0.12 - 0.5 * rim * rim + 1.1 * glint);
+        const fall = Math.sqrt((u / wide) ** 2 + (v / tall) ** 2);
+        if (fall === 0) return;
+        // The rim turns light back like a mirror, wider on a large bubble. It gathers light from all round, so it is never quite dark.
+        const deep = ((1 - r) * r) / fall;
+        const rim = 1 - smooth(deep, 0.25, 0.85 + 0.06 * wide);
+        const cover = clamp(deep * scale + 0.5);
+        const edge = (cover * rim * 0.6) / fall;
+        // The air inside bends light outward like a lens, so each side of a bubble shows what is past that
+        // side, more of it further from the middle. A long one bends as a round one would, so it turns
+        // from end to end too. Past that is a dim band, whose light stays in the glass.
+        const inside = cover * (1 - rim);
+        aim.x[i] += 0.75 * inside * u + (edge * u) / wide;
+        aim.y[i] += 0.75 * inside * v + (edge * v) / tall;
+        row.sheen[i] += cover * rim * 0.6 + inside * (0.04 - 0.16 * smooth(r, 0.2, 0.9));
       });
     }
     return row;

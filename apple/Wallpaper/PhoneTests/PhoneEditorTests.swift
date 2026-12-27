@@ -45,6 +45,25 @@ final class PhoneEditorTests: XCTestCase {
         XCTAssert(XCUIApplication(bundleIdentifier: "com.apple.shortcuts").wait(for: .runningForeground, timeout: 15))
     }
 
+    /// Random Colors makes a gradient of chosen colors, and keeps the texture there is.
+    @MainActor func testRandomColorsKeepTheTexture() {
+        let app = XCUIApplication()
+        app.launch()
+        if !app.sliders["Depth"].exists {
+            app.buttons["Photo or Texture"].tap()
+            app.buttons["Add Texture"].tap()
+        }
+        app.buttons["type"].tap()
+        app.buttons["Solid"].firstMatch.tap()
+        for n in 1...3 {
+            app.buttons["Random Colors"].tap()
+            XCTAssertEqual(app.buttons["type"].value as? String, "Custom")
+            XCTAssert(app.sliders["Depth"].exists)
+            sleep(1)
+            shoot(app, "\(n) random")
+        }
+    }
+
     /// A photo from the library starts as Duotone at its full strength.
     @MainActor func testAPhotoStartsAsDuotone() {
         let app = XCUIApplication()
