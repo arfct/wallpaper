@@ -16,4 +16,6 @@ export default defineConfig({
   },
   server: { fs: { allow: [repo('')] } },
   worker: { format: 'es' },
+  // The larger tiles take CI's Mac over the usual 5 seconds.
+  test: { testTimeout: 60_000 },
 });
