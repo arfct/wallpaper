@@ -22,13 +22,13 @@ Then choose a tile under Artifact Wallpaper in System Settings › Wallpaper. If
 
 The iPhone and iPad app (`com.artifact.wallpaper`, scheme `WallpaperPhone`) shows the wallpaper across the display with the editor in a sheet over it. iOS lets no app set the wallpaper, so there are two ways to use it:
 
-- **Set Wallpaper** runs a shortcut named Artifact Wallpaper, which the app carries and the person adds once. It has two actions: the app's Make Wallpaper, then Apple's Set Wallpaper Photo, for the Lock Screen and the Home Screen. Shortcuts then opens `artifactwallpaper://set` or `artifactwallpaper://failed`. Set Wallpaper Photo fails unless the current wallpaper is an ordinary photo.
-  Add Shortcut opens `WallpaperShortcut.link`, an iCloud link to the shortcut, and shares the file while there is none. Shortcuts opens no other web address at its Add Shortcut screen, and Safari only downloads the file. To make the link, add the shortcut on an iPhone, then use Share > Copy iCloud Link in Shortcuts.
+- **Set Wallpaper** runs a shortcut named Set Wallpaper, which the person adds once. It has two actions: the app's Make Wallpaper, then Apple's Set Wallpaper Photo, for the Lock Screen and the Home Screen. Shortcuts then opens `artifactwallpaper://set` or `artifactwallpaper://failed`. Set Wallpaper Photo fails unless the current wallpaper is an ordinary photo.
+  Add Shortcut opens `WallpaperShortcut.link`, the shortcut shared from Nicholas's iCloud, which opens Shortcuts at its Add Shortcut screen. To change the shortcut, edit it in Shortcuts, use Share > Copy iCloud Link, and put the new link there. The app runs it by name, so a new name goes in `WallpaperShortcut` too.
 - **Save to Photos** adds the picture, and Photos' share sheet has Use as Wallpaper.
 
 The picture is the size of the display the app was last on. There is no Motion, because the picture is still.
 
-`python3 tools/shortcut.py` builds and signs the shortcut again. It names the action by its Swift type, `MakeWallpaper`, so renaming the type breaks shortcuts already added.
+The shortcut names its action by the Swift type, `MakeWallpaper`, so renaming the type breaks the shared shortcut and those already added.
 
     xcodebuild test -project ArtifactWallpaper.xcodeproj -scheme WallpaperPhone -derivedDataPath build -destination "platform=iOS Simulator,name=iPhone 18 Pro"
 

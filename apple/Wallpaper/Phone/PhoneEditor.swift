@@ -62,7 +62,7 @@ struct PhoneEditor: View {
         .onOpenURL { url in
             guard let outcome = WallpaperShortcut.outcome(url) else { return }
             if outcome == .set { shortcutWorks = true } else { Self.log.error("shortcut: \(url.query() ?? "no reason", privacy: .public)") }
-            tell(outcome == .set ? "Wallpaper set" : "The wallpaper wasn't set. Check that the Artifact Wallpaper shortcut is added and that your current wallpaper is an ordinary photo.")
+            tell(outcome == .set ? "Wallpaper set" : "The wallpaper wasn't set. Check that the Set Wallpaper shortcut is added and that your current wallpaper is an ordinary photo.")
         }
     }
 
@@ -166,13 +166,8 @@ private struct ShortcutSetup: View {
         NavigationStack {
             List {
                 Section {
-                    if let link = WallpaperShortcut.link {
-                        Text("Tap Add Shortcut, then tap Add Shortcut again in Shortcuts.")
-                        Link(destination: link) { Label("Add Shortcut", systemImage: "square.2.layers.3d") }
-                    } else {
-                        Text("Tap Add Shortcut, choose Shortcuts in the share sheet, then tap Add Shortcut again.")
-                        ShareLink(item: WallpaperShortcut.file) { Label("Add Shortcut", systemImage: "square.2.layers.3d") }
-                    }
+                    Text("Tap Add Shortcut, then tap Add Shortcut again in Shortcuts.")
+                    Link(destination: WallpaperShortcut.link) { Label("Add Shortcut", systemImage: "square.2.layers.3d") }
                 } header: {
                     Text("iOS doesn't let an app set the wallpaper. A shortcut can, so Artifact Wallpaper comes with one.")
                         .font(.body).foregroundStyle(.primary).textCase(nil).padding(.bottom, 12)
