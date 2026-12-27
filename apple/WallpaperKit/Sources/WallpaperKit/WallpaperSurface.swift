@@ -321,23 +321,24 @@ enum WallpaperSurface {
         }
     }
 
-    /// Seeded glass: air bubbles of every size held in a sheet that is not quite flat.
+    /// Seeded glass: air bubbles drawn out along the sheet like seeds, the small ones still round.
     private static func seeded(_ w: Int, _ scale: Double) -> @Sendable (Double) -> Row {
         let (across, down) = (WallpaperTexture.Kind.seeded.across, WallpaperTexture.Kind.seeded.down)
         struct Bubble { let x, y, wide, tall: Double }
         var bubbles: [Bubble] = []
         var n = 0
-        // The largest first, so the small ones fill in between.
-        for (count, least, most) in [(9, 4.6, 7.5), (48, 2.2, 4.4), (150, 0.9, 2.1), (260, 0.45, 0.85)] {
+        let kinds: [(Int, Double, Double, Double, Double)] = [(10, 7, 12.5, 2.3, 4.2), (44, 3.2, 6.5, 1.7, 4.4), (120, 1.4, 3, 1.3, 2.9), (330, 0.45, 1.1, 1, 1.5)]
+        // The longest first, so the small ones fill in between: how many, half their length, and how many times as long as wide.
+        for (count, least, most, round, thin) in kinds {
             var left = count
             while left > 0 {
-                let (x, y, r) = (roll(41, n) * across, roll(42, n) * down, least + (most - least) * roll(43, n) * roll(44, n))
-                // Drawn glass stretches its bubbles, some more than others.
-                let bubble = Bubble(x: x, y: y, wide: r, tall: r * (1 + 0.35 * roll(45, n)))
+                let (x, y, tall) = (roll(41, n) * across, roll(42, n) * down, least + (most - least) * roll(43, n) * roll(44, n))
+                let bubble = Bubble(x: x, y: y, wide: tall / (round + (thin - round) * roll(45, n)), tall: tall)
                 n += 1
                 let clear = bubbles.allSatisfy { other in
-                    let (dx, dy) = (apart(x, other.x, across), apart(y, other.y, down)), gap = bubble.tall + other.tall + 1.2
-                    return dx * dx + dy * dy > gap * gap
+                    let dx = apart(x, other.x, across) / (bubble.wide + other.wide + 1.2)
+                    let dy = apart(y, other.y, down) / (bubble.tall + other.tall + 1.2)
+                    return dx * dx + dy * dy > 1
                 }
                 if clear {
                     bubbles.append(bubble)
@@ -357,15 +358,15 @@ enum WallpaperSurface {
                     let u = right / bubble.wide
                     let r = (u * u + v * v).squareRoot()
                     guard r < 1.3 else { return }
-                    let edge = (1 - r) * bubble.wide * scale
-                    let cover = min(max(edge + 0.5, 0), 1)
-                    // The glass is drawn in a little around the bubble, and the bubble is a hollow in it.
-                    row.height[i] += 0.16 * bubble.wide * (1 - smooth(r, 0.95, 1.3)) - 0.62 * bubble.wide * max(1 - r * r, 0).squareRoot()
-                    // A dark rim where the air turns the light away, and a glint near the top.
-                    let rim = smooth(r, 0.62, 0.97)
-                    let (gu, gv) = (u + 0.36, v + 0.42)
-                    let glint = 1 - smooth((gu * gu + gv * gv).squareRoot(), 0.10, 0.26)
-                    row.sheen[i] += cover * (0.12 - 0.5 * rim * rim + 1.1 * glint)
+                    // The glass is drawn in a little around the bubble, and the bubble is a shallow hollow in it.
+                    row.height[i] += 0.12 * bubble.wide * (1 - smooth(r, 0.95, 1.3)) - 0.3 * bubble.wide * max(1 - r * r, 0).squareRoot()
+                    // A thin bright rim, brightest down the long sides, and the glass's own color inside it.
+                    let (a, b) = (u / bubble.wide, v / bubble.tall)
+                    let fall = (a * a + b * b).squareRoot()
+                    let deep = fall > 0 ? (1 - r) * r / fall : bubble.wide
+                    let rim = 1 - smooth(deep, 0.25, 0.85)
+                    let side = r > 0 ? abs(u) / r : 1
+                    row.sheen[i] += min(max(deep * scale + 0.5, 0), 1) * rim * (0.5 + 0.5 * side)
                 }
             }
             return row
