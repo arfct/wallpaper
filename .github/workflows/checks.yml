@@ -11,8 +11,8 @@ concurrency:
 jobs:
   android:
     name: Android
-    # Danvers, the org's self-hosted Mac: GitHub-hosted minutes are metered.
-    runs-on: [self-hosted, macOS, ARM64]
+    # GitHub's Linux runner: a public repository's standard minutes are free.
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
       run:
@@ -40,7 +40,7 @@ jobs:
 
   web:
     name: Web
-    runs-on: [self-hosted, macOS, ARM64]
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
       run:
