@@ -7,6 +7,7 @@
 import { NOISE, P3_TO_SRGB, type Spec, STEPS, unitFor } from './core/color';
 import { bendOf, FAR, lay, needs, PHOTO_LIT, PHOTO_SHADE } from './core/curve';
 import {
+  GLOW,
   KINDS,
   type Kind,
   LIGHT_STEPS,
@@ -14,7 +15,6 @@ import {
   RAKE,
   SETTLE,
   SIDE,
-  SOFT,
   start,
   tileWidth,
   WRAP,
@@ -78,15 +78,14 @@ vec3 encode(vec3 v) { return mix(v * 12.92, 1.055 * pow(v, vec3(1.0 / 2.4)) - 0.
 
 vec3 along(float t) { return texture(colors, vec2((t * ${STEPS}.0 + 0.5) / ${STEPS + 1}.0, 0.5)).rgb; }
 
-float band(float v, float from, float to, float soft) {
-  float far = to + soft - ${SOFT[0]};
-  return smoothstep(from - soft / 2.0, from + soft / 2.0, v) * (1.0 - smoothstep(far - soft / 2.0, far + soft / 2.0, v));
+float glow(float along, float across) {
+  vec2 d = vec2((along - ${GLOW.middle}) / ${GLOW.along}, across / ${GLOW.across});
+  float near = max(1.0 - dot(d, d), 0.0);
+  return near * near;
 }
 
-float boxes(vec2 n, float q, float bent) {
-  float soft = mix(${SOFT[0]}, ${SOFT[1]}, bent);
-  float over = band(-n.y * sign(q), 0.28, 0.62, soft) * band(abs(n.x), -1.0, 0.5, soft) * abs(q);
-  return min(over + band(-n.x, 0.36, 0.62, soft) * band(abs(n.y), -1.0, 0.5, soft) * 0.6, 1.0);
+float boxes(vec2 n, float q) {
+  return 1.0 - (1.0 - glow(-n.y * sign(q), n.x) * abs(q)) * (1.0 - glow(-n.x, n.y) * ${GLOW.side});
 }
 
 vec3 softLight(vec3 b, vec3 s) {
@@ -153,7 +152,7 @@ void main() {
     }
     vec2 at = vec2((t * ${LIGHT_STEPS}.0 + 0.5) / ${LIGHT_STEPS + 1}.0, face < 0.0 ? 0.75 : 0.25);
     c = mix(c, texture(lights, at).rgb, abs(face));
-    c = mix(c, texture(lights, vec2(at.x, 0.25)).rgb, boxes(calm, q, length(bent) / (length(bent) + length(calm - bent) + 1e-6)) * reflected * 0.9);
+    c = mix(c, texture(lights, vec2(at.x, 0.25)).rgb, boxes(calm, q) * reflected * 0.9);
     }
   }
   if (!wide) c = encode(clamp(toSrgb * decode(clamp(c, 0.0, 1.0)), 0.0, 1.0));

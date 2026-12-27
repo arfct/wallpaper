@@ -118,25 +118,18 @@ function toward(a: Oklch, b: Oklch): Oklch {
 
 /** How far down the gradient a slope all the way over reflects from. */
 export const WRAP = 0.45;
-/** How soft a lightbox's edge is on a texture's own slopes, and on the sheet's slow bend, where a short one would show as a stripe. */
-export const SOFT = [0.12, 0.6] as const;
-/** How much of a slope's place is within `from` to `to`, its edges `soft`. The far edge moves out as they soften. */
-const band = (v: number, from: number, to: number, soft: number) => {
-  const step = (e: number) => {
-    const s = clamp((v - e) / soft + 0.5);
-    return s * s * (3 - 2 * s);
-  };
-  return step(from) * (1 - step(to + soft - SOFT[0]));
+/** The lightboxes' glows on the sphere a slope reflects: the lean at each one's middle, and how far it reaches along and across. */
+export const GLOW = { middle: 0.6, along: 0.6, across: 0.75, side: 0.6 } as const;
+/** A glow `along` and `across` from its middle, 1 there and fading smoothly to 0 where it ends. */
+const glow = (along: number, across: number) => {
+  const a = (along - GLOW.middle) / GLOW.along;
+  const b = across / GLOW.across;
+  const near = Math.max(1 - a * a - b * b, 0);
+  return near * near;
 };
-/** The lightboxes a slope reflects: a wide one where the light is, `q` above or below, and a tall one at the left. `bent` is how much of the slope is the sheet's bend. */
-const boxes = (nx: number, ny: number, q: number, bent: number) => {
-  const soft = SOFT[0] + (SOFT[1] - SOFT[0]) * bent;
-  return Math.min(
-    band(ny * -Math.sign(q), 0.28, 0.62, soft) * band(Math.abs(nx), -1, 0.5, soft) * Math.abs(q) +
-      band(-nx, 0.36, 0.62, soft) * band(Math.abs(ny), -1, 0.5, soft) * 0.6,
-    1,
-  );
-};
+/** The light a slope reflects from the two: one where the light is, `q` above or below, and a dimmer one at the left. */
+const boxes = (nx: number, ny: number, q: number) =>
+  1 - (1 - glow(ny * -Math.sign(q), nx) * Math.abs(q)) * (1 - glow(-nx, ny) * GLOW.side);
 
 /** A slope without its slight waviness, which would ripple the edge of a panel the whole sheet reflects, and show where the tile repeats. */
 const settled = (nx: number, ny: number) => {
@@ -206,9 +199,7 @@ export function painter(spec: Spec, w: number, h: number, unit: number) {
     }
     if (reflect > 0) {
       const own = settled(mx, my);
-      const sheetLean = Math.abs(bentX + bentY);
-      const share = sheetLean / (sheetLean + own * Math.hypot(mx, my) + 1e-6);
-      const box = boxes(mx * own + bentX, my * own + bentY, q, share) * reflect * 0.9;
+      const box = boxes(mx * own + bentX, my * own + bentY, q) * reflect * 0.9;
       for (let k = 0; k < 3; k++) {
         const from = lit[i * 3 + k];
         v[k] += ((from + (lit[i * 3 + 3 + k] - from) * f) * 255 - v[k]) * box;
