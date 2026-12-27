@@ -5,7 +5,7 @@
  * after Android's live wallpaper (`OwnWallpaperService.kt`).
  */
 import { NOISE, P3_TO_SRGB, type Spec, STEPS, unitFor } from './core/color';
-import { bendOf, FAR, lay, needs, PHOTO_LIT, PHOTO_SHADE } from './core/curve';
+import { AXES, bendOf, lay, needs, PHOTO_LIT, PHOTO_SHADE } from './core/curve';
 import {
   GLOW,
   KINDS,
@@ -49,8 +49,8 @@ uniform vec2 photoSize;
 uniform vec2 stretched;
 uniform float place;
 uniform float depth;
-uniform bool curved;
-uniform bool vertical;
+uniform int axis;
+uniform float eye;
 uniform float way;
 uniform float radius;
 uniform float zoom;
@@ -107,15 +107,35 @@ vec3 washed(vec3 b, float t) {
   return s;
 }
 
-/** Where the sheet's middle is from, in pixels, and its lean there: meets in curve.ts. */
-vec2 meet(vec2 off, out float lean) {
-  float half_ = (vertical ? size.y : size.x) / 2.0;
-  float a = way * (vertical ? off.y : off.x) / half_ / ${FAR}.0;
-  float turn = asin((a * way * ${FAR}.0 / radius + a) / sqrt(1.0 + a * a)) - atan(a);
-  float wider = 1.0 + way * radius * (1.0 - cos(turn)) / ${FAR}.0;
-  lean = way * sin(turn);
-  float s = radius * turn * half_;
-  return vertical ? vec2(off.x * wider, s) : vec2(s, off.y * wider);
+/** How far along the sheet a line p along the bend meets it, how much wider it is there, and its lean: meets in curve.ts. */
+vec3 meets(float p) {
+  float a = way * p * eye;
+  float turn = asin(clamp((p / radius + a) / sqrt(1.0 + a * a), -1.0, 1.0)) - atan(a);
+  return vec3(radius * turn, 1.0 + way * radius * (1.0 - cos(turn)) * eye, way * sin(turn));
+}
+
+/** A pixel's place on the sheet, from its middle, and its lean there: sheet in curve.ts. */
+vec2 spot(vec2 off, out vec2 lean) {
+  vec2 p = off / (size / 2.0);
+  lean = vec2(0.0);
+  if (axis < 0) return off;
+  if (axis == 2) {
+    vec2 s = p * p;
+    float r = max(sqrt(max(s.x + s.y - s.x * s.y, 0.0)), 1e-3);
+    vec3 m = meets(min(r, 1.0));
+    lean = m.z / r * p * sqrt(1.0 - s.yx / 2.0);
+    return off * m.x / r;
+  }
+  if (axis == 3) {
+    vec3 u = meets(p.x);
+    vec3 v = meets(p.y);
+    vec2 l = vec2(u.z, v.z);
+    lean = l * sqrt(max(1.0 - l.yx * l.yx, 0.0)) / sqrt(max(1.0 - l.x * l.x * l.y * l.y, 1e-6));
+    return vec2(u.x, v.x) * size / 2.0;
+  }
+  vec3 m = meets(axis == 0 ? p.y : p.x);
+  lean = axis == 0 ? vec2(0.0, m.z) : vec2(m.z, 0.0);
+  return axis == 0 ? vec2(off.x * m.y, m.x * size.y / 2.0) : vec2(m.x * size.x / 2.0, off.y * m.y);
 }
 
 void main() {
@@ -124,9 +144,8 @@ void main() {
   float dx = xy.x - size.x / 2.0;
   float sag = r - sqrt(r * r - dx * dx);
   float t = clamp(1.0 - (size.y - xy.y - sag) / size.y, 0.0, 1.0);
-  float lean = 0.0;
-  vec2 on = curved ? size / 2.0 + meet(xy - size / 2.0, lean) : xy;
-  vec2 bent = vertical ? vec2(0.0, lean) : vec2(lean, 0.0);
+  vec2 bent;
+  vec2 on = size / 2.0 + spot(xy - size / 2.0, bent);
   vec3 c;
   if (blend >= 0) {
     float scale = max(size.x / photoSize.x, size.y / photoSize.y);
@@ -138,6 +157,7 @@ void main() {
   }
   if (lit) {
     vec3 m = textured ? (texture(tile, (on + start) / tileSize).rgb * 255.0 - 128.0) / 127.0 * depth : vec3(0.0);
+    m.xy -= bent * dot(m.xy, bent) / (1.0 + sqrt(max(1.0 - dot(bent, bent), 0.0)));
     vec2 calm = m.xy * smoothstep(${SETTLE[0].toFixed(2)}, ${SETTLE[1].toFixed(2)}, length(m.xy)) + bent;
     m.xy += bent;
     float q = clamp((t - place) / ${RAKE}, -1.0, 1.0);
@@ -288,7 +308,7 @@ export class Renderer {
     if (sharp) {
       for (const name of ['tile', 'photo'] as const) {
         this.bind(name);
-        gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+        gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 16);
       }
     }
     gl.uniform1i(this.at.wide, this.wide ? 1 : 0);
@@ -357,8 +377,8 @@ export class Renderer {
     gl.uniform1i(at.lit, (texture && this.hasTile) || curve || reflect ? 1 : 0);
     gl.uniform1f(at.reflected, reflect ?? 0);
     const bend = bendOf(curve);
-    gl.uniform1i(at.curved, bend ? 1 : 0);
-    gl.uniform1i(at.vertical, bend?.vertical ? 1 : 0);
+    gl.uniform1i(at.axis, bend ? AXES.indexOf(bend.axis) : -1);
+    gl.uniform1f(at.eye, bend?.eye ?? 0);
     gl.uniform1f(at.way, bend?.way ?? 1);
     gl.uniform1f(at.radius, bend?.radius ?? 1);
     gl.uniform1f(at.zoom, bend?.zoom ?? 1);

@@ -1,68 +1,125 @@
 /**
- * The sheet the wallpaper is on, bent into part of a cylinder and seen from
- * straight in front. Its texture or photo bends with it: the pattern closes up
- * toward the edges of a bulge and opens toward a hollow's, and lines along the
- * bend bow. The gradient is the light on it, and stays on the screen.
+ * The sheet the wallpaper is on, bent into part of a cylinder or a ball and
+ * seen from straight in front. Its texture or photo bends with it. Bent all the
+ * way, the sheet is edge-on where the screen ends, and its pattern closes up
+ * without limit there. The gradient is the light on it, and stays on the screen.
  */
 import { clamp } from './color';
 
-/** Bent `vertical`ly, from its top to its bottom, or `horizontal`ly, from side to side. `amount` is -1, hollow, to 1, bulging. */
+/** Bent from top to bottom, from side to side, every way as a ball, or both ways at once as a pillow, whose lines stay straight. */
+export const AXES = ['vertical', 'horizontal', 'spherical', 'pillow'] as const;
+/** `amount` is -1, hollow, to 1, bulging. */
 export interface Curve {
-  axis: 'vertical' | 'horizontal';
+  axis: (typeof AXES)[number];
   amount: number;
 }
 
-/** How far the sheet turns away at the screen's edge at the most, in radians: 50 degrees. */
-const MOST = (50 * Math.PI) / 180;
-/** How far away it is seen from, in halves of the screen along the bend. */
-export const FAR = 3;
+/** How far away a bulge is seen from, in halves of the screen along the bend. */
+const FAR = 3;
+/** The most pixels a photo is scaled up to for a bend: Safari's canvases hold little more. */
+const PHOTO_AREA = 16e6;
 
-/** A curve's cylinder, in halves of the screen along the bend. */
+/** A curve's cylinder or ball, in halves of the screen along the bend. */
 export interface Bend {
-  vertical: boolean;
+  axis: Curve['axis'];
   /** 1 for a bulge, -1 for a hollow. */
   way: number;
   radius: number;
+  /** One over how far away it is seen from. */
+  eye: number;
   /** The most of the sheet that shows, in halves of the screen: a photo is scaled by it to reach the edges. */
   zoom: number;
 }
 
 export function bendOf(curve?: Curve): Bend | undefined {
   if (!curve || Math.abs(curve.amount) < 0.005) return undefined;
+  const { axis } = curve;
   const way = Math.sign(curve.amount);
-  const turn = Math.abs(clamp(curve.amount, -1, 1)) * MOST;
+  const share = Math.abs(clamp(curve.amount, -1, 1));
+  // A bulge is edge-on where a line from the eye only touches it. A hollow never is from
+  // nearby, so the eye moves away as it deepens, until the lines to it are parallel.
+  const eye = way > 0 ? 1 / FAR : (1 - share ** 4) / FAR;
+  const turn = share * (way > 0 ? Math.atan(FAR) : Math.PI / 2);
   const deep = 1 - Math.cos(turn);
   // The radius that puts that turn at the screen's edge.
-  const radius = 1 / (Math.sin(turn) - (way * deep) / FAR);
-  const zoom = Math.max(radius * turn, 1 + (way * radius * deep) / FAR, 1);
-  return { vertical: curve.axis === 'vertical', way, radius, zoom };
+  const radius = 1 / (Math.sin(turn) - way * deep * eye);
+  const wide = axis === 'spherical' || axis === 'pillow' ? 1 : 1 + way * radius * deep * eye;
+  return { axis, way, radius, eye, zoom: Math.max(radius * turn, wide, 1) };
 }
 
 /** Where a line of the screen `p` along the bend, -1 to 1, meets the sheet: how far along the sheet that is, how much wider the sheet's own lines are there, and its lean. */
-export function meets({ way, radius }: Bend, p: number): [number, number, number] {
-  const a = (way * p) / FAR;
-  const turn = Math.asin((p / radius + a) / Math.sqrt(1 + a * a)) - Math.atan(a);
-  return [radius * turn, 1 + (way * radius * (1 - Math.cos(turn))) / FAR, way * Math.sin(turn)];
+export function meets({ way, radius, eye }: Bend, p: number): [number, number, number] {
+  const a = way * p * eye;
+  const turn = Math.asin(clamp((p / radius + a) / Math.sqrt(1 + a * a), -1, 1)) - Math.atan(a);
+  return [radius * turn, 1 + way * radius * (1 - Math.cos(turn)) * eye, way * Math.sin(turn)];
 }
 
-/** For each pixel of a picture `w` by `h`, its place on the sheet, in pixels from the middle, and for each line along the bend its lean. */
+/** A place on the sheet in pixels from its middle, and its lean across and down. */
+export type Spot = [x: number, y: number, leanX: number, leanY: number];
+/** A pixel's most reads each way, where the pattern closes up. */
+const TAPS = 64;
+/** The pieces a ball's bend is kept in. */
+const PIECES = 2048;
+
+/** What finds the `Spot` at a place on a picture `w` by `h`, in pixels from its corner. */
 export function sheet(curve: Curve | undefined, w: number, h: number) {
   const bend = bendOf(curve);
   if (!bend) return undefined;
-  const n = bend.vertical ? h : w;
-  const place = new Float64Array(n);
-  const wide = new Float64Array(n);
-  const lean = new Float64Array(n);
-  /** How many pixels of the sheet one of the screen's holds, along the bend. */
-  const step = new Float64Array(n);
-  for (let i = 0; i < n; i++) {
-    const [s, m, l] = meets(bend, (2 * (i + 0.5)) / n - 1);
-    place[i] = (s * n) / 2;
-    wide[i] = m;
-    lean[i] = l;
-    step[i] = (meets(bend, (2 * (i + 1)) / n - 1)[0] - meets(bend, (2 * i) / n - 1)[0]) * (n / 2);
+  if (bend.axis === 'pillow') {
+    let last = Number.NaN;
+    let met: [number, number, number] = [0, 1, 0];
+    return (x: number, y: number, out: Spot) => {
+      if (y !== last) met = meets(bend, (2 * y) / h - 1);
+      last = y;
+      const [across, , leanX] = meets(bend, (2 * x) / w - 1);
+      const [down, , leanY] = met;
+      out[0] = (across * w) / 2;
+      out[1] = (down * h) / 2;
+      // The two slopes together, as one lean.
+      const both = Math.sqrt(Math.max(1 - (leanX * leanY) ** 2, 1e-9));
+      out[2] = (leanX * Math.sqrt(Math.max(1 - leanY * leanY, 0))) / both;
+      out[3] = (leanY * Math.sqrt(Math.max(1 - leanX * leanX, 0))) / both;
+    };
   }
-  return { ...bend, place, wide, lean, step };
+  if (bend.axis !== 'spherical') {
+    const down = bend.axis === 'vertical';
+    const half = (down ? h : w) / 2;
+    // Every pixel of a line shares its place along the bend.
+    let last = Number.NaN;
+    let met: [number, number, number] = [0, 1, 0];
+    return (x: number, y: number, out: Spot) => {
+      const p = (down ? y : x) / half - 1;
+      if (p !== last) met = meets(bend, p);
+      last = p;
+      const along = met[0] * half;
+      out[0] = down ? (x - w / 2) * met[1] : along;
+      out[1] = down ? along : (y - h / 2) * met[1];
+      out[2] = down ? 0 : met[2];
+      out[3] = down ? met[2] : 0;
+    };
+  }
+  // By how far in from the edge a place is, as a circle's height: even there the bend is smooth in it.
+  const grow = new Float64Array(PIECES + 2);
+  const tilt = new Float64Array(PIECES + 2);
+  for (let i = 0; i <= PIECES; i++) {
+    const r = Math.max(Math.sqrt(1 - (i / PIECES) ** 2), 1e-4);
+    const [s, , l] = meets(bend, r);
+    grow[i] = s / r;
+    tilt[i] = l / r;
+  }
+  return (x: number, y: number, out: Spot) => {
+    const u = clamp((2 * x) / w - 1, -1, 1);
+    const v = clamp((2 * y) / h - 1, -1, 1);
+    // The screen's square is drawn out to a circle, whose rim is all four edges.
+    const c = Math.sqrt((1 - u * u) * (1 - v * v)) * PIECES;
+    const i = c | 0;
+    const g = grow[i] + (grow[i + 1] - grow[i]) * (c - i);
+    const l = tilt[i] + (tilt[i + 1] - tilt[i]) * (c - i);
+    out[0] = (u * g * w) / 2;
+    out[1] = (v * g * h) / 2;
+    out[2] = l * u * Math.sqrt(1 - (v * v) / 2);
+    out[3] = l * v * Math.sqrt(1 - (u * u) / 2);
+  };
 }
 export type Sheet = NonNullable<ReturnType<typeof sheet>>;
 
@@ -74,7 +131,6 @@ export type Sheet = NonNullable<ReturnType<typeof sheet>>;
  */
 export function reader(
   on: Sheet,
-  screen: { w: number; h: number },
   picture: { values: ArrayLike<number>; w: number; h: number; n: number },
   at: { midX: number; midY: number; scale: number; wraps: boolean },
 ) {
@@ -82,24 +138,33 @@ export function reader(
   const { midX, midY, scale, wraps } = at;
   const inside = (i: number, size: number) =>
     wraps ? ((i % size) + size) % size : clamp(i, 0, size - 1);
+  const a: Spot = [0, 0, 0, 0];
+  const b: Spot = [0, 0, 0, 0];
+  /** How many reads the sheet between `a` and `b` takes. */
+  const reads = () =>
+    clamp(Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) * scale - 0.01), 1, TAPS);
   return (x: number, y: number, out: { [k: number]: number }, count: number) => {
-    const i = on.vertical ? y : x;
-    const across = (on.vertical ? x + 0.5 - screen.w / 2 : y + 0.5 - screen.h / 2) * on.wide[i];
-    const taps = Math.max(Math.ceil(on.step[i] * scale), 1);
+    on(x, y + 0.5, a);
+    on(x + 1, y + 0.5, b);
+    const across = reads();
+    on(x + 0.5, y, a);
+    on(x + 0.5, y + 1, b);
+    const down = reads();
+    const taps = across * down;
     for (let k = 0; k < count; k++) out[k] = 0;
     for (let tap = 0; tap < taps; tap++) {
-      const along = on.place[i] + ((tap + 0.5) / taps - 0.5) * on.step[i];
-      const px = midX + (on.vertical ? across : along) * scale - 0.5;
-      const py = midY + (on.vertical ? along : across) * scale - 0.5;
+      on(x + ((tap % across) + 0.5) / across, y + (((tap / across) | 0) + 0.5) / down, a);
+      const px = midX + a[0] * scale - 0.5;
+      const py = midY + a[1] * scale - 0.5;
       const x0 = Math.floor(px);
       const y0 = Math.floor(py);
       const fx = px - x0;
       const fy = py - y0;
       const [l, r] = [inside(x0, pw), inside(x0 + 1, pw)];
-      const [t, b] = [inside(y0, ph) * pw, inside(y0 + 1, ph) * pw];
+      const [t, d] = [inside(y0, ph) * pw, inside(y0 + 1, ph) * pw];
       for (let k = 0; k < count; k++) {
         const top = values[(t + l) * n + k] * (1 - fx) + values[(t + r) * n + k] * fx;
-        const bottom = values[(b + l) * n + k] * (1 - fx) + values[(b + r) * n + k] * fx;
+        const bottom = values[(d + l) * n + k] * (1 - fx) + values[(d + r) * n + k] * fx;
         out[k] += (top * (1 - fy) + bottom * fy) / taps;
       }
     }
@@ -108,7 +173,8 @@ export function reader(
 
 /** The pixels a photo is needed at, to show `curve` in a picture `w` by `h`. */
 export function needs(curve: Curve | undefined, w: number, h: number): [number, number] {
-  const zoom = bendOf(curve)?.zoom ?? 1;
+  const most = Math.max(Math.sqrt(PHOTO_AREA / (w * h)), 1);
+  const zoom = Math.min(bendOf(curve)?.zoom ?? 1, most);
   return [Math.ceil(w * zoom), Math.ceil(h * zoom)];
 }
 
@@ -120,13 +186,13 @@ export function lay(
   h: number,
 ): Uint8ClampedArray<ArrayBuffer> {
   const on = sheet(curve, w, h);
-  if (!on) return photo;
+  const zoom = bendOf(curve)?.zoom;
+  if (!on || !zoom) return photo;
   const [pw, ph] = needs(curve, w, h);
   const read = reader(
     on,
-    { w, h },
     { values: photo, w: pw, h: ph, n: 4 },
-    { midX: pw / 2, midY: ph / 2, scale: 1, wraps: false },
+    { midX: pw / 2, midY: ph / 2, scale: pw / (w * zoom), wraps: false },
   );
   const out = new Uint8ClampedArray(w * h * 4);
   const v = [0, 0, 0, 255];

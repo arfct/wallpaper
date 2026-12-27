@@ -1,7 +1,7 @@
 /** The curve and the lightboxes, which only the web version has so far. */
 import { expect, test } from 'vitest';
 import { render, type Spec } from '../src/core/color';
-import { bendOf, type Curve, lay, meets, needs } from '../src/core/curve';
+import { AXES, bendOf, type Curve, lay, meets, needs, type Spot, sheet } from '../src/core/curve';
 import { read, write } from '../src/core/line';
 import { KIND_KEYS } from '../src/core/texture';
 
@@ -64,7 +64,7 @@ test.each(KIND_KEYS.filter((kind) => kind !== 'linen'))(
   },
 );
 
-const CURVES: Curve[] = (['vertical', 'horizontal'] as const).flatMap((axis) =>
+const CURVES: Curve[] = AXES.flatMap((axis) =>
   [-1, -0.4, 0.4, 1].map((amount) => ({ axis, amount })),
 );
 
@@ -79,11 +79,11 @@ test.each(CURVES)('the sheet bends evenly from its middle: $axis $amount', (curv
   expect(before).toBeCloseTo(-after);
   expect(left).toBeCloseTo(-right);
   expect(Math.sign(right)).toBe(Math.sign(curve.amount));
-  expect(Math.abs(right)).toBeCloseTo(Math.sin((Math.abs(curve.amount) * 50 * Math.PI) / 180));
-  // A bulge's pattern closes up toward its edge, and a hollow's opens.
-  const near = meets(bend, 0.1)[0];
-  const far = after - meets(bend, 0.9)[0];
-  if (curve.amount > 0) expect(far).toBeGreaterThan(near);
+  // Bent all the way it is edge-on at the screen's edge, and its pattern closes up without limit.
+  const near = meets(bend, 0.001)[0] / 0.001;
+  const far = (after - meets(bend, 0.999)[0]) / 0.001;
+  if (Math.abs(curve.amount) === 1) expect(far).toBeGreaterThan(near * 15);
+  else if (curve.amount > 0) expect(far).toBeGreaterThan(near);
   else expect(far).toBeLessThan(near);
 });
 
@@ -102,4 +102,35 @@ test.each(CURVES)('a photo reaches every edge of the sheet: $axis $amount', (cur
   // No edge is held for more than a pixel, so none of it smears.
   expect(at(2, h / 2)[0]).toBeGreaterThan(at(0, h / 2)[0]);
   expect(at(w / 2, 2)[1]).toBeGreaterThan(at(w / 2, 0)[1]);
+});
+
+test("a ball is edge-on along all of the screen's edge, and level in its middle", () => {
+  const on = sheet({ axis: 'spherical', amount: 1 }, 40, 60);
+  const lean = (x: number, y: number) => {
+    const spot: Spot = [0, 0, 0, 0];
+    on?.(x, y, spot);
+    return Math.hypot(spot[2], spot[3]);
+  };
+  const most = Math.sin(Math.atan(3));
+  for (const [x, y] of [
+    [0, 0],
+    [20, 0],
+    [40, 10],
+    [33, 60],
+    [0, 30],
+    [40, 60],
+  ]) {
+    expect(lean(x, y)).toBeCloseTo(most);
+  }
+  expect(lean(20, 30)).toBeCloseTo(0);
+});
+
+test("a pillow's lines stay straight, and a ball's bow", () => {
+  const across = (axis: Curve['axis'], y: number) => {
+    const spot: Spot = [0, 0, 0, 0];
+    sheet({ axis, amount: 0.8 }, 40, 60)?.(35, y, spot);
+    return spot[0];
+  };
+  expect(across('pillow', 3)).toBeCloseTo(across('pillow', 30));
+  expect(across('spherical', 3)).toBeGreaterThan(across('spherical', 30) + 1);
 });

@@ -5,7 +5,9 @@
  * (only here so far), then `wash` with its blend, amount,
  * and saturation where it is not 1.
  */
+
 import { BIAS_MAX, BIAS_MIN, clamp, type Oklch, type Spec } from './color';
+import { AXES } from './curve';
 import { isKind, SIZE_MAX, SIZE_MIN } from './texture';
 import { BLENDS, isBlend, SATURATION_MAX } from './wash';
 
@@ -72,8 +74,9 @@ export function read(line: string): Spec | undefined {
     const [axis, ...values] = curved;
     const [amount] = numbers(values) ?? [];
     if (values.length !== 1 || amount === undefined) return undefined;
-    if (axis !== 'vertical' && axis !== 'horizontal') return undefined;
-    spec.curve = { axis, amount: clamp(amount, -1, 1) };
+    const known = AXES.find((a) => a === axis);
+    if (!known) return undefined;
+    spec.curve = { axis: known, amount: clamp(amount, -1, 1) };
   }
   if (mid) {
     const values = numbers(mid);

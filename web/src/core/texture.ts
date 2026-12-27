@@ -16,7 +16,7 @@ import {
   type Triple,
   table,
 } from './color';
-import { PHOTO_LIT, PHOTO_SHADE, reader, sheet } from './curve';
+import { PHOTO_LIT, PHOTO_SHADE, reader, type Spot, sheet } from './curve';
 import { drawTile } from './surface';
 
 /** Each surface by the key a wallpaper is kept with: its tile's size in points, and the fall that leans as far as 0.7 of the most a normal can, and how far down the tile the screen's middle is: Damask's is the middle of a figure. `shine` is the Lightbox it starts with. */
@@ -155,11 +155,11 @@ export function painter(spec: Spec, w: number, h: number, unit: number) {
     texture &&
     reader(
       on,
-      { w, h },
       { values, w: tw, h: th, n: 3 },
       { midX: sx + w / 2, midY: sy + h / 2, scale: 1, wraps: true },
     );
   const m = [0, 0, 0];
+  const spot: Spot = [0, 0, 0, 0];
   const reflect = clamp(spec.reflect ?? 0);
   const colors = ramp(spec);
   const leans = Float64Array.from({ length: w }, (_, x) => (w / 2 - (x + 0.5)) / (2 * w));
@@ -171,10 +171,14 @@ export function painter(spec: Spec, w: number, h: number, unit: number) {
     }
     const ux = leans[x];
     const q = clamp((t - place) / RAKE, -1, 1);
-    const mx = m[0] * depth;
-    const my = m[1] * depth;
-    const bentX = on && !on.vertical ? on.lean[x] : 0;
-    const bentY = on?.vertical ? on.lean[y] : 0;
+    on?.(x + 0.5, y + 0.5, spot);
+    const [, , bentX, bentY] = spot;
+    // A slope is foreshortened where the sheet turns away.
+    const away =
+      (depth * (m[0] * bentX + m[1] * bentY)) /
+      (1 + Math.sqrt(Math.max(1 - bentX * bentX - bentY * bentY, 0)));
+    const mx = m[0] * depth - bentX * away;
+    const my = m[1] * depth - bentY * away;
     const nx = mx + bentX;
     const ny = my + bentY;
     const lean = nx * (ux * q + SIDE) - ny * Math.sqrt(1 - ux * ux) * q;
@@ -214,14 +218,14 @@ export function shine(px: Uint8ClampedArray, spec: Spec, w: number, h: number) {
   if (!on) return;
   const { place } = light(spec);
   const sag = sags(w);
+  const spot: Spot = [0, 0, 0, 0];
   for (let y = 0, p = 0; y < h; y++) {
     for (let x = 0; x < w; x++, p += 4) {
       const t = clamp(1 - (h - (y + 0.5) - sag[x]) / h);
       const ux = (w / 2 - (x + 0.5)) / (2 * w);
       const q = clamp((t - place) / RAKE, -1, 1);
-      const face = on.vertical
-        ? -on.lean[y] * Math.sqrt(1 - ux * ux) * q
-        : on.lean[x] * (ux * q + SIDE);
+      on(x + 0.5, y + 0.5, spot);
+      const face = clamp(spot[2] * (ux * q + SIDE) - spot[3] * Math.sqrt(1 - ux * ux) * q, -1, 1);
       for (let k = 0; k < 3; k++) {
         const v = px[p + k];
         px[p + k] = face > 0 ? v + (255 - v) * PHOTO_LIT * face : v * (1 + PHOTO_SHADE * face);
