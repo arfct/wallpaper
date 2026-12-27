@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url';
+import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vitest/config';
 
 const repo = (path: string) => fileURLToPath(new URL(`../${path}`, import.meta.url));
@@ -6,6 +7,7 @@ const repo = (path: string) => fileURLToPath(new URL(`../${path}`, import.meta.u
 export default defineConfig({
   // Relative, so a build also runs from a folder of another site.
   base: './',
+  plugins: [tailwindcss()],
   resolve: {
     // The files `tools/textures.py` writes, read from the Kotlin's copy so there isn't a third.
     alias: {

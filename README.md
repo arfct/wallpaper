@@ -25,6 +25,8 @@ Android needs JDK 21 and the SDK's platform 37.
 
 `npm run dev` in `web` serves the page. A shader draws the wallpaper on the page (`renderer.ts`); the downloaded picture is drawn by `src/core`, which the fixture checks. A change to the drawing is made in both. Photos stay in the browser: nothing is uploaded.
 
+Styles are Tailwind, in `index.html` and `src/style.css`. `src/squircle.css` is a copy of `box.css` from arfct/squircle; change it there first.
+
 The page's address holds the colors and texture as the line the apps keep, with underscores for spaces.
 
 The "Deploy web" workflow, run by hand from `main`, publishes to the Cloudflare Worker `wallpaper-fyi`.

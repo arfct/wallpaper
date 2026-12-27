@@ -97,7 +97,7 @@ function show() {
   const custom = editor.type === 'custom';
   type.value = editor.type;
 
-  stops.top.classList.toggle('whole', editor.type === 'auto');
+  stops.top.toggleAttribute('data-whole', editor.type === 'auto');
   stops.top.setAttribute('aria-label', editor.type === 'auto' ? 'Color' : 'Top color');
   stops.bottom.hidden = editor.type === 'auto';
   stops.middle.hidden = !custom;
@@ -404,7 +404,7 @@ screen.addEventListener('change', shape);
 // The page
 
 toggle.addEventListener('click', () => {
-  const away = panel.classList.toggle('away');
+  const away = panel.toggleAttribute('data-away');
   toggle.setAttribute('aria-expanded', String(!away));
 });
 addEventListener('resize', shape);

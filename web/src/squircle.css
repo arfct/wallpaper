@@ -1,0 +1,57 @@
+/* box.css from arfct/squircle at 91f1731, unchanged below this line. */
+/* Tailwind v4 utilities: continuous-curvature corners for any box.
+
+   rounded-continuous-<value>  The native continuous corner, which is the app
+                               icon corner at any radius. Sits 0.0033r off the
+                               native path up to r = 40% of the shorter side.
+   rounded-continuous-full     Capsules. Plain rounded-full, a circular stadium.
+                               The continuous capsule is the continuous corner
+                               capped at half the shorter side, with a
+                               shoulder running 1.5287r along the long edge.
+                               The stadium is within 0.69% of the shorter side
+                               of it (0.30px at 44px tall). No corner-shape
+                               value does better at every aspect ratio;
+                               README.md lists the options. For the
+                               exact path on horizontal boxes, use
+                               rounded-capsule-<height> in capsule.css.
+   rounded-squircle-<value>    corner-shape: squircle at twice the radius. A
+                               longer, softer corner than the app icon's: it
+                               starts turning 2r from the corner instead of
+                               1.53r, and sits 0.0422r off it.
+
+   Both take a theme radius, a length, a percentage or any arbitrary value, and
+   fall back to the plain radius where corner-shape is unsupported.
+
+   Import after Tailwind:
+     @import "tailwindcss";
+     @import "./box.css";
+*/
+
+/* Repeated from squircle.css so either file imports on its own. */
+@theme {
+  --squircle-scale: 1.24418;
+  --squircle-shape: superellipse(1.39); /* exponent 2^1.39 = 2.62 */
+}
+
+@utility rounded-continuous-* {
+  --rounded-radius: --value(--radius-*, [length], [percentage], [*]);
+  border-radius: var(--rounded-radius);
+  @supports (corner-shape: superellipse(1)) {
+    border-radius: calc(var(--rounded-radius) * var(--squircle-scale));
+    corner-shape: var(--squircle-shape);
+  }
+}
+
+/* Static, so it wins over rounded-continuous-* for the value "full". */
+@utility rounded-continuous-full {
+  border-radius: calc(infinity * 1px);
+}
+
+@utility rounded-squircle-* {
+  --rounded-radius: --value(--radius-*, [length], [percentage], [*]);
+  border-radius: var(--rounded-radius);
+  @supports (corner-shape: squircle) {
+    corner-shape: squircle;
+    border-radius: calc(var(--rounded-radius) * 2);
+  }
+}

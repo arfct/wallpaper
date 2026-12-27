@@ -7,7 +7,7 @@
     "root": ".."
   },
   "files": {
-    "includes": ["**", "!dist"]
+    "includes": ["**", "!dist", "!src/squircle.css"]
   },
   "formatter": {
     "enabled": true,
@@ -25,9 +25,6 @@
       "suspicious": {
         "noFocusedTests": "off",
         "noApproximativeNumericConstant": "off"
-      },
-      "complexity": {
-        "noImportantStyles": "off"
       }
     }
   },
@@ -42,6 +39,11 @@
       "source": {
         "organizeImports": "on"
       }
+    }
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
     }
   }
 }
