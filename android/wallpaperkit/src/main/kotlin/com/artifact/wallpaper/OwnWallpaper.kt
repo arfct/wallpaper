@@ -1,0 +1,370 @@
+package com.artifact.wallpaper
+
+import android.app.WallpaperManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ColorSpace
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.util.Log
+import java.io.File
+import com.artifact.wallpaper.core.ColorWallpaper
+import com.artifact.wallpaper.core.PhotoWash
+import com.artifact.wallpaper.core.WallpaperMotion
+import java.util.concurrent.CopyOnWriteArraySet
+
+/**
+ * The app's own wallpaper: a picture the person chose, kept in the app's
+ * files, and drawn by its [OwnWallpaperService]. While it is the wallpaper,
+ * the app has its pixels ([load]) without any permission.
+ *
+ * The app that embeds this names itself once, in `Application.onCreate`
+ * ([install]), before Android can start the service.
+ *
+ * Android lets an app set a live wallpaper only through its own preview
+ * ([applyIntent]): Set wallpaper there is the person's.
+ *
+ * In place of a picture it can be a color, or two as a gradient
+ * ([ColorWallpaper]), kept as one line in `wallpaper/color.txt` and drawn
+ * at the size asked for: keeping a picture or a color drops the other.
+ * A color with a wash ([PhotoWash]) is kept beside the picture instead,
+ * and the picture is drawn washed with it ([load]).
+ */
+object OwnWallpaper {
+    /**
+     * What the embedding app decides.
+     *
+     * [service] is its own subclass of [OwnWallpaperService], declared in its
+     * manifest. Android remembers a set wallpaper by that class's name, so
+     * renaming it in an update takes the wallpaper off people's phones.
+     * [prefs] is the preferences file the motion switches are kept in, and
+     * [files] the authority of a FileProvider with a `camera/` cache path, or
+     * null to leave Camera out of the sheet. [still] is true where nothing
+     * should move, such as an e-ink screen. [debug] turns on the log.
+     */
+    class Host(
+        val service: Class<out OwnWallpaperService>,
+        val prefs: String = "wallpaper",
+        val files: String? = null,
+        val tag: String = "Wallpaper",
+        val debug: Boolean = false,
+        val still: (Context) -> Boolean = { false },
+    )
+
+    private var installed: Host? = null
+    val host: Host get() = checkNotNull(installed) { "OwnWallpaper.install was not called in Application.onCreate" }
+
+    fun install(host: Host) { installed = host }
+
+    /** The picture is kept this long on its longer side at most: a phone or a tablet's screen, sharp. */
+    const val LONG_SIDE = 3200
+
+    private val listeners = CopyOnWriteArraySet<() -> Unit>()
+
+    fun file(context: Context): File = File(context.filesDir, "wallpaper/picture.png")
+
+    fun component(context: Context): ComponentName = ComponentName(context, host.service)
+
+    /** Whether the app's wallpaper is the home screen's now. */
+    fun inUse(context: Context): Boolean =
+        runCatching { WallpaperManager.getInstance(context).wallpaperInfo?.component == component(context) }.getOrDefault(false)
+
+    fun colorFile(context: Context): File = File(context.filesDir, "wallpaper/color.txt")
+
+    /** The line in `color.txt`, a color or a wash, or null. */
+    fun look(context: Context): ColorWallpaper.Spec? =
+        colorFile(context).takeIf { it.isFile }?.let { runCatching { ColorWallpaper.read(it.readText()) }.getOrNull() }
+
+    /** The color kept in place of a picture, or null. */
+    fun color(context: Context): ColorWallpaper.Spec? = look(context)?.takeIf { it.wash == null }
+
+    /** The color washed over the kept picture, or null. */
+    fun wash(context: Context): ColorWallpaper.Spec? = look(context)?.takeIf { it.wash != null && file(context).isFile }
+
+    /** Whether the kept wallpaper is a picture, washed or not. */
+    fun hasPicture(context: Context): Boolean = file(context).isFile && color(context) == null
+
+    /** Whether there is a picture or a color kept. */
+    fun has(context: Context): Boolean = file(context).isFile || color(context) != null
+
+    /**
+     * Keeps a picture's look from the Wallpaper sheet: [photo] as the
+     * picture where it is a new one, and [spec]'s wash over it, or none.
+     * Tells the listeners once. Off the main thread.
+     */
+    fun savePicture(context: Context, photo: Bitmap?, spec: ColorWallpaper.Spec?): Boolean {
+        if (photo != null && !writePicture(context, photo, null)) return false
+        if (!file(context).isFile) return false
+        val ok = runCatching {
+            if (spec?.wash != null) { colorFile(context).writeText(ColorWallpaper.write(spec)) } else colorFile(context).delete()
+            true
+        }.onFailure { Log.e(host.tag, "home own wallpaper wash not kept: $it") }.getOrDefault(false)
+        listeners.forEach { it() }
+        return ok
+    }
+
+    /** Keeps [spec] in place of the picture, or with a wash over it. Off the main thread. */
+    fun saveColor(context: Context, spec: ColorWallpaper.Spec): Boolean {
+        val target = colorFile(context)
+        target.parentFile?.mkdirs()
+        val ok = runCatching { target.writeText(ColorWallpaper.write(spec)); true }
+            .onFailure { Log.e(host.tag, "home own wallpaper color not kept: $it") }.getOrDefault(false)
+        if (ok) listeners.forEach { it() }
+        return ok
+    }
+
+    /**
+     * [spec] drawn [w] by [h] in Display P3: the bytes go into the bitmap's
+     * memory as they are, so nothing converts them to sRGB on the way.
+     */
+    fun render(spec: ColorWallpaper.Spec, w: Int, h: Int): Bitmap = p3Bitmap(ColorWallpaper.render(spec, w, h), w, h)
+
+    /**
+     * [spec] drawn [w] by [h] in Display P3, 10 bits a channel where the
+     * phone has such bitmaps (Android 13), else as [render] draws it.
+     * [ColorWallpaper.renderDeep]'s ints are `RGBA_1010102`'s own layout.
+     */
+    fun renderDeep(spec: ColorWallpaper.Spec, w: Int, h: Int): Bitmap {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return render(spec, w, h)
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.RGBA_1010102, false, ColorSpace.get(ColorSpace.Named.DISPLAY_P3))
+        val bytes = java.nio.ByteBuffer.allocate(w * h * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        bytes.asIntBuffer().put(ColorWallpaper.renderDeep(spec, w, h))
+        bitmap.copyPixelsFromBuffer(bytes)
+        return bitmap
+    }
+
+    /**
+     * [photo] drawn [w] by [h] in Display P3, scaled to cover and centered
+     * as the wallpaper draws it, then washed with [spec] ([PhotoWash]).
+     * Drawing it converts its colors from its own space to P3. The wash's
+     * gradient is a screen [across] wide's.
+     */
+    fun washed(photo: Bitmap, spec: ColorWallpaper.Spec?, w: Int, h: Int, across: Double = w.toDouble()): Bitmap {
+        val covered = cover(photo, w, h)
+        if (spec?.wash == null) return covered
+        val bytes = java.nio.ByteBuffer.allocate(w * h * 4)
+        covered.copyPixelsToBuffer(bytes)
+        return p3Bitmap(PhotoWash.apply(bytes.array(), w, h, spec, across = across), w, h)
+    }
+
+    /** [photo] [w] by [h] in Display P3, scaled to cover and centered. */
+    fun cover(photo: Bitmap, w: Int, h: Int): Bitmap {
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888, false, ColorSpace.get(ColorSpace.Named.DISPLAY_P3))
+        val scale = maxOf(w.toFloat() / photo.width, h.toFloat() / photo.height)
+        val sw = w / scale; val sh = h / scale
+        val left = (photo.width - sw) / 2f; val top = (photo.height - sh) / 2f
+        android.graphics.Canvas(out).drawBitmap(photo, android.graphics.Rect(left.toInt(), top.toInt(), (left + sw).toInt(), (top + sh).toInt()), android.graphics.Rect(0, 0, w, h), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+        return out
+    }
+
+    /**
+     * [photo] made ready for the wallpaper on a screen [w] by [h]: scaled,
+     * cut and washed once, with the width a swipe can show
+     * ([WallpaperMotion.fit]), so a frame of a swipe draws it moved and
+     * nothing else. A wash's gradient lies as on the screen. Off the main
+     * thread.
+     */
+    fun ready(photo: Bitmap, spec: ColorWallpaper.Spec?, w: Int, h: Int, turning: Boolean, tilting: Boolean): Bitmap {
+        val fit = WallpaperMotion.fit(turning, tilting, w.toDouble(), h.toDouble(), photo.width.toDouble(), photo.height.toDouble())
+        return washed(photo, spec, fit.width, fit.height, w * WallpaperMotion.pose(1.0, 0.0, 0.0, 0.0, tilting).scale)
+    }
+
+    /** [bitmap] in the graphics processor's own memory, or as it is where the phone cannot. */
+    fun onGpu(bitmap: Bitmap): Bitmap = runCatching { bitmap.copy(Bitmap.Config.HARDWARE, false) }.getOrNull() ?: bitmap
+
+    /** [pixels], [ColorWallpaper]'s four bytes each, as a Display P3 bitmap [w] by [h]. */
+    fun p3Bitmap(pixels: ByteArray, w: Int, h: Int): Bitmap {
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888, false, ColorSpace.get(ColorSpace.Named.DISPLAY_P3))
+        bitmap.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(pixels))
+        return bitmap
+    }
+
+    /** Android's preview of the app's wallpaper, with its Set wallpaper. */
+    fun applyIntent(context: Context): Intent = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER)
+        .putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, component(context))
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    /**
+     * Tilt-lighting: whether the wallpaper follows the phone's tilt and
+     * catches a highlight
+     * ([com.artifact.wallpaper.core.WallpaperMotion]). This phone's own,
+     * not synced: a tablet on a stand and a phone in the hand differ. On
+     * unless turned off by the Color sheet's checkbox.
+     */
+    fun motion(context: Context): Boolean = prefs(context).getBoolean(MOTION, true)
+
+    fun setMotion(context: Context, on: Boolean) {
+        if (motion(context) == on) return
+        prefs(context).edit().putBoolean(MOTION, on).apply()
+        listeners.forEach { it() }
+    }
+
+    /** Parallax: whether the wallpaper moves with a swipe between the launcher's pages. This phone's own, as [motion] is, and on unless turned off. */
+    fun parallax(context: Context): Boolean = prefs(context).getBoolean(PARALLAX, true)
+
+    fun setParallax(context: Context, on: Boolean) {
+        if (parallax(context) == on) return
+        prefs(context).edit().putBoolean(PARALLAX, on).apply()
+        listeners.forEach { it() }
+    }
+
+    private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(host.prefs, Context.MODE_PRIVATE)
+    private const val MOTION = "home.wallpaperMotion"
+    private const val PARALLAX = "home.wallpaperParallax"
+
+    /** [listener] is called on any thread when the kept wallpaper or its motion changes. */
+    fun listen(listener: () -> Unit) { listeners += listener }
+    fun unlisten(listener: () -> Unit) { listeners -= listener }
+
+    /**
+     * The color the Color sheet shows while a person drags its picker, or
+     * null: the wallpaper draws it in place of the kept one until
+     * it is set or the sheet closes. Held in memory only, on the main thread.
+     */
+    var trying: ColorWallpaper.Spec? = null
+        private set
+
+    /** The photo the Wallpaper sheet shows, washed with [trying]'s wash or not, or null while it shows a color. */
+    var tryingPhoto: Bitmap? = null
+        private set
+    private val tryListeners = CopyOnWriteArraySet<() -> Unit>()
+
+    fun tryColor(spec: ColorWallpaper.Spec?) = tryLook(spec, null)
+
+    /** Shows [spec] on the wallpaper, over [photo] when there is one, until the sheet closes (both null). */
+    fun tryLook(spec: ColorWallpaper.Spec?, photo: Bitmap?) {
+        if (trying == spec && tryingPhoto === photo) return
+        trying = spec; tryingPhoto = photo
+        tryListeners.forEach { it() }
+    }
+
+    fun listenTrying(listener: () -> Unit) { tryListeners += listener }
+    fun unlistenTrying(listener: () -> Unit) { tryListeners -= listener }
+
+    /**
+     * The wallpaper's name for syncing it between phones. A picture's is the
+     * first sixteen hex digits of its file's SHA-256, kept beside it, or
+     * the name of the picture another phone sent; null without a picture
+     * or until [ensureKey] has named a picture kept before sync carried
+     * them. A color's is the color itself, [COLOR_KEY] and its line in
+     * `color.txt` ([colorKey]), so it travels in the file with no picture
+     * in Drive.
+     */
+    fun key(context: Context): String? = color(context)?.let(::colorKey) ?:
+        pictureKey(context)?.let { picture -> wash(context)?.let { picture + WASH + colorKey(it) } ?: picture }
+
+    /** The picture's own name, washed or not. */
+    private fun pictureKey(context: Context): String? =
+        File(file(context).parentFile, "picture.key").takeIf { it.isFile && file(context).isFile }?.readText()?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** A synced wallpaper key that is a color, not a picture's name. */
+    const val COLOR_KEY = "color:"
+
+    /** Between a washed picture's name and its color in its key: `<name>|color:<line>`. */
+    const val WASH = "|"
+
+    fun colorKey(spec: ColorWallpaper.Spec): String = COLOR_KEY + ColorWallpaper.write(spec)
+
+    /** The color a synced [key] names, or null when it names a picture. */
+    fun colorOf(key: String): ColorWallpaper.Spec? = key.takeIf { it.startsWith(COLOR_KEY) }?.let { ColorWallpaper.read(it.removePrefix(COLOR_KEY)) }
+
+    /** Names a picture with no name yet. Off the main thread; true when it named one. */
+    fun ensureKey(context: Context): Boolean {
+        if (!file(context).isFile || pictureKey(context) != null) return false
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        file(context).inputStream().use { input -> val buffer = ByteArray(64 * 1024); while (true) { val n = input.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) } }
+        File(file(context).parentFile, "picture.key").writeText(digest.digest().take(8).joinToString("") { "%02x".format(it) })
+        return true
+    }
+
+    /** The picture as a JPEG for Drive, at most [LONG_SIDE] on its long side; null without one. Off the main thread. */
+    fun jpeg(context: Context): ByteArray? {
+        // The kept picture whole: it is no more than LONG_SIDE already.
+        val bitmap = file(context).takeIf { it.isFile }?.let { BitmapFactory.decodeFile(it.path) } ?: return null
+        return java.io.ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it) }.toByteArray()
+    }
+
+    const val JPEG_QUALITY = 92
+
+    /** Keeps [bitmap] as the picture, named [key] when another phone sent it. Off the main thread. */
+    fun save(context: Context, bitmap: Bitmap, key: String? = null): Boolean {
+        val ok = writePicture(context, bitmap, key)
+        if (ok) listeners.forEach { it() }
+        return ok
+    }
+
+    /** Keeps [bitmap] as the picture with no wash, telling no one. */
+    private fun writePicture(context: Context, bitmap: Bitmap, key: String?): Boolean {
+        val scale = minOf(1f, LONG_SIDE.toFloat() / maxOf(bitmap.width, bitmap.height))
+        val kept = if (scale < 1f) Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1), (bitmap.height * scale).toInt().coerceAtLeast(1), true) else bitmap
+        val target = file(context)
+        target.parentFile?.mkdirs()
+        val written = File(target.parentFile, "picture.tmp")
+        val ok = runCatching {
+            written.outputStream().use { kept.compress(Bitmap.CompressFormat.PNG, 100, it) } && written.renameTo(target)
+        }.onFailure { Log.e(host.tag, "home own wallpaper not kept: $it") }.getOrDefault(false)
+        if (ok) {
+            colorFile(context).delete()
+            File(target.parentFile, "picture.key").let { if (key != null) it.writeText(key) else it.delete() }
+            if (key == null) runCatching { ensureKey(context) }
+        }
+        return ok
+    }
+
+    /** Keeps the picture at [uri], from the photo picker. Off the main thread. */
+    fun save(context: Context, uri: Uri): Boolean = read(context, uri)?.let { save(context, it) } ?: false
+
+    /** The picture at [uri], no more than [LONG_SIDE] on its long side, or null. Off the main thread. */
+    fun read(context: Context, uri: Uri): Bitmap? = runCatching {
+        val source = ImageDecoder.createSource(context.contentResolver, uri)
+        val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val long = maxOf(info.size.width, info.size.height)
+            if (long > LONG_SIDE) {
+                val scale = LONG_SIDE.toFloat() / long
+                decoder.setTargetSize((info.size.width * scale).toInt().coerceAtLeast(1), (info.size.height * scale).toInt().coerceAtLeast(1))
+            }
+        }
+        bitmap
+    }.onFailure { Log.e(host.tag, "home own wallpaper not read: $it") }.getOrNull()
+
+    /**
+     * The kept picture, decoded no smaller than [atLeastW] by [atLeastH]
+     * where it is larger (a power of two down), or null without one. A
+     * kept color is drawn [atLeastW] by [atLeastH], or [atLeastW] wide in
+     * the screen's shape when [atLeastH] is 1. So is a washed picture,
+     * cut to that shape first, so its gradient lies as it does on the screen.
+     */
+    fun load(context: Context, atLeastW: Int, atLeastH: Int, deep: Boolean = false): Bitmap? {
+        val h = (if (atLeastH > 1) atLeastH else context.resources.displayMetrics.let { (atLeastW.toLong() * it.heightPixels / it.widthPixels.coerceAtLeast(1)).toInt() }).coerceAtLeast(1)
+        val w = atLeastW.coerceAtLeast(1)
+        color(context)?.let { spec ->
+            return runCatching { if (deep) renderDeep(spec, w, h) else render(spec, w, h) }
+                .onFailure { Log.e(host.tag, "home own wallpaper color not drawn: $it") }.getOrNull()
+        }
+        wash(context)?.let { spec ->
+            val photo = decode(context, w, h) ?: return null
+            return runCatching { washed(photo, spec, w, h) }.onFailure { Log.e(host.tag, "home own wallpaper wash not drawn: $it") }.getOrNull()
+        }
+        return decode(context, atLeastW, atLeastH)
+    }
+
+    /** The kept picture unwashed, decoded no smaller than [atLeastW] by [atLeastH] where it is larger, or null. Off the main thread. */
+    fun photo(context: Context, atLeastW: Int, atLeastH: Int): Bitmap? = decode(context, atLeastW, atLeastH)
+
+    /** The kept picture, decoded no smaller than [atLeastW] by [atLeastH] where it is larger, or null. */
+    private fun decode(context: Context, atLeastW: Int, atLeastH: Int): Bitmap? {
+        val target = file(context)
+        if (!target.isFile) return null
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(target.path, bounds)
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= atLeastW && bounds.outHeight / (sample * 2) >= atLeastH) sample *= 2
+            BitmapFactory.decodeFile(target.path, BitmapFactory.Options().apply { inSampleSize = sample })
+        }.onFailure { Log.e(host.tag, "home own wallpaper not loaded: $it") }.getOrNull()
+    }
+}

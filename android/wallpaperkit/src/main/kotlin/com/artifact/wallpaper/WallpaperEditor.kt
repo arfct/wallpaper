@@ -1,0 +1,135 @@
+package com.artifact.wallpaper
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.artifact.wallpaper.core.ColorWallpaper
+
+/**
+ * Where a photo for the wallpaper can come from, in the order the sheet's
+ * photo menu lists them. The pickers need no permission: each hands back the
+ * one picture picked. The camera needs Camera only in an app that declares it.
+ */
+enum class WallpaperSource(val title: String) {
+    /** Android's photo picker: the phone's photos, and Google Photos or another cloud app where one is set up. */
+    Photos("Choose Photo"),
+
+    /**
+     * Android's file picker: Downloads, the phone's storage, and under
+     * Browse files in other apps, every app that hands back a picture
+     * (Drive, Google Photos, a gallery). Android 14 and later sends a
+     * request for any app's picture (`ACTION_GET_CONTENT`) to the photo
+     * picker, so that is no third way in.
+     */
+    Files("Choose File"),
+
+    /** The phone's camera app, for one photo it saves into the app's cache. */
+    Camera("Camera"),
+}
+
+/** What [WallpaperSheet] edits, and what it does when it is applied. On the main thread. */
+class WallpaperEditor(private val context: Context) {
+    private val main = Handler(Looper.getMainLooper())
+    private val host get() = OwnWallpaper.host
+
+    /** The look the sheet opens on, or null while it is down. */
+    var start by mutableStateOf<ColorWallpaper.Spec?>(null)
+
+    /** Whether the sheet is on a photo, washed or not, rather than a color. */
+    var photoMode by mutableStateOf(false)
+        private set
+
+    /** The photo on the sheet: the kept one, or one just picked there; null for none yet. */
+    var photo by mutableStateOf<Bitmap?>(null)
+        private set
+
+    /** Whether [photo] was picked on the sheet, so Apply keeps it. */
+    private var photoNew = false
+
+    /** Opens a place to pick a photo from; [WallpaperPhotoPicker] sets it while its activity is there. */
+    var picker: ((WallpaperSource) -> Unit)? = null
+
+    /** Puts up the sheet: on the kept photo and its wash where the wallpaper is a photo, else on [spec], the color kept, or a first gradient. */
+    fun open(spec: ColorWallpaper.Spec? = null) {
+        val kept = spec == null && OwnWallpaper.hasPicture(context)
+        photoMode = kept
+        photo = null; photoNew = false
+        start = spec ?: OwnWallpaper.look(context) ?: ColorWallpaper.Spec(ColorWallpaper.parse(ColorWallpaper.SWATCHES[0])!!, gradient = true)
+        if (kept) {
+            val metrics = context.resources.displayMetrics
+            Thread {
+                val read = OwnWallpaper.photo(context, metrics.widthPixels, metrics.heightPixels)
+                main.post { if (start != null && !photoNew) photo = read }
+            }.start()
+        }
+        log { "sheet photo=$kept" }
+    }
+
+    /** Opens [source] for a photo for the sheet. */
+    fun pick(source: WallpaperSource) { picker?.invoke(source) }
+
+    /** Takes the photo off the sheet: it is back on a color, and Apply keeps that color in the photo's place. */
+    fun removePhoto() { photo = null; photoNew = false; photoMode = false }
+
+    /** Closes the sheet and lets its photo go. */
+    fun close() { start = null; photo = null; photoNew = false }
+
+    /**
+     * Keeps the sheet's look: [spec] as the color, or with [onPhoto] the
+     * sheet's photo and [spec]'s wash over it (none without one); then,
+     * where it is not the wallpaper yet, opens Android's preview of it.
+     */
+    fun keep(spec: ColorWallpaper.Spec, onPhoto: Boolean) {
+        if (!onPhoto) { keepColor(spec.copy(wash = null)); return }
+        val picked = photo.takeIf { photoNew }
+        Thread {
+            val kept = OwnWallpaper.savePicture(context, picked, spec.takeIf { it.wash != null })
+            main.post { close() }
+            finish(kept, "photo new=${picked != null} wash=${spec.wash?.let { ColorWallpaper.write(spec) } ?: "none"}")
+        }.start()
+    }
+
+    /** Keeps [spec], then, where it is not the wallpaper yet, opens Android's preview of it, as a picked photo does. */
+    fun keepColor(spec: ColorWallpaper.Spec) {
+        Thread {
+            val kept = OwnWallpaper.saveColor(context, spec)
+            // Closed once kept, so the wallpaper goes from the tried color to the kept one with no step back to the old.
+            main.post { close() }
+            finish(kept, "color ${ColorWallpaper.write(spec)}")
+        }.start()
+    }
+
+    /** A picture came back from a [WallpaperSource]: shown on the sheet, and kept only by its Apply; with the sheet down, kept at once. */
+    fun picked(uri: Uri?) {
+        if (uri == null) return
+        if (start != null) {
+            Thread {
+                val read = OwnWallpaper.read(context, uri)
+                log { "sheet photo ${read?.let { "${it.width}x${it.height}" } ?: "not read"}" }
+                if (read != null) main.post { if (start != null) { photo = read; photoNew = true; photoMode = true } }
+            }.start()
+            return
+        }
+        Thread { finish(OwnWallpaper.save(context, uri), "picked") }.start()
+    }
+
+    /** Android's preview of the wallpaper, with its Set wallpaper: that is the person's. */
+    fun preview() {
+        val started = runCatching { context.startActivity(OwnWallpaper.applyIntent(context)) }.onFailure { Log.e(host.tag, "wallpaper preview not opened: $it") }.isSuccess
+        log { "preview${if (started) "" else " (refused)"}" }
+    }
+
+    private fun finish(kept: Boolean, what: String) {
+        val inUse = OwnWallpaper.inUse(context)
+        log { "$what kept=$kept inUse=$inUse" }
+        if (kept && !inUse) main.post { preview() }
+    }
+
+    private inline fun log(message: () -> String) { if (host.debug) Log.i(host.tag, "home own wallpaper ${message()}") }
+}
