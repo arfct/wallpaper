@@ -1,13 +1,14 @@
 # Artifact Wallpaper
 
-Wallpapers made of color, gradients, textures they light, and washed photos, for Android and the Mac.
+Wallpapers made of color, gradients, textures they light, and washed photos, for Android, iPhone and the Mac.
 
 - `android/wallpaper-core`: the colors, washes and motion, in plain Kotlin.
 - `android/wallpaperkit`: the live wallpaper, what it keeps, and the sheet that edits it.
 - `android/app`: the standalone Android app, `com.artifact.wallpaper`.
 - `apple/WallpaperKit`: the Swift port of the colors, textures and washes.
-- `apple/Wallpaper`: the Mac app and its wallpaper extension ([README](apple/Wallpaper/README.md)).
+- `apple/Wallpaper`: the Mac app and its wallpaper extension, and the iPhone app ([README](apple/Wallpaper/README.md)).
 - `tools/textures.py`: draws the textures, and writes the same tiles into both kits.
+- `tools/shortcut.py`: builds and signs the shortcut the iPhone app carries.
 - `docs/plans`: why it is as it is.
 
 The Kotlin and the Swift draw the same picture. `android/wallpaper-core/src/test/resources/golden.json` holds both to it; after changing the drawing, write it again with `WALLPAPER_FIXTURE_WRITE=1 ./gradlew :wallpaper-core:test`.

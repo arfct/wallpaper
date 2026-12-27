@@ -14,8 +14,14 @@ enum WallpaperPicture {
         return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4, space: p3, bitmapInfo: layout, provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 
-    /// The pixels that size a texture: a display is 720 across its short side whatever its points, so a small picture of it has the same pattern.
-    static func unit(_ w: Int, _ h: Int) -> Double { Double(min(w, h)) / 720 }
+    #if os(macOS)
+    private static let across = 720.0
+    #else
+    private static let across = 412.0
+    #endif
+
+    /// The pixels that size a texture: a display is this many across its short side whatever its points, so a small picture of it has the same pattern.
+    static func unit(_ w: Int, _ h: Int) -> Double { Double(min(w, h)) / across }
 
     /// One byte a pixel, 0 to 255, as a layer's mask.
     static func mask(_ alpha: [UInt8], width: Int, height: Int) -> CGImage? {
@@ -51,11 +57,13 @@ enum WallpaperPicture {
         return image(PhotoWash.apply(pixels, width: w, height: h, spec: spec), width: w, height: h)
     }
 
-    static func write(_ image: CGImage, to file: URL) throws {
+    static func write(_ image: CGImage, to file: URL) throws { try png(image).write(to: file, options: .atomic) }
+
+    static func png(_ image: CGImage) throws -> Data {
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { throw CocoaError(.fileWriteUnknown) }
         CGImageDestinationAddImage(destination, image, nil)
         guard CGImageDestinationFinalize(destination) else { throw CocoaError(.fileWriteUnknown) }
-        try (data as Data).write(to: file, options: .atomic)
+        return data as Data
     }
 }

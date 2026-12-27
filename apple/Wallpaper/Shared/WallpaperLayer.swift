@@ -1,5 +1,9 @@
 import WallpaperKit
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 
 /// Draws the wallpaper, on the desktop and in the app's preview. A still one
 /// is the kit's picture. A moving one is a gradient Core Animation runs in
@@ -26,6 +30,14 @@ final class WallpaperLayer {
     private static let queue = DispatchQueue(label: "com.artifact.wallpaper.draw", qos: .userInitiated)
     private static let stops = 24
     private static let frames = 60
+    #if os(macOS)
+    /// A layer's y axis points up.
+    private static let top = 1.0
+    private static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    #else
+    private static let top = 0.0
+    private static var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled }
+    #endif
 
     init() {
         root.masksToBounds = true
@@ -41,7 +53,7 @@ final class WallpaperLayer {
     func show(_ kept: WallpaperStore.Kept, size: CGSize, scale: CGFloat, moving: Bool = true) {
         drawing += 1
         let turn = drawing
-        let moves = kept.photo == nil && kept.motion != .still && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let moves = kept.photo == nil && kept.motion != .still && !Self.reduceMotion
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
@@ -55,9 +67,8 @@ final class WallpaperLayer {
         }
         for layer in self.moving {
             layer.removeAnimation(forKey: "motion")
-            // The layer's y axis points up, so the first color is at y = 1.
-            layer.startPoint = CGPoint(x: 0.5, y: 1)
-            layer.endPoint = CGPoint(x: 0.5, y: 0)
+            layer.startPoint = CGPoint(x: 0.5, y: Self.top)
+            layer.endPoint = CGPoint(x: 0.5, y: 1 - Self.top)
         }
         let phase = moves ? (CACurrentMediaTime() / kept.seconds).truncatingRemainder(dividingBy: 1) : 0
         let (w, h) = (max(Int(size.width * scale), 1), max(Int(size.height * scale), 1))

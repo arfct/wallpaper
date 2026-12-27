@@ -1,12 +1,11 @@
 name: ArtifactWallpaper
-options: {bundleIdPrefix: com.artifact, deploymentTarget: {macOS: "26.0"}}
+options: {bundleIdPrefix: com.artifact, deploymentTarget: {macOS: "26.0", iOS: "26.0"}}
 settings:
   base:
     SWIFT_VERSION: "5.0"
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: "Apple Development"
     DEVELOPMENT_TEAM: TVA9Z8LD95
-    ENABLE_HARDENED_RUNTIME: YES
     MARKETING_VERSION: "0.2"
     CURRENT_PROJECT_VERSION: "2"
 packages:
@@ -15,9 +14,10 @@ targets:
   ArtifactWallpaper:
     type: application
     platform: macOS
-    sources: [App, Shared, Wallpaper.icon]
+    sources: [App, Editor, Shared, Wallpaper.icon]
     settings:
       base:
+        ENABLE_HARDENED_RUNTIME: YES
         PRODUCT_NAME: Artifact Wallpaper
         PRODUCT_MODULE_NAME: ArtifactWallpaper
         PRODUCT_BUNDLE_IDENTIFIER: com.artifact.wallpaper
@@ -41,6 +41,7 @@ targets:
     sources: [{path: Extension, excludes: [LICENSE-Aerial]}, Shared]
     settings:
       base:
+        ENABLE_HARDENED_RUNTIME: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.artifact.wallpaper.extension
         CODE_SIGN_ENTITLEMENTS: Extension/Extension.entitlements
         SWIFT_OBJC_BRIDGING_HEADER: Extension/Bridging.h
@@ -55,3 +56,43 @@ targets:
         EXAppExtensionAttributes: {EXExtensionPointIdentifier: com.apple.wallpaper}
     dependencies:
       - {package: WallpaperKit, product: WallpaperKit}
+  WallpaperPhone:
+    type: application
+    platform: iOS
+    sources: [Phone, Editor, Shared, Wallpaper.icon]
+    settings:
+      base:
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1"
+        PRODUCT_NAME: Artifact Wallpaper
+        PRODUCT_MODULE_NAME: WallpaperPhone
+        PRODUCT_BUNDLE_IDENTIFIER: com.artifact.wallpaper
+        ASSETCATALOG_COMPILER_APPICON_NAME: Wallpaper
+    info:
+      path: Phone/Info.plist
+      properties:
+        CFBundleDisplayName: Wallpaper
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleURLTypes: [{CFBundleURLName: com.artifact.wallpaper, CFBundleURLSchemes: [artifactwallpaper]}]
+        LSApplicationCategoryType: public.app-category.utilities
+        NSPhotoLibraryAddUsageDescription: Artifact Wallpaper adds the wallpapers you save to your photo library.
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+    dependencies:
+      - {package: WallpaperKit, product: WallpaperKit}
+  WallpaperPhoneTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [PhoneTests]
+    settings:
+      base:
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.artifact.wallpaper.tests
+    dependencies:
+      - {target: WallpaperPhone}
+schemes:
+  WallpaperPhone:
+    build: {targets: {WallpaperPhone: all}}
+    test: {targets: [WallpaperPhoneTests]}
