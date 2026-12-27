@@ -143,6 +143,19 @@ class PhotoWashTest {
     }
 
     @Test
+    fun aTritonesMiddleIsWhereItsDotIs() {
+        val dark = Oklch(0.25, 0.1, 30.0); val light = Oklch(0.9, 0.08, 90.0)
+        for (bias in listOf(0.25, 0.5, 0.7)) {
+            // The dot is measured from the top color, whichever is the darker.
+            val down = PhotoWash.tones(ColorWallpaper.Spec(dark, gradient = true, second = light, mid = blue, bias = bias))
+            val up = PhotoWash.tones(ColorWallpaper.Spec(light, gradient = true, second = dark, mid = blue, bias = bias))
+            assertEquals(bias, down[1].first, 1e-9)
+            assertEquals(1 - bias, up[1].first, 1e-9)
+            for (stops in listOf(down, up)) assertEquals(blue.l, PhotoWash.along(stops, stops[1].first).l, 1e-6)
+        }
+    }
+
+    @Test
     fun aMonotoneRunsFromAShadeThroughTheColorToATint() {
         val stops = PhotoWash.tones(ColorWallpaper.Spec(blue))
         assertEquals(3, stops.size)

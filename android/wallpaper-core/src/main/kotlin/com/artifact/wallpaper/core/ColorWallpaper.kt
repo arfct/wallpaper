@@ -444,7 +444,7 @@ object ColorWallpaper {
         var state = seed xor 0x5DEECE66DL
         if (state == 0L) state = 1L
         val noise = NOISE.toFloat()
-        val painter = spec.texture?.let { WallpaperTexture.Painter(spec, it, w, unit, 255f) }
+        val painter = spec.texture?.let { WallpaperTexture.Painter(spec, it, w, h, unit, 255f) }
         val color = FloatArray(3)
         var p = 0
         for (y in 0 until h) {
@@ -512,7 +512,7 @@ object ColorWallpaper {
         var state = seed xor 0x5DEECE66DL
         if (state == 0L) state = 1L
         val noise = DEEP_NOISE.toFloat()
-        val painter = spec.texture?.let { WallpaperTexture.Painter(spec, it, w, unit, 1023f) }
+        val painter = spec.texture?.let { WallpaperTexture.Painter(spec, it, w, h, unit, 1023f) }
         val color = FloatArray(3)
         val channel = IntArray(3)
         for (y in 0 until h) {

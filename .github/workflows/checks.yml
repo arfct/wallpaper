@@ -11,8 +11,8 @@ concurrency:
 jobs:
   android:
     name: Android
-    # Danvers, the org's self-hosted Mac: GitHub-hosted minutes are metered.
-    runs-on: [self-hosted, macOS, ARM64]
+    # GitHub's Linux runner: a public repository's standard minutes are free.
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
       run:
@@ -31,9 +31,27 @@ jobs:
 
   apple:
     name: WallpaperKit
-    runs-on: [self-hosted, macOS, ARM64]
+    # GitHub's standard Mac runner: free for public repositories, billed at ten times Linux in private ones.
+    runs-on: macos-26
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - run: swift test
         working-directory: apple/WallpaperKit
+
+  web:
+    name: Web
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build

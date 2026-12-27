@@ -1,0 +1,329 @@
+/**
+ * Draws the wallpaper on the graphics processor, for the page and the preview.
+ * The picture a person downloads is drawn by `core`, which the fixture holds
+ * to the other platforms; this is the same arithmetic with noise of its own,
+ * after Android's live wallpaper (`OwnWallpaperService.kt`).
+ */
+import { NOISE, P3_TO_SRGB, type Spec, STEPS, unitFor } from './core/color';
+import { KINDS, type Kind, LIGHT_STEPS, light, RAKE, SIDE, start, tileWidth } from './core/texture';
+import { BLENDS, type Blend, LEVELS, LUMA, lookup, stretch } from './core/wash';
+import { cover } from './pixels';
+import type { Job, TileBytes } from './worker';
+
+const BLEND_KEYS = Object.keys(BLENDS) as Blend[];
+/** Color's table is coarser down the gradient than the picture's, to keep up with a drag. */
+const PLACES = 33;
+/** The most pixels a side of the photo the processor is given. */
+const PHOTO_MOST = 2560;
+
+const is = (blend: Blend) => `blend == ${BLEND_KEYS.indexOf(blend)}`;
+
+const VERTEX = `#version 300 es
+void main() {
+  gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0);
+}`;
+
+const FRAGMENT = `#version 300 es
+precision highp float;
+uniform sampler2D colors;
+uniform sampler2D tile;
+uniform sampler2D lights;
+uniform sampler2D photo;
+uniform vec2 size;
+uniform vec2 tileSize;
+uniform vec2 start;
+uniform vec2 photoSize;
+uniform vec2 stretched;
+uniform float place;
+uniform float depth;
+uniform float amount;
+uniform float saturation;
+uniform float noise;
+uniform int blend;
+uniform bool textured;
+uniform bool wide;
+uniform mat3 toSrgb;
+out vec4 color;
+
+const vec3 LUMA = vec3(${LUMA.join(', ')});
+
+float hash(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * 0.1031);
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}
+
+vec3 decode(vec3 v) { return mix(v / 12.92, pow((v + 0.055) / 1.055, vec3(2.4)), step(0.04045, v)); }
+vec3 encode(vec3 v) { return mix(v * 12.92, 1.055 * pow(v, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, v)); }
+
+vec3 along(float t) { return texture(colors, vec2((t * ${STEPS}.0 + 0.5) / ${STEPS + 1}.0, 0.5)).rgb; }
+
+vec3 softLight(vec3 b, vec3 s) {
+  vec3 d = mix(((16.0 * b - 12.0) * b + 4.0) * b, sqrt(b), step(0.25, b));
+  return mix(b - (1.0 - 2.0 * s) * b * (1.0 - b), b + (2.0 * s - 1.0) * (d - b), step(0.5, s));
+}
+
+vec3 washed(vec3 b, float t) {
+  if (${is('none')}) return b;
+  float l = pow(dot(LUMA, decode(b)), 1.0 / 3.0);
+  if (${is('duotone')}) return along(clamp((l - stretched.x) / stretched.y, 0.0, 1.0));
+  if (${is('color')}) return texture(colors, vec2((l * ${LEVELS}.0 + 0.5) / ${LEVELS + 1}.0, (t * ${PLACES - 1}.0 + 0.5) / ${PLACES}.0)).rgb;
+  vec3 s = along(t);
+  if (${is('multiply')}) return b * s;
+  if (${is('screen')}) return b + s - b * s;
+  if (${is('overlay')}) return mix(2.0 * b * s, 1.0 - 2.0 * (1.0 - b) * (1.0 - s), step(0.5, b));
+  if (${is('soft-light')}) return softLight(b, s);
+  if (${is('photo-soft-light')}) return softLight(s, b);
+  return s;
+}
+
+void main() {
+  vec2 xy = vec2(gl_FragCoord.x, size.y - gl_FragCoord.y);
+  float r = 2.0 * size.x;
+  float dx = xy.x - size.x / 2.0;
+  float sag = r - sqrt(r * r - dx * dx);
+  float t = clamp(1.0 - (size.y - xy.y - sag) / size.y, 0.0, 1.0);
+  vec3 c;
+  if (blend >= 0) {
+    float scale = max(size.x / photoSize.x, size.y / photoSize.y);
+    vec3 b = texture(photo, 0.5 + (xy - size / 2.0) / (photoSize * scale)).rgb;
+    c = mix(b, washed(b, t), amount);
+    c = mix(vec3(dot(LUMA, c)), c, saturation);
+  } else {
+    c = along(t);
+  }
+  if (textured) {
+    vec3 m = (texture(tile, (xy + start) / tileSize).rgb * 255.0 - 128.0) / 127.0;
+    float q = clamp((t - place) / ${RAKE}, -1.0, 1.0);
+    float ux = -dx / r;
+    float face = clamp((m.x * (ux * q + ${SIDE.toFixed(2)}) - m.y * sqrt(1.0 - ux * ux) * q + m.z) * depth, -1.0, 1.0);
+    vec2 at = vec2((t * ${LIGHT_STEPS}.0 + 0.5) / ${LIGHT_STEPS + 1}.0, face < 0.0 ? 0.75 : 0.25);
+    c = mix(c, texture(lights, at).rgb, abs(face));
+  }
+  if (!wide) c = encode(clamp(toSrgb * decode(clamp(c, 0.0, 1.0)), 0.0, 1.0));
+  vec3 n = vec3(hash(xy), hash(xy + vec2(71.3, 53.9)), hash(xy + vec2(29.3, 61.1))) - 0.5;
+  color = vec4(c + n * noise, 1.0);
+}`;
+
+const SAMPLERS = ['colors', 'tile', 'lights', 'photo'] as const;
+type Sampler = (typeof SAMPLERS)[number];
+
+/** A photo as it was chosen, and its pixels for the processor. */
+export interface Photo {
+  bitmap: ImageBitmap;
+  px: Uint8ClampedArray<ArrayBuffer>;
+  w: number;
+  h: number;
+}
+
+export function photoFrom(bitmap: ImageBitmap): Photo {
+  const scale = Math.min(PHOTO_MOST / Math.max(bitmap.width, bitmap.height), 1);
+  const w = Math.max(Math.round(bitmap.width * scale), 1);
+  const h = Math.max(Math.round(bitmap.height * scale), 1);
+  return { bitmap, w, h, px: cover(bitmap, w, h) };
+}
+
+/** One tile asked for at a time, and only the latest of those asked for since. */
+class Tiles {
+  private worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+  private asked = '';
+  private busy = false;
+  private next?: { kind: Kind; width: number };
+
+  constructor(private made: (tile: TileBytes) => void) {
+    this.worker.onmessage = ({ data }: MessageEvent<TileBytes>) => {
+      this.busy = false;
+      this.made(data);
+      if (this.next) this.send(this.next);
+    };
+  }
+
+  ask(kind: Kind, width: number, again = false) {
+    const key = `${kind} ${width}`;
+    if (key === this.asked && !again) return;
+    this.asked = key;
+    if (this.busy) this.next = { kind, width };
+    else this.send({ kind, width });
+  }
+
+  private send(job: Job) {
+    this.next = undefined;
+    this.busy = true;
+    this.worker.postMessage(job);
+  }
+}
+
+export class Renderer {
+  private gl: WebGL2RenderingContext;
+  private at: Record<string, WebGLUniformLocation | null> = {};
+  private textures = {} as Record<Sampler, WebGLTexture>;
+  private wide = false;
+  private hasTile = false;
+  private stale = true;
+  /** What the lookups now on the processor were made from. */
+  private made: { colors?: string; lights?: string; photo?: Photo; stretch?: string } = {};
+  private place = 0;
+  private stretched = { low: 0, span: 1 };
+  private tiles: Tiles;
+
+  /** `redraw` is called when a tile arrives or the processor's context comes back. */
+  constructor(
+    readonly canvas: HTMLCanvasElement,
+    redraw: () => void,
+  ) {
+    const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false });
+    if (!gl) throw new Error('no WebGL 2');
+    this.gl = gl;
+    this.tiles = new Tiles(({ w, h, bytes }) => {
+      this.bind('tile');
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      this.hasTile = true;
+      redraw();
+    });
+    this.start();
+    canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
+    canvas.addEventListener('webglcontextrestored', () => {
+      this.start();
+      redraw();
+    });
+  }
+
+  private start() {
+    const { gl } = this;
+    if ('drawingBufferColorSpace' in gl) gl.drawingBufferColorSpace = 'display-p3';
+    this.wide = gl.drawingBufferColorSpace === 'display-p3';
+    const program = gl.createProgram();
+    for (const [type, source] of [
+      [gl.VERTEX_SHADER, VERTEX],
+      [gl.FRAGMENT_SHADER, FRAGMENT],
+    ] as const) {
+      const shader = gl.createShader(type)!;
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      gl.attachShader(program, shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS) && !gl.isContextLost()) {
+        throw new Error(gl.getShaderInfoLog(shader) ?? 'shader');
+      }
+    }
+    gl.linkProgram(program);
+    gl.useProgram(program);
+    const count = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS) ?? 0;
+    for (let i = 0; i < count; i++) {
+      const { name } = gl.getActiveUniform(program, i)!;
+      this.at[name] = gl.getUniformLocation(program, name);
+    }
+    SAMPLERS.forEach((name, unit) => {
+      this.textures[name] = gl.createTexture();
+      this.bind(name);
+      gl.uniform1i(this.at[name], unit);
+      const wrap = name === 'tile' ? gl.REPEAT : gl.CLAMP_TO_EDGE;
+      const mipped = name === 'tile' || name === 'photo';
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(
+        gl.TEXTURE_2D,
+        gl.TEXTURE_MIN_FILTER,
+        mipped ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR,
+      );
+    });
+    gl.uniform1i(this.at.wide, this.wide ? 1 : 0);
+    gl.uniformMatrix3fv(this.at.toSrgb, true, P3_TO_SRGB as number[]);
+    this.made = {};
+    this.hasTile = false;
+    this.stale = true;
+  }
+
+  private bind(name: Sampler) {
+    this.gl.activeTexture(this.gl.TEXTURE0 + SAMPLERS.indexOf(name));
+    this.gl.bindTexture(this.gl.TEXTURE_2D, this.textures[name]);
+  }
+
+  private table(name: Sampler, w: number, h: number, colors: Float32Array) {
+    const { gl } = this;
+    this.bind(name);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB16F, w, h, 0, gl.RGB, gl.FLOAT, colors);
+  }
+
+  /** Draws `spec`, over `photo` if there is one, at `w` by `h` pixels. */
+  draw(spec: Spec, photo: Photo | undefined, w: number, h: number) {
+    const { gl, at, canvas, made } = this;
+    if (w < 1 || h < 1 || gl.isContextLost()) return;
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    gl.viewport(0, 0, w, h);
+
+    const { first, gradient, second, mid, bias, texture } = spec;
+    const wash = photo && spec.wash;
+    const colors = JSON.stringify([first, gradient, second, mid, bias]);
+    const blend = wash?.blend ?? 'tint';
+    // Every blend but these two looks up the plain gradient.
+    const own = blend === 'duotone' || blend === 'color' ? blend : '';
+    if (made.colors !== colors + own) {
+      made.colors = colors + own;
+      if (own === 'color') this.table('colors', LEVELS + 1, PLACES, lookup(spec, own, PLACES));
+      else this.table('colors', STEPS + 1, 1, lookup(spec, blend));
+    }
+
+    if (texture) {
+      const width = tileWidth(texture, unitFor(w, h));
+      this.tiles.ask(texture.kind, width, this.stale);
+      this.stale = false;
+      const { across, down } = KINDS[texture.kind];
+      const height = Math.max(Math.round((width * down) / across), 1);
+      gl.uniform2f(at.tileSize, width, height);
+      gl.uniform2f(at.start, ...start(texture.kind, width, height, w, h));
+      gl.uniform1f(at.depth, texture.depth);
+      if (made.lights !== colors) {
+        made.lights = colors;
+        const { place, lit, shade } = light(spec);
+        const both = new Float32Array(lit.length * 2);
+        both.set(lit);
+        both.set(shade, lit.length);
+        this.table('lights', LIGHT_STEPS + 1, 2, both);
+        this.place = place;
+      }
+      gl.uniform1f(at.place, this.place);
+    }
+    gl.uniform1i(at.textured, texture && this.hasTile ? 1 : 0);
+
+    if (photo && made.photo !== photo) {
+      made.photo = photo;
+      made.stretch = undefined;
+      this.bind('photo');
+      const bytes = new Uint8Array(photo.px.buffer);
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA8,
+        photo.w,
+        photo.h,
+        0,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        bytes,
+      );
+      gl.generateMipmap(gl.TEXTURE_2D);
+    }
+    if (photo && blend === 'duotone') {
+      // The lightness is stretched over the part of the photo that shows.
+      const [sw, sh] = w > h ? [256, Math.ceil((256 * h) / w)] : [Math.ceil((256 * w) / h), 256];
+      const shape = `${sw} ${sh}`;
+      if (made.stretch !== shape) {
+        made.stretch = shape;
+        this.stretched = stretch(cover(photo.bitmap, sw, sh));
+      }
+      gl.uniform2f(at.stretched, this.stretched.low, this.stretched.span);
+    }
+    if (photo) gl.uniform2f(at.photoSize, photo.w, photo.h);
+    gl.uniform1i(at.blend, photo ? BLEND_KEYS.indexOf(wash?.blend ?? 'none') : -1);
+    gl.uniform1f(at.amount, wash?.amount ?? 0);
+    gl.uniform1f(at.saturation, wash?.saturation ?? 1);
+    gl.uniform1f(at.noise, photo || gradient || texture ? NOISE / 255 : 0);
+    gl.uniform2f(at.size, w, h);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+}

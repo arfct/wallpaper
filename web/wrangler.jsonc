@@ -1,0 +1,12 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "wallpaper-fyi",
+  "main": "src/site.ts",
+  "compatibility_date": "2026-07-19",
+  "account_id": "c0912e10eadeaa117b0067ab29b55da6",
+  "routes": [
+    { "pattern": "wallpaper.fyi", "custom_domain": true },
+    { "pattern": "www.wallpaper.fyi", "custom_domain": true }
+  ],
+  "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": true }
+}
