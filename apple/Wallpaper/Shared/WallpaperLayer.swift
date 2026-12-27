@@ -27,6 +27,8 @@ final class WallpaperLayer {
     }
 
     private var drawing = 0
+    /// A fade is owed: a still drawn again before it was shown keeps it.
+    private var fading = false
     private static let queue = DispatchQueue(label: "com.artifact.wallpaper.draw", qos: .userInitiated)
     private static let stops = 24
     private static let frames = 60
@@ -50,9 +52,11 @@ final class WallpaperLayer {
         picture.contentsGravity = .resizeAspectFill
     }
 
-    func show(_ kept: WallpaperStore.Kept, size: CGSize, scale: CGFloat, moving: Bool = true) {
+    /// `fades` passes from the last look to this one.
+    func show(_ kept: WallpaperStore.Kept, size: CGSize, scale: CGFloat, moving: Bool = true, fades: Bool = false) {
         drawing += 1
         let turn = drawing
+        fading = fading || fades
         let moves = kept.photo == nil && kept.motion != .still && !Self.reduceMotion
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -79,6 +83,8 @@ final class WallpaperLayer {
         picture.isHidden = moves
         if ramps.count == 1 { mask(nil, turn) } else { mask(Masks(spec: kept.spec, width: w, height: h), turn) }
         if moves {
+            if fading { Self.fade(root) }
+            fading = false
             picture.contents = nil
             guard moving else { return }
             for (layer, ramp) in ramps {
@@ -100,11 +106,20 @@ final class WallpaperLayer {
                 guard let self, self.drawing == turn else { return }
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
+                if self.fading { Self.fade(self.picture) }
+                self.fading = false
                 self.picture.contents = image
                 CATransaction.commit()
                 CATransaction.flush()
             }
         }
+    }
+
+    private static func fade(_ layer: CALayer) {
+        let fade = CATransition()
+        fade.type = .fade
+        fade.duration = 0.6
+        layer.add(fade, forKey: "fade")
     }
 
     /// Draws the lit and shaded layers' masks where they changed. The last ones stay until then, and nil hides both layers.
@@ -138,7 +153,7 @@ final class WallpaperLayer {
     }
 
     static func still(_ kept: WallpaperStore.Kept, width: Int, height: Int) -> CGImage? {
-        WallpaperPicture.draw(kept.spec, photo: kept.photo.flatMap { WallpaperPicture.photo($0, covering: max(width, height)) }, width: width, height: height)
+        WallpaperPicture.draw(kept.spec, photo: kept.photo.flatMap { WallpaperPicture.photo($0, covering: max(width, height)) }, dims: kept.dims, width: width, height: height)
     }
 
     /// The colors from top to bottom, `phase` of the way round the motion.

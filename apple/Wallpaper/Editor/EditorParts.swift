@@ -177,7 +177,7 @@ struct WallpaperPreview: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            LayerPreview(kept: model.kept, version: model.version)
+            LayerPreview(kept: model.shown, version: model.version)
             if model.second == .auto {
                 part(.top, "Color", model.spec.first, letter: nil, at: .center)
             } else {

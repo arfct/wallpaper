@@ -41,8 +41,8 @@ enum WallpaperPicture {
         ] as CFDictionary)
     }
 
-    /// The wallpaper at `width` by `height`: the colors, or the photo, scaled to cover and centered, washed with them.
-    static func draw(_ spec: ColorWallpaper.Spec, photo: CGImage?, width w: Int, height h: Int) -> CGImage? {
+    /// The wallpaper at `width` by `height`: the colors, or the photo, scaled to cover and centered, washed with them and, with `dims`, darkened.
+    static func draw(_ spec: ColorWallpaper.Spec, photo: CGImage?, dims: Bool = false, width w: Int, height h: Int) -> CGImage? {
         guard let photo else { return image(ColorWallpaper.render(spec, width: w, height: h, unit: unit(w, h)), width: w, height: h) }
         var pixels = [UInt8](repeating: 255, count: w * h * 4)
         let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
@@ -54,7 +54,9 @@ enum WallpaperPicture {
             return true
         }
         guard drawn else { return nil }
-        return image(PhotoWash.apply(pixels, width: w, height: h, spec: spec), width: w, height: h)
+        var washed = PhotoWash.apply(pixels, width: w, height: h, spec: spec)
+        if dims { for i in washed.indices where i & 3 != 3 { washed[i] = UInt8(Int(washed[i]) * 55 / 100) } }
+        return image(washed, width: w, height: h)
     }
 
     static func write(_ image: CGImage, to file: URL) throws { try png(image).write(to: file, options: .atomic) }

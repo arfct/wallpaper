@@ -8,6 +8,8 @@ A standalone Mac app (bundle id `com.artifact.wallpaper`) that adds a row of wal
 - `Extension/` is a `com.apple.wallpaper` extension, which WallpaperAgent runs whether or not the app is open.
 - `Shared/` is the drawing and the settings, which both use. The settings are in the app group's container; each save posts a Darwin notification and the extension draws again.
 
+In Dark Mode each wallpaper is drawn darker, and changes with the system's appearance. The window's Light and Dark switch chooses the look to edit; for Dark, the moon menu has Automatic, Same as Light and Custom ([plan](../../docs/plans/2026-12-27-dark-mode.md)).
+
 The colors and washes come from `../WallpaperKit`. A photo is always still, and so is everything while Reduce Motion is on.
 
 ## Run

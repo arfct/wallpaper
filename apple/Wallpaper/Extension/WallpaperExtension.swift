@@ -19,6 +19,8 @@ final class WallpaperExtension: NSObject, AppExtension {
         CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in DispatchQueue.main.async { Hosted.reload() } },
                                         WallpaperStore.changed as CFString, nil, .deliverImmediately)
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { _ in Hosted.reload() }
+        // WallpaperAgent isn't known to send an update when the appearance changes.
+        DistributedNotificationCenter.default().addObserver(forName: Appearance.changed, object: nil, queue: .main) { _ in Hosted.appearanceChanged() }
     }
 
     var configuration: some AppExtensionConfiguration { Config() }
@@ -83,6 +85,12 @@ struct Config: AppExtensionConfiguration {
     }
 }
 
+/// The system's appearance, where a request doesn't give one.
+enum Appearance {
+    static let changed = Notification.Name("AppleInterfaceThemeChangedNotification")
+    static var isDark: Bool { UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark" }
+}
+
 /// What is on screen, by wallpaper ID. Main queue only.
 var hosted: [String: Hosted] = [:]
 
@@ -93,19 +101,33 @@ final class Hosted {
     var scale: CGFloat
     /// The display is off or covered.
     var suspended: Bool
+    var dark: Bool
     let tile: PaneTile
     let values: PaneValues
 
-    init(context: CAContext, size: CGSize, scale: CGFloat, suspended: Bool, tile: PaneTile, values: PaneValues) {
+    init(context: CAContext, size: CGSize, scale: CGFloat, suspended: Bool, dark: Bool, tile: PaneTile, values: PaneValues) {
         self.tile = tile
         self.values = values
         self.context = context
         self.size = size
         self.scale = scale
         self.suspended = suspended
+        self.dark = dark
     }
 
-    func draw() { drawing.show(tile.kept(values), size: size, scale: scale, moving: !suspended) }
+    var kept: WallpaperStore.Kept { tile.kept(values).shown(dark: dark) }
+
+    func draw(fades: Bool = false) { drawing.show(kept, size: size, scale: scale, moving: !suspended, fades: fades && !suspended) }
+
+    static func appearanceChanged() {
+        let dark = Appearance.isDark
+        debugLog("APPEARANCE dark=\(dark) on \(hosted.values.filter { $0.dark != dark }.count) of \(hosted.count)")
+        for h in hosted.values where h.dark != dark {
+            h.dark = dark
+            h.draw(fades: true)
+        }
+        CATransaction.flush()
+    }
 
     static func reload() {
         let kept = WallpaperStore.load()
@@ -151,6 +173,11 @@ final class Handler: NSObject, WallpaperExtensionXPCProtocol {
         }.joined(separator: " ")
     }
 
+    private func dark(_ request: Any?) -> Bool {
+        let appearance = state(request).split(separator: " ").first { $0.hasPrefix("systemAppearance=") }?.lowercased() ?? ""
+        return appearance.contains("dark") ? true : appearance.contains("light") ? false : Appearance.isDark
+    }
+
     func acquire(withId id: Any?, request: Any?, reply: @escaping (Any?, (any Error)?) -> Void) {
         DispatchQueue.main.async { [self] in
             let d = destination(request)
@@ -166,7 +193,7 @@ final class Handler: NSObject, WallpaperExtensionXPCProtocol {
             let (tile, values) = PaneValues.read(descriptor)
             debugLog("TILE \(tile.id) values=\(values.values.keys.sorted()) motion=\(values.motion?.rawValue ?? "-") seconds=\(values.seconds ?? 0)")
             if tile == .custom, !state(request).contains("isPreview=true") { debugLog("pane saved=\(values.saveCustom())") }
-            let shown = Hosted(context: context, size: d.size, scale: d.scale, suspended: state(request).contains("activityState=suspended"), tile: tile, values: values)
+            let shown = Hosted(context: context, size: d.size, scale: d.scale, suspended: state(request).contains("activityState=suspended"), dark: dark(request), tile: tile, values: values)
             shown.draw()
             context.layer = shown.drawing.root
             CATransaction.flush()
@@ -187,7 +214,9 @@ final class Handler: NSObject, WallpaperExtensionXPCProtocol {
                 h.size = d.size
                 h.scale = d.scale
                 h.suspended = state(request).contains("activityState=suspended")
-                h.draw()
+                let was = h.dark
+                h.dark = dark(request)
+                h.draw(fades: h.dark != was)
                 CATransaction.flush()
             }
             reply(nil)
@@ -204,7 +233,7 @@ final class Handler: NSObject, WallpaperExtensionXPCProtocol {
 
     func snapshot(withId id: Any?, reply: @escaping (Any?, (any Error)?) -> Void) {
         debugLog("SNAPSHOT \(key(id))")
-        let shown = DispatchQueue.main.sync { hosted[key(id)].map { ($0.size, $0.scale, $0.tile.kept($0.values)) } } ?? (CGSize(width: 1512, height: 948), 1, WallpaperStore.load())
+        let shown = DispatchQueue.main.sync { hosted[key(id)].map { ($0.size, $0.scale, $0.kept) } } ?? (CGSize(width: 1512, height: 948), 1, WallpaperStore.load().shown(dark: Appearance.isDark))
         let (w, h) = (max(Int(shown.0.width * shown.1), 1), max(Int(shown.0.height * shown.1), 1))
         guard let image = WallpaperLayer.still(shown.2, width: w, height: h),
               let surface = IOSurface(properties: [.width: w, .height: h, .bytesPerElement: 4, .pixelFormat: 0x4247_5241]),

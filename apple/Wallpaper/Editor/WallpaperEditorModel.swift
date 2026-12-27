@@ -10,7 +10,13 @@ final class WallpaperEditorModel {
         case solid = "Solid", auto = "Auto", custom = "Custom"
     }
 
-    /// The colors alone; the wash is beside them.
+    /// Which of the wallpaper's two looks is being edited.
+    enum Side: String, CaseIterable { case light = "Light", dark = "Dark" }
+
+    /// Where Dark Mode's colors come from.
+    enum DarkColors: String, CaseIterable { case auto = "Automatic", same = "Same as Light", custom = "Custom" }
+
+    /// The colors of the side being edited, alone; the wash is beside them.
     private(set) var spec: ColorWallpaper.Spec
     private(set) var stop = Stop.top
     /// The color as the field holds it, kept beside the color so black and the grays remember their hue.
@@ -29,11 +35,16 @@ final class WallpaperEditorModel {
     /// The colors Custom had when it was left, and the color it left in their place: Custom brings them back while that one is unchanged.
     private var left: (spec: ColorWallpaper.Spec, color: ColorWallpaper.Oklch)?
     private var strengths: [PhotoWash.Blend: Double] = [:]
+    /// The light colors while the dark ones are edited.
+    private var light: ColorWallpaper.Spec?
+    /// Dark Mode's colors as last chosen; `dark` has an edit since.
+    private var chosenDark: WallpaperStore.Dark
 
     init(_ kept: WallpaperStore.Kept) {
         var spec = kept.spec
         motion = kept.motion
         seconds = kept.seconds
+        chosenDark = kept.dark
         let kept = (wash: spec.wash, photo: kept.photo)
         spec.wash = nil
         self.spec = spec
@@ -43,14 +54,93 @@ final class WallpaperEditorModel {
         photoVersion = 0
     }
 
-    /// The colors with the wash, when there is a photo to wash. A bare photo keeps its wash: the line says there is a photo.
+    var side: Side {
+        get { light == nil ? .light : .dark }
+        set {
+            guard newValue != side else { return }
+            let next: ColorWallpaper.Spec
+            if newValue == .dark {
+                next = colors(chosenDark, from: spec)
+                light = spec
+            } else {
+                chosenDark = dark
+                next = lightSpec
+                light = nil
+            }
+            open(next)
+        }
+    }
+
+    /// Where the dark colors come from. Editing them makes them Custom.
+    var darkColors: DarkColors {
+        get {
+            switch dark {
+            case .auto: .auto
+            case .same: .same
+            case .custom: .custom
+            }
+        }
+        set {
+            guard newValue != darkColors else { return }
+            switch newValue {
+            case .auto: chosenDark = .auto
+            case .same: chosenDark = .same
+            case .custom: chosenDark = .custom(colorsOnly(side == .dark ? spec : colors(dark, from: spec)))
+            }
+            if side == .dark { open(colors(chosenDark, from: lightSpec)) }
+        }
+    }
+
+    /// The light colors, with the texture both sides share.
+    private var lightSpec: ColorWallpaper.Spec {
+        guard var light else { return spec }
+        light.texture = spec.texture
+        return light
+    }
+
+    private var dark: WallpaperStore.Dark {
+        guard side == .dark else { return chosenDark }
+        if case .custom = chosenDark { return .custom(colorsOnly(spec)) }
+        return spec == colors(chosenDark, from: lightSpec) ? chosenDark : .custom(colorsOnly(spec))
+    }
+
+    private func colors(_ dark: WallpaperStore.Dark, from light: ColorWallpaper.Spec) -> ColorWallpaper.Spec {
+        WallpaperStore.Kept(spec: light, photo: photo, dark: dark).shown(dark: true).spec
+    }
+
+    private func colorsOnly(_ spec: ColorWallpaper.Spec) -> ColorWallpaper.Spec {
+        var spec = spec
+        spec.texture = nil
+        return spec
+    }
+
+    private func open(_ next: ColorWallpaper.Spec) {
+        spec = next
+        left = nil
+        choose(.top)
+    }
+
+    /// Changes the photo. Automatic dark colors differ with and without one, so they are worked out again.
+    private func changePhoto(_ change: () -> Void) {
+        let was = dark
+        change()
+        guard side == .dark else { return }
+        chosenDark = was
+        if case .custom = was { return }
+        open(colors(was, from: lightSpec))
+    }
+
+    /// The light colors with the wash, when there is a photo to wash. A bare photo keeps its wash: the line says there is a photo.
     var look: ColorWallpaper.Spec {
-        var look = spec
+        var look = lightSpec
         look.wash = photo == nil ? nil : wash
         return look
     }
 
-    var kept: WallpaperStore.Kept { .init(spec: look, photo: photo, motion: motion, seconds: seconds) }
+    var kept: WallpaperStore.Kept { .init(spec: look, photo: photo, motion: motion, seconds: seconds, dark: dark) }
+
+    /// The side being edited, as it is drawn.
+    var shown: WallpaperStore.Kept { kept.shown(dark: side == .dark) }
 
     /// What a save depends on.
     struct Version: Equatable {
@@ -58,16 +148,20 @@ final class WallpaperEditorModel {
         let motion: WallpaperStore.Motion
         let seconds: Double
         let photo: Int
+        let dark: WallpaperStore.Dark
+        /// The preview's; a save has both sides.
+        var side: Side
     }
 
-    var version: Version { Version(look: look, motion: motion, seconds: seconds, photo: photoVersion) }
+    var version: Version { Version(look: look, motion: motion, seconds: seconds, photo: photoVersion, dark: dark, side: side) }
 
     /// What was last saved.
     private(set) var saved: Version?
 
     /// Saves once the changes pause.
     func save() async {
-        let version = version
+        var version = version
+        version.side = .light
         guard let last = saved else { saved = version; return }
         guard version != last else { return }
         try? await Task.sleep(for: .milliseconds(150))
@@ -215,16 +309,20 @@ final class WallpaperEditorModel {
             return false
         }
         problem = nil
-        removeTexture()
-        photo = data
-        small = image
+        changePhoto {
+            removeTexture()
+            photo = data
+            small = image
+        }
         photoVersion += 1
         return true
     }
 
     func removePhoto() {
-        photo = nil
-        small = nil
+        changePhoto {
+            photo = nil
+            small = nil
+        }
         photoVersion += 1
         wash = PhotoWash.Wash(.duotone, amount: 1)
         strengths = [:]

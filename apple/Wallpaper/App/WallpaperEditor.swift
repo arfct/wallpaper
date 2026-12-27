@@ -20,6 +20,10 @@ struct WallpaperEditor: View {
             HStack(spacing: 4) {
                 ImageMenus(model: model, choosingFile: $choosing)
                 motionMenu
+                Spacer()
+                if model.side == .dark { darkMenu }
+                Picker("Appearance", selection: $model.side) { ForEach(WallpaperEditorModel.Side.allCases, id: \.self) { Text($0.rawValue) } }
+                    .pickerStyle(.segmented).labelsHidden().fixedSize()
             }
             HStack(spacing: 16) {
                 VStack(spacing: Self.gap) {
@@ -54,6 +58,13 @@ struct WallpaperEditor: View {
         .fixedSize()
         .task(id: model.version) { await model.save() }
         .pictureImporter(isPresented: $choosing, model: model)
+    }
+
+    private var darkMenu: some View {
+        IconMenu("Dark colors: \(model.darkColors.rawValue)", symbol: "moon") {
+            Picker("Dark colors", selection: $model.darkColors) { ForEach(WallpaperEditorModel.DarkColors.allCases, id: \.self) { Text($0.rawValue) } }
+                .pickerStyle(.inline).labelsHidden()
+        }
     }
 
     private var motionMenu: some View {
