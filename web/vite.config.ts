@@ -9,8 +9,11 @@ export default defineConfig({
   base: './',
   plugins: [tailwindcss()],
   resolve: {
-    // The files `tools/textures.py` writes, read from the Kotlin's copy so there isn't a third.
+    // The palettes, and the files `tools/textures.py` writes, read from the Kotlin's copy so there isn't a third.
     alias: {
+      '@palettes': repo(
+        'android/wallpaper-core/src/main/resources/com/artifact/wallpaper/core/palettes',
+      ),
       '@textures': repo(
         'android/wallpaper-core/src/main/resources/com/artifact/wallpaper/core/textures',
       ),

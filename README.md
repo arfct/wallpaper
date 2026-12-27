@@ -35,6 +35,12 @@ The "Deploy web" workflow, run by hand from `main`, publishes to the Cloudflare 
 
 Every texture is drawn from shapes by `WallpaperSurface`, in the Kotlin and the Swift, and by `web/src/core/surface.ts`. To add one, draw it in all three, add it to both `WallpaperTexture.Kind`s and the web's `KINDS`, then write the fixture again. A texture's key is kept with the wallpaper, so it can't be renamed later.
 
+## Palettes
+
+Random Colors picks one of Sanzo Wada's palettes. `palettes/sanzo-wada.json` is `data/palettes.min.json` from [arfct/sanzo-wada-colors](https://github.com/arfct/sanzo-wada-colors) at `573f0a7`, unedited, with its `NOTICE` beside it. There is a copy in each kit, and the web reads the Kotlin's. To update it, replace both copies and the commit here.
+
+A gradient holds two or three colors, so `WallpaperPalettes` offers the 299 palettes that have two or three and skips the 282 that have more.
+
 ## Embedding
 
 Quicksilver for Android embeds `wallpaper-core` and `wallpaperkit`. An app that does the same:
