@@ -53,3 +53,7 @@ Quicksilver for Android embeds `wallpaper-core` and `wallpaperkit`. An app that 
 `OwnWallpaper.load` gives the app the wallpaper's pixels, and `OwnWallpaper.key` a name for syncing it.
 
 Changes to the wallpaper are made here, then copied into Quicksilver with its `android/scripts/wallpaperkit.sh`.
+
+## License
+
+MIT; see [LICENSE](LICENSE). That covers the pictures in `tools/sources`: Artifact made Linen and Mosaic, and Damask was generated.
