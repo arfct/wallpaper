@@ -37,6 +37,18 @@ public enum WallpaperTexture {
         /// How far down its tile the screen's middle is: Damask's is the middle of a figure.
         var middle: Double { self == .damask ? 0.75 : 0.5 }
 
+        /// The Lightbox it starts with: glass and metal shine, and cloth doesn't.
+        public var shine: Double {
+            switch self {
+            case .linen, .plaster: 0
+            case .herringbone: 0.1
+            case .damask: 0.2
+            case .seeded, .mosaic: 0.4
+            case .reeded: 0.8
+            case .hammered: 0.9
+            }
+        }
+
         /// The fall that leans as far as 0.7 of the most a normal can.
         var slope: Double {
             switch self {
@@ -159,74 +171,173 @@ public enum WallpaperTexture {
         }
     }
 
-    /// How a pixel faces the light, from -1 (in the shade) to 1 (lit): `n`
-    /// is the tile's value there, `t` its place down the gradient, and `ux`
-    /// how far the gradient's own direction there leans across.
+    /// How a pixel faces the light, from -1 (in the shade) to 1 (lit): `n` is
+    /// its lean across and down and its sheen, `t` its place down the gradient,
+    /// and `ux` how far the gradient's own direction there leans across.
     @inline(__always)
-    static func face(_ n: SIMD3<Float>, _ t: Double, _ ux: Double, light: Double, depth: Double) -> Float {
+    static func face(_ n: SIMD3<Double>, _ t: Double, _ ux: Double, light: Double) -> Float {
         let q = min(max((t - light) / rake, -1), 1)
-        let lean = Double(n.x) * (ux * q + side) - Double(n.y) * (1 - ux * ux).squareRoot() * q
-        return Float(min(max((lean + Double(n.z)) * depth, -1), 1))
+        let lean = n.x * (ux * q + side) - n.y * (1 - ux * ux).squareRoot() * q
+        return Float(min(max(lean + n.z, -1), 1))
     }
 
-    /// `spec`'s texture over a picture `w` by `h`, at `unit` pixels a point.
-    struct Painter {
-        private let tile: Tile
-        private let start: (x: Int, y: Int)
-        private let light: Light
+    /// How far down the gradient a slope all the way over reflects from.
+    private static let wrap = 0.45
+    /// The leans between which a slope goes from none to all of itself in the lightboxes.
+    private static let settle = (0.04, 0.2)
+
+    /// A lightbox's glow on the sphere a slope reflects, `along` and `across` from its middle.
+    @inline(__always)
+    private static func glow(_ along: Double, _ across: Double) -> Double {
+        let (a, b) = ((along - 0.6) / 0.6, across / 0.75)
+        let near = max(1 - a * a - b * b, 0)
+        return near * near
+    }
+
+    /// The light a slope reflects from the two: one where the light is, `q` above or below, and a dimmer one at the left.
+    @inline(__always)
+    private static func boxes(_ n: SIMD2<Double>, _ q: Double) -> Double {
+        let up = q > 0 ? -n.y : q < 0 ? n.y : 0
+        return 1 - (1 - glow(up, n.x) * abs(q)) * (1 - glow(-n.x, n.y) * 0.6)
+    }
+
+    /// What a pixel does with the gradient, whatever its colors: the place down it that it shows, how it faces the light, and how much of the lightboxes it reflects.
+    struct Look {
+        var t: Double
+        var face: Float = 0
+        var box: Float = 0
+    }
+
+    /// The gradient's colors, 0 to 255, and those a slope turns to.
+    struct Colors {
+        private let ramp: [SIMD3<Float>]
         private let lit: [SIMD3<Float>]
         private let shade: [SIMD3<Float>]
+
+        init(_ spec: ColorWallpaper.Spec, slopes: Bool) {
+            func table(_ steps: Int, _ color: (Double) -> ColorWallpaper.Oklch) -> [SIMD3<Float>] {
+                (0...steps).map { SIMD3<Float>(ColorWallpaper.p3(color(Double($0) / Double(steps)))) * 255 }
+            }
+            let light = Light(spec)
+            ramp = table(ColorWallpaper.steps) { ColorWallpaper.color(spec, at: $0) }
+            lit = slopes ? table(steps, light.lit) : []
+            shade = slopes ? table(steps, light.shade) : []
+        }
+
+        @inline(__always)
+        private static func at(_ table: [SIMD3<Float>], _ t: Double) -> SIMD3<Float> {
+            let s = t * Double(table.count - 1)
+            let i = min(Int(s), table.count - 2)
+            return table[i] + (table[i + 1] - table[i]) * Float(s - Double(i))
+        }
+
+        @inline(__always)
+        func color(_ look: Look) -> SIMD3<Float> {
+            var v = Self.at(ramp, look.t)
+            if look.face != 0 { v += (Self.at(look.face < 0 ? shade : lit, look.t) - v) * abs(look.face) }
+            if look.box > 0 { v += (Self.at(lit, look.t) - v) * look.box }
+            return v
+        }
+    }
+
+    /// `spec`'s texture, curve and lightboxes over a picture `w` by `h`, at `unit` pixels a point.
+    struct Painter {
+        private let w: Int
+        private let tile: Tile?
+        private let start: (x: Int, y: Int)
+        private let middle: SIMD2<Double>
+        private let light: Double
         private let depth: Double
+        private let reflect: Double
+        private let sheet: WallpaperCurve.Sheet?
         private let leans: [Double]
 
-        /// `colors` false leaves out the tables `paint` needs.
-        init?(_ spec: ColorWallpaper.Spec, width w: Int, height h: Int, unit: Double, colors: Bool = true) {
-            guard let texture = spec.texture else { return nil }
-            tile = WallpaperTexture.tile(texture, unit: unit)
-            start = WallpaperTexture.start(texture.kind, tile, width: w, height: h)
-            let light = Light(spec)
-            self.light = light
-            func table(_ color: (Double) -> ColorWallpaper.Oklch) -> [SIMD3<Float>] {
-                colors ? (0...steps).map { SIMD3<Float>(ColorWallpaper.p3(color(Double($0) / Double(steps)))) * 255 } : []
-            }
-            lit = table(light.lit)
-            shade = table(light.shade)
-            depth = min(max(texture.depth, 0), 1)
+        /// Nil when there is only the gradient.
+        init?(_ spec: ColorWallpaper.Spec, width w: Int, height h: Int, unit: Double) {
+            reflect = ColorWallpaper.clamp(spec.reflect ?? 0)
+            sheet = WallpaperCurve.Sheet(spec.curve, width: w, height: h)
+            guard spec.texture != nil || sheet != nil || reflect > 0 else { return nil }
+            self.w = w
+            tile = spec.texture.map { WallpaperTexture.tile($0, unit: unit) }
+            if let tile, let kind = spec.texture?.kind { start = WallpaperTexture.start(kind, tile, width: w, height: h) } else { start = (0, 0) }
+            middle = SIMD2(Double(start.x) + Double(w) / 2, Double(start.y) + Double(h) / 2)
+            light = Light(spec).place
+            depth = ColorWallpaper.clamp(spec.texture?.depth ?? 0)
             leans = (0..<w).map { (Double(w) / 2 - (Double($0) + 0.5)) / (2 * Double(w)) }
         }
 
-        @inline(__always)
-        func face(_ x: Int, _ y: Int, _ t: Double) -> Float {
-            WallpaperTexture.face(tile.values[(y + start.y) % tile.h * tile.w + (x + start.x) % tile.w], t, leans[x], light: light.place, depth: depth)
-        }
-
-        /// `color`, the gradient's at pixel `x`, `y`, turned by how the texture faces there.
-        @inline(__always)
-        func paint(_ color: SIMD3<Float>, _ x: Int, _ y: Int, _ t: Double) -> SIMD3<Float> {
-            let face = face(x, y, t)
-            let s = t * Double(steps)
-            let i = min(Int(s), steps - 1)
-            let f = Float(s - Double(i))
-            let to = face < 0 ? shade[i] + (shade[i + 1] - shade[i]) * f : lit[i] + (lit[i + 1] - lit[i]) * f
-            return color + (to - color) * abs(face)
+        /// Row `y`'s looks, over each pixel's own place down the gradient in `row`.
+        func look(_ y: Int, _ row: UnsafeMutablePointer<Look>) {
+            var sheet = sheet
+            let line = tile.map { (y + start.y) % $0.h * $0.w } ?? 0
+            for x in 0..<w {
+                var m = SIMD3<Double>()
+                if let tile {
+                    if sheet != nil {
+                        m = SIMD3<Double>(sheet!.read(x, y, middle: middle, scale: 1) { i, j in
+                            tile.values[(j % tile.h + tile.h) % tile.h * tile.w + (i % tile.w + tile.w) % tile.w]
+                        }) * depth
+                    } else {
+                        m = SIMD3<Double>(tile.values[line + (x + start.x) % tile.w]) * depth
+                    }
+                }
+                var own = SIMD2(m.x, m.y)
+                let bent = sheet?.spot(Double(x) + 0.5, Double(y) + 0.5).lean ?? SIMD2()
+                // A slope is foreshortened where the sheet turns away.
+                own -= bent * (own * bent).sum() / (1 + max(1 - (bent * bent).sum(), 0).squareRoot())
+                let n = own + bent
+                let t = row[x].t
+                row[x].face = WallpaperTexture.face(SIMD3(n.x, n.y, m.z), t, leans[x], light: light)
+                guard reflect > 0 else { continue }
+                row[x].t = ColorWallpaper.clamp(t + reflect * wrap * n.y)
+                // Without a slope's slight waviness, which would ripple the edge of a glow the whole sheet reflects.
+                let s = ColorWallpaper.clamp(((own * own).sum().squareRoot() - settle.0) / (settle.1 - settle.0))
+                let q = min(max((t - light) / rake, -1), 1)
+                row[x].box = Float(boxes(own * (s * s * (3 - 2 * s)) + bent, q) * reflect * 0.9)
+            }
         }
     }
 
-    /// How far each pixel of a picture faces the light and turns from it, 0
-    /// to 255, for a gradient drawn elsewhere: `lit` and `shade` are the
-    /// masks of `Light.lit` and `Light.shade` over it. Nil without a texture.
-    public static func masks(_ spec: ColorWallpaper.Spec, width w: Int, height h: Int, unit: Double) -> (lit: [UInt8], shade: [UInt8])? {
-        guard w > 0, h > 0, let painter = Painter(spec, width: w, height: h, unit: unit, colors: false) else { return nil }
+    /// What a gradient drawn elsewhere is covered with, each 0 to 255 a pixel
+    /// and in this order over it: the gradient from `reach` further down and
+    /// from `reach` further up, `Light.shade`, `Light.lit`, and `Light.lit`
+    /// again for the lightboxes. Between the first two the gradient is taken
+    /// as straight, so with a Lightbox this is near `render` and not equal to it.
+    public struct Masks: Sendable {
+        /// Empty without a Lightbox, as `above` and `box` are.
+        public var below: [UInt8] = []
+        public var above: [UInt8] = []
+        public var shade: [UInt8]
+        public var lit: [UInt8]
+        public var box: [UInt8] = []
+    }
+
+    /// How far along the gradient a Lightbox reaches for `Masks.below` and `above`.
+    public static func reach(_ spec: ColorWallpaper.Spec) -> Double { ColorWallpaper.clamp(spec.reflect ?? 0) * wrap }
+
+    /// Nil when there is only the gradient.
+    public static func masks(_ spec: ColorWallpaper.Spec, width w: Int, height h: Int, unit: Double) -> Masks? {
+        guard w > 0, h > 0, let painter = Painter(spec, width: w, height: h, unit: unit) else { return nil }
         let sags = ColorWallpaper.sags(width: w)
-        var lit = [UInt8](repeating: 0, count: w * h)
-        var shade = lit
-        for y in 0..<h {
-            let fromBottom = Double(h) - (Double(y) + 0.5)
-            for x in 0..<w {
-                let face = painter.face(x, y, ColorWallpaper.clamp(1 - (fromBottom - sags[x]) / Double(h)))
-                if face > 0 { lit[y * w + x] = UInt8(face * 255 + 0.5) } else { shade[y * w + x] = UInt8(-face * 255 + 0.5) }
+        let reach = reach(spec)
+        // How far each pixel faces the light, how far its place moved, and its lightboxes, 255 the most.
+        let looks: [SIMD3<Int16>] = WallpaperCurve.filled(w * h, rows: h) { y, out in
+            withUnsafeTemporaryAllocation(of: Look.self, capacity: w * 2) { row in
+                let (plain, look) = (row.baseAddress!, row.baseAddress! + w)
+                ColorWallpaper.plain(y, sags, height: h, plain)
+                ColorWallpaper.plain(y, sags, height: h, look)
+                painter.look(y, look)
+                for x in 0..<w {
+                    let moved = reach > 0 ? Float((look[x].t - plain[x].t) / reach) : 0
+                    out[x] = SIMD3<Int16>((SIMD3(look[x].face, moved, look[x].box) * 255).rounded(.toNearestOrAwayFromZero))
+                }
             }
         }
-        return (lit, shade)
+        var masks = Masks(shade: looks.map { UInt8(max(-$0.x, 0)) }, lit: looks.map { UInt8(max($0.x, 0)) })
+        guard reach > 0 else { return masks }
+        masks.below = looks.map { UInt8(min(max($0.y, 0), 255)) }
+        masks.above = looks.map { UInt8(min(max(-$0.y, 0), 255)) }
+        masks.box = looks.map { UInt8(min(max($0.z, 0), 255)) }
+        return masks
     }
 }

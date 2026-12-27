@@ -15,18 +15,56 @@ enum WallpaperStore {
         }
     }
 
+    /// The colors in Dark Mode: worked out from the light ones, the light ones themselves, or others.
+    enum Dark: Equatable {
+        case auto, same
+        /// Its colors only: the surface and wash are the light ones'.
+        case custom(ColorWallpaper.Spec)
+
+        fileprivate init(kept: String?) {
+            self = kept == "same" ? .same : kept.flatMap(ColorWallpaper.read).map(Dark.custom) ?? .auto
+        }
+
+        fileprivate var kept: String? {
+            switch self {
+            case .auto: nil
+            case .same: "same"
+            case .custom(let spec): ColorWallpaper.write(spec)
+            }
+        }
+    }
+
     struct Kept {
         var spec = ColorWallpaper.Spec(first: .init(0.74, 0.15, 250), gradient: true, second: .init(0.42, 0.14, 310))
         var photo: Data?
         var motion = Motion.drift
         /// Seconds the motion takes to come round.
         var seconds = 60.0
+        var dark = Dark.auto
+        /// Whether the washed photo is drawn darker.
+        var dims = false
+
+        /// What is drawn in Dark Mode, or in light. An automatic dark photo keeps its wash and is dimmed.
+        func shown(dark isDark: Bool) -> Kept {
+            guard isDark else { return self }
+            var shown = self
+            switch dark {
+            case .same: break
+            case .auto: if photo == nil { shown.spec = spec.dark } else { shown.dims = true }
+            case .custom(let colors):
+                shown.spec = colors.surfaced(as: spec)
+                shown.spec.wash = spec.wash
+            }
+            return shown
+        }
     }
 
     private struct File: Codable {
         var colors: String
         var motion: Motion
         var seconds: Double
+        /// Missing for automatic, as in a file from before there was a choice.
+        var dark: String?
     }
 
     static let secondsRange = 10.0...180.0
@@ -48,6 +86,7 @@ enum WallpaperStore {
         kept.spec = spec
         kept.motion = file.motion
         kept.seconds = min(max(file.seconds, secondsRange.lowerBound), secondsRange.upperBound)
+        kept.dark = Dark(kept: file.dark)
         if spec.wash != nil { kept.photo = try? Data(contentsOf: folder.appendingPathComponent("photo")) }
         return kept
     }
@@ -58,9 +97,14 @@ enum WallpaperStore {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let photo = folder.appendingPathComponent("photo")
         if photoChanged, let data = kept.photo { try data.write(to: photo, options: .atomic) }
-        let file = File(colors: ColorWallpaper.write(kept.spec), motion: kept.motion, seconds: kept.seconds)
+        let file = File(colors: ColorWallpaper.write(kept.spec), motion: kept.motion, seconds: kept.seconds, dark: kept.dark.kept)
         try JSONEncoder().encode(file).write(to: folder.appendingPathComponent("settings.json"), options: .atomic)
         if kept.photo == nil { try? FileManager.default.removeItem(at: photo) }
+        announce()
+    }
+
+    /// Has the extension draw again, or quit if the app was updated under it.
+    static func announce() {
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(changed as CFString), nil, nil, true)
     }
 }

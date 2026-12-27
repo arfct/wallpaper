@@ -38,6 +38,7 @@ struct ImageMenus: View {
     var body: some View {
         imageMenu
         if model.photo != nil { blendMenu } else if model.spec.texture != nil { textureMenu }
+        curveMenu
     }
 
     private var imageMenu: some View {
@@ -64,6 +65,16 @@ struct ImageMenus: View {
         IconMenu("Texture: \(model.texture.label)", symbol: "checkerboard.rectangle") {
             Picker("Texture", selection: $model.texture) { ForEach(WallpaperTexture.Kind.allCases, id: \.self) { Text($0.label) } }
                 .pickerStyle(.inline).labelsHidden()
+        }
+    }
+
+    private var curveMenu: some View {
+        IconMenu("Curve: \(model.axis?.label ?? "Flat")", symbol: "perspective") {
+            Picker("Curve", selection: $model.axis) {
+                Text("Flat").tag(WallpaperCurve.Axis?.none)
+                ForEach(WallpaperCurve.Axis.allCases, id: \.self) { Text($0.label).tag(Optional($0)) }
+            }
+            .pickerStyle(.inline).labelsHidden()
         }
     }
 
@@ -104,6 +115,7 @@ struct EditorSliders: View {
     @Bindable var model: WallpaperEditorModel
 
     @ViewBuilder var body: some View {
+        if model.axis != nil { slider("Curve", $model.bend, in: WallpaperCurve.range) }
         if model.photo != nil {
             slider("Strength", $model.strength, in: 0...1)
         } else {
@@ -111,6 +123,7 @@ struct EditorSliders: View {
                 slider("Depth", $model.depth, in: 0...1)
                 slider("Size", $model.size, in: WallpaperTexture.sizeRange)
             }
+            slider("Lightbox", $model.reflect, in: 0...1)
             if model.motion != .still {
                 slider("Duration", $model.seconds, in: WallpaperStore.secondsRange, value: "\(Int(model.seconds.rounded())) s")
             }
@@ -196,7 +209,7 @@ struct WallpaperPreview: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            LayerPreview(kept: model.kept, version: model.version)
+            LayerPreview(kept: model.shown, version: model.version)
             if model.second == .auto {
                 part(.top, "Color", model.spec.first, letter: nil, at: .center)
             } else {

@@ -37,8 +37,11 @@ public enum ColorWallpaper {
         public var mid: Oklch?
         public var bias: Double
         public var texture: WallpaperTexture.Texture?
+        public var curve: WallpaperCurve.Curve?
+        /// Lightbox: how much the surface reflects the gradient as a room around it with two soft lights, 0 to 1.
+        public var reflect: Double?
 
-        public init(first: Oklch, gradient: Bool = false, second: Oklch? = nil, wash: PhotoWash.Wash? = nil, mid: Oklch? = nil, bias: Double = 0.5, texture: WallpaperTexture.Texture? = nil) {
+        public init(first: Oklch, gradient: Bool = false, second: Oklch? = nil, wash: PhotoWash.Wash? = nil, mid: Oklch? = nil, bias: Double = 0.5, texture: WallpaperTexture.Texture? = nil, curve: WallpaperCurve.Curve? = nil, reflect: Double? = nil) {
             self.first = first
             self.gradient = gradient
             self.second = second
@@ -46,6 +49,8 @@ public enum ColorWallpaper {
             self.mid = mid
             self.bias = bias
             self.texture = texture
+            self.curve = curve
+            self.reflect = reflect
         }
 
         /// Whether the gradient is Euclid's ramp around `first`.
@@ -59,6 +64,13 @@ public enum ColorWallpaper {
             guard isAuto else { return self }
             var spec = self
             (spec.first, spec.second, spec.mid, spec.bias) = (top, bottom, first, 0.5)
+            return spec
+        }
+
+        /// This one's colors on the texture, curve and lightboxes of `other`.
+        public func surfaced(as other: Spec?) -> Spec {
+            var spec = self
+            (spec.texture, spec.curve, spec.reflect) = (other?.texture, other?.curve, other?.reflect)
             return spec
         }
 
@@ -387,44 +399,54 @@ public enum ColorWallpaper {
     /// The pixels to a point taken for a picture of a screen no one has described: a phone's 400 points across, or a display's 720 down.
     public static func unit(width w: Int, height h: Int) -> Double { w > h ? Double(h) / 720 : Double(w) / 400 }
 
+    /// Row `y`'s places down the gradient, with nothing over it.
+    @inline(__always)
+    static func plain(_ y: Int, _ sags: [Double], height h: Int, _ row: UnsafeMutablePointer<WallpaperTexture.Look>) {
+        let fromBottom = Double(h) - (Double(y) + 0.5)
+        for x in 0..<sags.count { row[x] = .init(t: clamp(1 - (fromBottom - sags[x]) / Double(h))) }
+    }
+
     /// The picture as Display P3 pixels: red, green, blue and 255. `seed`
     /// fixes the noise. `unit` is the picture's pixels to a point of the
     /// screen it is a picture of, which sizes a texture.
     public static func render(_ spec: Spec, width w: Int, height h: Int, seed: Int64 = 1, unit: Double? = nil) -> [UInt8] {
         guard w > 0, h > 0 else { return [] }
         let painter = WallpaperTexture.Painter(spec, width: w, height: h, unit: unit ?? self.unit(width: w, height: h))
+        let count = w * h * 4
         if !spec.gradient && painter == nil {
             let c = p3(spec.first) * 255
             let pixel = [UInt8(c.x.rounded()), UInt8(c.y.rounded()), UInt8(c.z.rounded()), 255]
-            return [UInt8](unsafeUninitializedCapacity: w * h * 4) { out, count in
-                for i in 0..<w * h * 4 { out[i] = pixel[i & 3] }
-                count = w * h * 4
+            return [UInt8](unsafeUninitializedCapacity: count) { out, made in
+                for i in 0..<count { out[i] = pixel[i & 3] }
+                made = count
             }
         }
-        let lut = ramp(spec).map { $0 * 255 }
+        let colors = WallpaperTexture.Colors(spec, slopes: painter != nil)
         let sags = sags(width: w)
-        var random = Noise(seed: seed)
-        return [UInt8](unsafeUninitializedCapacity: w * h * 4) { out, count in
-            lut.withUnsafeBufferPointer { lut in
-                sags.withUnsafeBufferPointer { sags in
-                    var p = 0
-                    for y in 0..<h {
-                        let fromBottom = Double(h) - (Double(y) + 0.5)
-                        for x in 0..<w {
-                            let t = clamp(1 - (fromBottom - sags[x]) / Double(h)) * Double(steps)
-                            let i = min(Int(t), steps - 1)
-                            var v = lut[i] + (lut[i + 1] - lut[i]) * Float(t - Double(i))
-                            if let painter { v = painter.paint(v, x, y, t / Double(steps)) }
-                            out[p] = random.dither(v.x)
-                            out[p + 1] = random.dither(v.y)
-                            out[p + 2] = random.dither(v.z)
-                            out[p + 3] = 255
-                            p += 4
-                        }
+        let band = 64
+        return [UInt8](unsafeUninitializedCapacity: count) { out, made in
+            withUnsafeTemporaryAllocation(of: WallpaperTexture.Look.self, capacity: w * band) { looks in
+                nonisolated(unsafe) let looks = looks.baseAddress!
+                var noise = Noise(seed: seed)
+                var p = out.baseAddress!
+                // The noise is one run of numbers down the picture, so only the looks are shared out by row.
+                for top in stride(from: 0, to: h, by: band) {
+                    let rows = min(band, h - top)
+                    DispatchQueue.concurrentPerform(iterations: rows) { i in
+                        plain(top + i, sags, height: h, looks + i * w)
+                        painter?.look(top + i, looks + i * w)
+                    }
+                    for i in 0..<rows * w {
+                        let v = colors.color(looks[i])
+                        p[0] = noise.dither(v.x)
+                        p[1] = noise.dither(v.y)
+                        p[2] = noise.dither(v.z)
+                        p[3] = 255
+                        p += 4
                     }
                 }
             }
-            count = w * h * 4
+            made = count
         }
     }
 
@@ -452,7 +474,8 @@ public enum ColorWallpaper {
 
     /// The spec as one line, the one Android keeps: `solid` or `gradient`,
     /// the colors as L C H, then `mid` with its L C H and bias, then
-    /// `texture` with its key, depth and size, then `wash` with its blend, amount, and saturation where it is not 1.
+    /// `texture` with its key, depth and size, `curve` with its axis and amount,
+    /// `reflect` with its amount, then `wash` with its blend, amount, and saturation where it is not 1.
     public static func write(_ spec: Spec) -> String {
         var parts = [spec.gradient ? "gradient" : "solid", lch(spec.first)]
         if let second = spec.second {
@@ -460,6 +483,8 @@ public enum ColorWallpaper {
             if let mid = spec.mid { parts += ["mid", lch(mid), decimals(spec.bias, 3)] }
         }
         if let texture = spec.texture { parts += ["texture", texture.kind.rawValue, decimals(texture.depth, 3), decimals(texture.size, 3)] }
+        if let curve = spec.curve { parts += ["curve", curve.axis.rawValue, decimals(curve.amount, 3)] }
+        if let reflect = spec.reflect, reflect > 0 { parts += ["reflect", decimals(reflect, 3)] }
         if let wash = spec.wash {
             parts += ["wash", wash.blend.rawValue, decimals(wash.amount, 3)]
             if wash.saturation != 1 { parts.append(decimals(wash.saturation, 3)) }
@@ -472,8 +497,12 @@ public enum ColorWallpaper {
         let all = text.split(whereSeparator: \.isWhitespace).map(String.init)
         let washAt = all.firstIndex(of: "wash")
         let colored = all[..<(washAt ?? all.endIndex)]
-        let textureAt = colored.firstIndex(of: "texture")
-        let before = colored[..<(textureAt ?? colored.endIndex)]
+        let reflectAt = colored.firstIndex(of: "reflect")
+        let bent = colored[..<(reflectAt ?? colored.endIndex)]
+        let curveAt = bent.firstIndex(of: "curve")
+        let surfaced = bent[..<(curveAt ?? bent.endIndex)]
+        let textureAt = surfaced.firstIndex(of: "texture")
+        let before = surfaced[..<(textureAt ?? surfaced.endIndex)]
         let midAt = before.firstIndex(of: "mid")
         let parts = before[..<(midAt ?? before.endIndex)]
         guard let kind = parts.first, kind == "gradient" || kind == "solid" else { return nil }
@@ -481,10 +510,19 @@ public enum ColorWallpaper {
         var spec = Spec(first: Oklch(numbers[0], numbers[1], numbers[2]), gradient: kind == "gradient")
         if numbers.count == 6 { spec.second = Oklch(numbers[3], numbers[4], numbers[5]) }
         if let textureAt {
-            let parts = colored[(textureAt + 1)...]
+            let parts = surfaced[(textureAt + 1)...]
             guard parts.count == 3, let key = parts.first, let values = doubles(parts.dropFirst()) else { return nil }
             let size = min(max(values[1], WallpaperTexture.sizeRange.lowerBound), WallpaperTexture.sizeRange.upperBound)
             spec.texture = WallpaperTexture.Kind(rawValue: key).map { .init($0, depth: clamp(values[0]), size: size) }
+        }
+        if let curveAt {
+            let parts = bent[(curveAt + 1)...]
+            guard parts.count == 2, let axis = parts.first.flatMap(WallpaperCurve.Axis.init), let values = doubles(parts.dropFirst()) else { return nil }
+            spec.curve = .init(axis, amount: min(max(values[0], -1), 1))
+        }
+        if let reflectAt {
+            guard let values = doubles(colored[(reflectAt + 1)...]), values.count == 1 else { return nil }
+            spec.reflect = clamp(values[0])
         }
         if let midAt {
             guard let mid = doubles(before[(midAt + 1)...]), mid.count == 4 else { return nil }

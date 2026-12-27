@@ -7,7 +7,7 @@ settings:
     CODE_SIGN_IDENTITY: "Apple Development"
     DEVELOPMENT_TEAM: TVA9Z8LD95
     MARKETING_VERSION: "0.2"
-    CURRENT_PROJECT_VERSION: "2"
+    CURRENT_PROJECT_VERSION: "6"
 packages:
   WallpaperKit: {path: ../WallpaperKit}
 targets:
