@@ -25,17 +25,24 @@ final class PhoneEditorTests: XCTestCase {
         app.buttons["Show controls"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
 
         sleep(1) // The sheet is sliding in.
-        app.buttons["More"].tap()
         app.buttons["Save to Photos"].tap()
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"].firstMatch
         if allow.waitForExistence(timeout: 5) { allow.tap() }
         XCTAssert(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Saved to Photos'")).firstMatch.waitForExistence(timeout: 20))
         shoot(app, "4 saved")
 
-        app.buttons["More"].tap()
-        app.buttons["Set Up Shortcut"].tap()
-        XCTAssert(app.links["Add Shortcut"].waitForExistence(timeout: 3))
-        shoot(app, "5 setup")
+    }
+
+    /// Set runs the shortcut, and offers it when it isn't there. Needs a simulator without it.
+    @MainActor func testSetOffersAMissingShortcut() {
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["Set Wallpaper"].tap()
+        XCTAssert(app.alerts.buttons["Add Shortcut"].waitForExistence(timeout: 20))
+        sleep(1)
+        shoot(app, "1 missing")
+        app.alerts.buttons["Add Shortcut"].tap()
+        XCTAssert(XCUIApplication(bundleIdentifier: "com.apple.shortcuts").wait(for: .runningForeground, timeout: 15))
     }
 
     /// A photo from the library starts as Duotone at its full strength.

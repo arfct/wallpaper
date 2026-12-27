@@ -12,13 +12,12 @@ struct PhoneEditor: View {
     @State private var choosingFile = false
     @State private var choosingPhoto = false
     @State private var item: PhotosPickerItem?
-    @State private var settingUp = false
+    /// Whether the shortcut turned out not to be there, so is offered.
+    @State private var missing = false
     @State private var notice: String?
     @State private var working = false
     /// The controls' own height, which the sheet takes.
     @State private var height: CGFloat = 400
-    /// Whether the shortcut has run to its end once, so is known to be there.
-    @AppStorage("shortcutWorks") private var shortcutWorks = false
     @Environment(\.displayScale) private var scale
     @Environment(\.openURL) private var openURL
 
@@ -60,9 +59,16 @@ struct PhoneEditor: View {
             if !Task.isCancelled { withAnimation { notice = nil } }
         }
         .onOpenURL { url in
-            guard let outcome = WallpaperShortcut.outcome(url) else { return }
-            if outcome == .set { shortcutWorks = true } else { Self.log.error("shortcut: \(url.query() ?? "no reason", privacy: .public)") }
-            tell(outcome == .set ? "Wallpaper set" : "The wallpaper wasn't set. Check that the Set Wallpaper shortcut is added and that your current wallpaper is an ordinary photo.")
+            switch WallpaperShortcut.outcome(url) {
+            case .set: tell("Wallpaper set")
+            case .missing:
+                open = true
+                missing = true
+            case .failed:
+                Self.log.error("shortcut: \(url.query() ?? "no reason", privacy: .public)")
+                tell("The wallpaper wasn't set. Shortcuts can only replace an ordinary photo, not Photo Shuffle, Weather, Astronomy, Color or Emoji.")
+            case nil: break
+            }
         }
     }
 
@@ -82,16 +88,18 @@ struct PhoneEditor: View {
         let tall = min(max(area.height - 240, 110), 200)
         let preview = CGSize(width: max(tall * full.width / full.height, 104), height: tall)
         return VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 2) {
+            HStack(spacing: 8) {
                 ImageMenus(model: model, choosingFile: $choosingFile, choosingPhoto: $choosingPhoto)
                 Spacer(minLength: 8)
-                IconMenu("More", symbol: "ellipsis") {
-                    Button("Save to Photos", systemImage: "square.and.arrow.down") { save() }
-                    Button("Set Up Shortcut", systemImage: "square.2.layers.3d") { settingUp = true }
-                }
-                Button("Set Wallpaper") { if shortcutWorks { set() } else { settingUp = true } }
+                Button("Save to Photos", systemImage: "square.and.arrow.down") { save() }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+                    .disabled(working)
+                Button("Set") { set() }
                     .buttonStyle(.glassProminent)
                     .disabled(working)
+                    .accessibilityLabel("Set Wallpaper")
             }
             HStack(spacing: 14) {
                 VStack(spacing: Self.gap) {
@@ -127,7 +135,12 @@ struct PhoneEditor: View {
                 } catch { model.problem = error.localizedDescription }
             }
         }
-        .sheet(isPresented: $settingUp) { ShortcutSetup { settingUp = false; set() } }
+        .alert("Add the Set Wallpaper Shortcut", isPresented: $missing) {
+            Button("Add Shortcut") { openURL(WallpaperShortcut.link) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("iOS lets only Shortcuts set the wallpaper. Add the shortcut once, then come back and tap Set.")
+        }
     }
 
     private func tell(_ text: String) { withAnimation { notice = text } }
@@ -153,34 +166,6 @@ struct PhoneEditor: View {
                 Self.log.error("save: \(error, privacy: .public)")
                 tell("The wallpaper wasn't saved.")
             }
-        }
-    }
-}
-
-/// How to add the shortcut that sets the wallpaper.
-private struct ShortcutSetup: View {
-    let set: () -> Void
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    Text("Tap Add Shortcut, then tap Add Shortcut again in Shortcuts.")
-                    Link(destination: WallpaperShortcut.link) { Label("Add Shortcut", systemImage: "square.2.layers.3d") }
-                } header: {
-                    Text("iOS doesn't let an app set the wallpaper. A shortcut can, so Artifact Wallpaper comes with one.")
-                        .font(.body).foregroundStyle(.primary).textCase(nil).padding(.bottom, 12)
-                }
-                Section { Text("Check that your current wallpaper is an ordinary photo. Shortcuts can't replace Photo Shuffle, Weather, Astronomy, Color or Emoji wallpapers.") }
-                Section {
-                    Text("Tap Set Wallpaper to replace the wallpaper on your Lock Screen and Home Screen; iOS asks for permission the first time.")
-                    Button("Set Wallpaper", systemImage: "photo.on.rectangle", action: set)
-                }
-            }
-            .navigationTitle("Set Up the Shortcut")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } }
         }
     }
 }

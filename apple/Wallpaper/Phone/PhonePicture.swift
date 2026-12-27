@@ -58,7 +58,7 @@ enum WallpaperShortcut {
     /// The shortcut shared from iCloud, which opens Shortcuts at its Add Shortcut screen. Shortcuts opens no other link there.
     static let link = URL(string: "https://www.icloud.com/shortcuts/f0364cae85f84ca2a47dd94f25babab9")!
 
-    enum Outcome: String { case set, failed }
+    enum Outcome: String { case set, failed, missing }
 
     /// Runs it in Shortcuts, which then opens `artifactwallpaper://set` or `artifactwallpaper://failed`.
     static var run: URL {
@@ -72,5 +72,11 @@ enum WallpaperShortcut {
         return url.url!
     }
 
-    static func outcome(_ url: URL) -> Outcome? { url.host().flatMap(Outcome.init) }
+    /// How the run ended. Shortcuts gives the error for no file when there is no shortcut by that name.
+    static func outcome(_ url: URL) -> Outcome? {
+        guard let outcome = url.host().flatMap(Outcome.init) else { return nil }
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
+        return outcome == .failed && value("errorDomain") == NSCocoaErrorDomain && value("errorCode") == "\(CocoaError.fileNoSuchFile.rawValue)" ? .missing : outcome
+    }
 }
