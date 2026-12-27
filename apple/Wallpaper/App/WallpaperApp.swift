@@ -11,7 +11,7 @@ struct WallpaperApp: App {
     }
 
     var body: some Scene {
-        Window("Quicksilver Wallpaper", id: "wallpaper") {
+        Window("Artifact Wallpaper", id: "wallpaper") {
             WallpaperEditor(model: WallpaperEditorModel(WallpaperStore.load()), shape: shape)
         }
         .windowResizability(.contentSize)
