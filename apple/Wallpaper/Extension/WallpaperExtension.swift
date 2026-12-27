@@ -13,14 +13,13 @@ func debugLog(_ s: String) { logger.notice("\(s, privacy: .public)") }
 final class WallpaperExtension: NSObject, AppExtension {
     override required init() {
         super.init()
+        Installed.start()
         let ok = dlopen("/System/Library/PrivateFrameworks/WallpaperExtensionKit.framework/WallpaperExtensionKit", RTLD_LAZY) != nil
         debugLog("INIT pid=\(getpid()) framework=\(ok)")
         let center = CFNotificationCenterGetDarwinNotifyCenter()
         CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in DispatchQueue.main.async { Hosted.reload() } },
                                         WallpaperStore.changed as CFString, nil, .deliverImmediately)
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { _ in Hosted.reload() }
-        // WallpaperAgent isn't known to send an update when the appearance changes.
-        DistributedNotificationCenter.default().addObserver(forName: Appearance.changed, object: nil, queue: .main) { _ in Hosted.appearanceChanged() }
     }
 
     var configuration: some AppExtensionConfiguration { Config() }
@@ -87,8 +86,21 @@ struct Config: AppExtensionConfiguration {
 
 /// The system's appearance, where a request doesn't give one.
 enum Appearance {
-    static let changed = Notification.Name("AppleInterfaceThemeChangedNotification")
     static var isDark: Bool { UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark" }
+}
+
+/// The app's own copy of this extension. WallpaperAgent keeps the process
+/// that is running when the app is updated, so the old one has to quit.
+enum Installed {
+    private static let started = date
+    private static var date: Date? {
+        Bundle.main.executablePath.flatMap { try? FileManager.default.attributesOfItem(atPath: $0)[.modificationDate] as? Date }
+    }
+
+    static func start() { _ = started }
+
+    /// Whether another build is now where this one was started from.
+    static var isReplaced: Bool { date.map { $0 != started } ?? false }
 }
 
 /// What is on screen, by wallpaper ID. Main queue only.
@@ -119,17 +131,11 @@ final class Hosted {
 
     func draw(fades: Bool = false) { drawing.show(kept, size: size, scale: scale, moving: !suspended, fades: fades && !suspended) }
 
-    static func appearanceChanged() {
-        let dark = Appearance.isDark
-        debugLog("APPEARANCE dark=\(dark) on \(hosted.values.filter { $0.dark != dark }.count) of \(hosted.count)")
-        for h in hosted.values where h.dark != dark {
-            h.dark = dark
-            h.draw(fades: true)
-        }
-        CATransaction.flush()
-    }
-
     static func reload() {
+        if Installed.isReplaced {
+            debugLog("REPLACED by another build, quitting")
+            exit(0)
+        }
         let kept = WallpaperStore.load()
         debugLog("RELOAD \(ColorWallpaper.write(kept.spec)) \(kept.motion.rawValue) \(kept.seconds) on \(hosted.count)")
         for h in hosted.values { h.draw() }
@@ -148,12 +154,10 @@ final class Handler: NSObject, WallpaperExtensionXPCProtocol {
 
     private func inner(_ request: Any?) -> Any? { (request as? NSObject).flatMap { Mirror(reflecting: $0).children.first?.value } }
 
-    private func destination(_ request: Any?) -> (size: CGSize, scale: CGFloat, display: UInt32?) {
+    /// Nil when the request has none, as an update's usually hasn't.
+    private func destination(_ request: Any?) -> (size: CGSize, scale: CGFloat, display: UInt32?)? {
         var out: (CGSize, CGFloat, UInt32?) = (CGSize(width: 1512, height: 948), 2, nil)
-        guard let v = inner(request), let d = Mirror(reflecting: v).children.first(where: { $0.label == "destination" })?.value else {
-            debugLog("no destination in request")
-            return out
-        }
+        guard let v = inner(request), let d = Mirror(reflecting: v).children.first(where: { $0.label == "destination" })?.value else { return nil }
         for p in Mirror(reflecting: d).children {
             switch p.label {
             case "size": if let s = p.value as? CGSize { out.0 = s }
@@ -180,7 +184,7 @@ final class Handler: NSObject, WallpaperExtensionXPCProtocol {
 
     func acquire(withId id: Any?, request: Any?, reply: @escaping (Any?, (any Error)?) -> Void) {
         DispatchQueue.main.async { [self] in
-            let d = destination(request)
+            let d = destination(request) ?? (CGSize(width: 1512, height: 948), 2, nil)
             debugLog("ACQUIRE \(key(id)) \(d.size) @\(d.scale) display=\(d.display ?? 0) \(state(request))")
             var options: [String: Any] = ["contentsScale": d.scale]
             if let n = d.display { options["displayId"] = n }
@@ -210,12 +214,11 @@ final class Handler: NSObject, WallpaperExtensionXPCProtocol {
         DispatchQueue.main.async { [self] in
             debugLog("UPDATE \(key(id)) \(state(request))")
             if let h = hosted[key(id)] {
-                let d = destination(request)
-                h.size = d.size
-                h.scale = d.scale
+                if let d = destination(request) { (h.size, h.scale) = (d.size, d.scale) }
                 h.suspended = state(request).contains("activityState=suspended")
                 let was = h.dark
                 h.dark = dark(request)
+                if h.dark != was { debugLog("APPEARANCE dark=\(h.dark) \(h.tile.id)") }
                 h.draw(fades: h.dark != was)
                 CATransaction.flush()
             }

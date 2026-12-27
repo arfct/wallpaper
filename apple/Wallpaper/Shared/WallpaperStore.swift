@@ -100,6 +100,11 @@ enum WallpaperStore {
         let file = File(colors: ColorWallpaper.write(kept.spec), motion: kept.motion, seconds: kept.seconds, dark: kept.dark.kept)
         try JSONEncoder().encode(file).write(to: folder.appendingPathComponent("settings.json"), options: .atomic)
         if kept.photo == nil { try? FileManager.default.removeItem(at: photo) }
+        announce()
+    }
+
+    /// Has the extension draw again, or quit if the app was updated under it.
+    static func announce() {
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(changed as CFString), nil, nil, true)
     }
 }
