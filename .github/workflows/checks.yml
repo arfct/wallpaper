@@ -31,7 +31,8 @@ jobs:
 
   apple:
     name: WallpaperKit
-    runs-on: [self-hosted, macOS, ARM64]
+    # GitHub's standard Mac runner: free for public repositories, billed at ten times Linux in private ones.
+    runs-on: macos-26
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
