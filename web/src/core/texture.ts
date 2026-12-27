@@ -6,16 +6,16 @@
 import { clamp, colorAt, fromLab, lab, type Oklch, type Spec, type Triple, table } from './color';
 import { drawTile } from './surface';
 
-/** Each surface by the key a wallpaper is kept with: its tile's size in points, and the fall that leans as far as 0.7 of the most a normal can. */
+/** Each surface by the key a wallpaper is kept with: its tile's size in points, and the fall that leans as far as 0.7 of the most a normal can, and how far down the tile the screen's middle is: Damask's is the middle of a figure. */
 export const KINDS = {
-  damask: { across: 190, down: 285, slope: 1 },
-  linen: { across: 125, down: 125, slope: 1 },
-  herringbone: { across: 80, down: 80, slope: 0.75 },
-  reeded: { across: 72, down: 24, slope: 1.05 },
-  seeded: { across: 240, down: 240, slope: 0.8 },
-  plaster: { across: 300, down: 300, slope: 0.24 },
-  hammered: { across: 300, down: 300, slope: 0.95 },
-  mosaic: { across: 256, down: 256, slope: 1 },
+  damask: { across: 190, down: 285, slope: 1, middle: 0.75 },
+  linen: { across: 125, down: 125, slope: 1, middle: 0.5 },
+  herringbone: { across: 80, down: 80, slope: 0.75, middle: 0.5 },
+  reeded: { across: 72, down: 24, slope: 1.05, middle: 0.5 },
+  seeded: { across: 240, down: 240, slope: 0.8, middle: 0.5 },
+  plaster: { across: 300, down: 300, slope: 0.24, middle: 0.5 },
+  hammered: { across: 300, down: 300, slope: 0.95, middle: 0.5 },
+  mosaic: { across: 256, down: 256, slope: 1, middle: 0.5 },
 } as const;
 
 export type Kind = keyof typeof KINDS;
@@ -42,6 +42,12 @@ export interface Tile {
 /** The width of `texture`'s tile at `unit` pixels a point: whole, so it repeats with no seam. */
 export const tileWidth = ({ kind, size }: Texture, unit: number): number =>
   Math.max(Math.round(KINDS[kind].across * clamp(size, SIZE_MIN, SIZE_MAX) * unit), 1);
+
+/** The pixel of `kind`'s tile, `tw` by `th`, at the top left of a picture `w` by `h`: it puts the tile's middle at the picture's, so a change of size grows the texture from there. */
+export function start(kind: Kind, tw: number, th: number, w: number, h: number): [number, number] {
+  const whole = (v: number, n: number) => ((Math.floor(v) % n) + n) % n;
+  return [whole((tw - w) / 2, tw), whole(th * KINDS[kind].middle - h / 2, th)];
+}
 
 let last: { kind: Kind; tile: Tile } | undefined;
 
@@ -98,13 +104,14 @@ function toward(a: Oklch, b: Oklch): Oklch {
 }
 
 /** Turns the gradient's color `v`, 0 to 255, by how `texture` faces the light at a pixel `t` of the way down. */
-export function painter(spec: Spec, texture: Texture, w: number, unit: number) {
+export function painter(spec: Spec, texture: Texture, w: number, h: number, unit: number) {
   const { w: tw, h: th, values } = tile(texture.kind, tileWidth(texture, unit));
+  const [sx, sy] = start(texture.kind, tw, th, w, h);
   const { place, lit, shade } = light(spec);
   const depth = clamp(texture.depth);
   const leans = Float64Array.from({ length: w }, (_, x) => (w / 2 - (x + 0.5)) / (2 * w));
   return (v: Triple, x: number, y: number, t: number): void => {
-    const n = ((y % th) * tw + (x % tw)) * 3;
+    const n = (((y + sy) % th) * tw + ((x + sx) % tw)) * 3;
     const ux = leans[x];
     const q = clamp((t - place) / RAKE, -1, 1);
     const lean = values[n] * (ux * q + SIDE) - values[n + 1] * Math.sqrt(1 - ux * ux) * q;

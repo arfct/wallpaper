@@ -65,6 +65,19 @@ class WallpaperTextureTest {
     }
 
     @Test
+    fun aTexturesMiddleStaysAtTheScreens() {
+        for (kind in Kind.entries) for (size in listOf(0.5, 0.77, 1.0, 1.31, 2.0)) for ((w, h) in listOf(1080 to 2400, 1081 to 2399, 60 to 80)) {
+            val tile = WallpaperTexture.tile(Texture(kind, size = size), 1.0)
+            val (x, y) = WallpaperTexture.start(kind, tile, w, h)
+            assertTrue(x in 0 until tile.w && y in 0 until tile.h)
+            // How far the picture's middle is from the tile's, the short way round: under a pixel, since the start is whole.
+            fun off(at: Double, middle: Double, n: Int) = Math.abs(Math.IEEEremainder(at - middle, n.toDouble()))
+            assertTrue(off(x + w / 2.0, tile.w / 2.0, tile.w) < 1, "$kind $size across")
+            assertTrue(off(y + h / 2.0, tile.h * kind.middle, tile.h) < 1, "$kind $size down")
+        }
+    }
+
+    @Test
     fun aTextureIsKeptOnTheLine() {
         val spec = Spec(light, true, dark, mid = light, bias = 0.4, texture = Texture(Kind.Linen, 0.35, 1.5))
         assertEquals(spec, ColorWallpaper.read(ColorWallpaper.write(spec)))

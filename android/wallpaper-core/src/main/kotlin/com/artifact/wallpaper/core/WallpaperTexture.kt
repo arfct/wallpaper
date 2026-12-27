@@ -4,6 +4,7 @@ import com.artifact.wallpaper.core.ColorWallpaper.Oklch
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -29,10 +30,11 @@ object WallpaperTexture {
     /**
      * A surface. [key] is what a wallpaper is kept with, [across] and [down]
      * its tile's size in dp at a size of 1, and [slope] the fall that leans
-     * as far as 0.7 of the most a normal can.
+     * as far as 0.7 of the most a normal can. [middle] is how far down the
+     * tile the screen's middle is: Damask's is the middle of a figure.
      */
-    enum class Kind(val key: String, val label: String, val across: Double, val down: Double, val slope: Double) {
-        Damask("damask", "Damask", 190.0, 285.0, 1.0),
+    enum class Kind(val key: String, val label: String, val across: Double, val down: Double, val slope: Double, val middle: Double = 0.5) {
+        Damask("damask", "Damask", 190.0, 285.0, 1.0, middle = 0.75),
         Linen("linen", "Linen", 125.0, 125.0, 1.0),
         Herringbone("herringbone", "Herringbone", 80.0, 80.0, 0.75),
         Reeded("reeded", "Reeded", 72.0, 24.0, 1.05),
@@ -64,6 +66,15 @@ object WallpaperTexture {
         last?.let { (key, tile) -> if (key == texture.kind to w) return tile }
         return WallpaperSurface.tile(texture.kind, w).also { last = texture.kind to w to it }
     }
+
+    /**
+     * The pixel of [kind]'s [tile] at the top left of a picture [w] by [h],
+     * across and down. It puts the tile's middle at the picture's, so a
+     * change of size grows the texture from there. It is whole, so the tile
+     * is drawn unscaled.
+     */
+    fun start(kind: Kind, tile: Tile, w: Int, h: Int): Pair<Int, Int> =
+        Math.floorMod(floor((tile.w - w) / 2.0).toInt(), tile.w) to Math.floorMod(floor(tile.h * kind.middle - h / 2.0).toInt(), tile.h)
 
     /** Steps down the gradient in a [Light]'s tables. */
     const val STEPS = 256
@@ -146,9 +157,10 @@ object WallpaperTexture {
         return ((lean + n[i + 2]) * depth).coerceIn(-1.0, 1.0).toFloat()
     }
 
-    /** [spec]'s texture over a picture [w] wide, at [unit] pixels a dp. */
-    internal class Painter(spec: ColorWallpaper.Spec, texture: Texture, private val w: Int, unit: Double, full: Float) {
+    /** [spec]'s texture over a picture [w] by [h], at [unit] pixels a dp. */
+    internal class Painter(spec: ColorWallpaper.Spec, texture: Texture, private val w: Int, h: Int, unit: Double, full: Float) {
         private val tile = tile(texture, unit)
+        private val start = start(texture.kind, tile, w, h)
         private val light = Light(spec)
         private val table = light.table().also { for (i in it.indices) it[i] *= full }
         private val depth = texture.depth.coerceIn(0.0, 1.0)
@@ -156,7 +168,7 @@ object WallpaperTexture {
         /** Turns [color], the gradient's at pixel [x], [y], [t] of the way down it, by how the texture faces there. */
         fun paint(color: FloatArray, x: Int, y: Int, t: Double) {
             val ux = (w / 2.0 - (x + 0.5)) / (2.0 * w)
-            val face = face(tile.values, (y % tile.h * tile.w + x % tile.w) * 3, t, ux, light.place, depth)
+            val face = face(tile.values, ((y + start.second) % tile.h * tile.w + (x + start.first) % tile.w) * 3, t, ux, light.place, depth)
             val s = t * STEPS
             val i = s.toInt().coerceAtMost(STEPS - 1)
             val f = (s - i).toFloat()
