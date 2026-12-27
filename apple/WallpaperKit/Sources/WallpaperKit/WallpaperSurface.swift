@@ -241,48 +241,46 @@ enum WallpaperSurface {
         }
     }
 
-    /// A plain weave: threads over and under each other, each wandering and swelling along its length.
+    /// Linen's threads, 250 down and then 250 across: how light each is, about -1 to 1, at 25 places along it.
+    private static let threads: [[Double]] = {
+        guard let file = Bundle.module.url(forResource: "linen", withExtension: nil, subdirectory: "Textures"),
+              let text = try? String(contentsOf: file, encoding: .utf8) else { fatalError("no linen") }
+        return text.split(separator: "\n").map { line in
+            let digits = Array(line)
+            return stride(from: 0, to: digits.count, by: 2).map { (Double(Int(String(digits[$0...$0 + 1]), radix: 16)!) - 128) / 127 }
+        }
+    }()
+
+    /// Fine linen, each thread lighter and darker along its length, the two ways laid over each other.
     private static func linen(_ w: Int, _ scale: Double) -> @Sendable (Double) -> Row {
         let across = WallpaperTexture.Kind.linen.across
-        let n = 48, knots = 12
-        let pitch = across / Double(n)
-        func threads(_ seed: Int, _ size: Double) -> [[Double]] { (0..<n).map { i in (0..<knots).map { (roll(seed, i * knots + $0) * 2 - 1) * size } } }
-        let warp = (off: threads(31, 0.8), swell: threads(32, 2.6)), weft = (off: threads(33, 0.8), swell: threads(34, 2.6))
-        /// How high a thread stands `d` pitches from its middle.
-        @Sendable func round(_ d: Double) -> Double {
-            guard abs(d) < 0.5 else { return 0 }
-            let c = cos(.pi * d)
-            return (c * c.squareRoot()).squareRoot()
+        let threads = threads
+        let n = threads.count / 2
+        let pitch = across / Double(n), pixel = 1 / (scale * pitch)
+        /// The two threads a pixel at `at` threads lies on, and its share on the second.
+        @Sendable func lies(_ at: Double) -> (Int, Int, Double) {
+            let edge = (at + 0.5).rounded(.down)
+            return ((Int(edge) - 1 + n) % n, Int(edge) % n, min(max((at - edge) / pixel + 0.5, 0), 1))
         }
-        @Sendable func over(_ v: Double) -> Double { min(max(1.7 * v, -1), 1) }
+        /// How high a thread stands there: round, once there are pixels enough to show it.
+        let round = 0.16 * smooth(scale, 4, 8)
+        @Sendable func high(_ at: Double) -> Double {
+            let d = at - at.rounded(.down) - 0.5
+            return round * (1 - 4 * d * d)
+        }
         return { y in
             var row = Row(height: .init(repeating: 0, count: w), sheen: .init(repeating: 0, count: w))
-            let v = y / pitch
-            let (off, swell) = (warp.off.map { along($0, y / across) }, warp.swell.map { along($0, y / across) })
-            let j = Int(v.rounded(.down))
-            let wave = cos(.pi * (v - 0.5))
+            let warp = (0..<n).map { along(threads[$0], y / across) }
+            let (above, below, part) = lies(y / pitch)
+            let up = high(y / pitch)
             for x in 0..<w {
-                let u = (Double(x) + 0.5) / scale / pitch, share = u / Double(n)
-                let i = Int(u.rounded(.down))
-                let across = cos(.pi * (u - 0.5))
-                var (best, sheen) = (0.0, 0.0)
-                for t in i - 1...i + 1 {
-                    let k = (t + n) % n, high = round(u - Double(t) - 0.5 - off[k] / 3.6)
-                    guard high > 0 else { continue }
-                    // Over one weft thread and under the next.
-                    let up = over(t & 1 == 0 ? wave : -wave)
-                    let at = high * (0.62 + 0.27 * up + 0.11 * swell[k])
-                    if at > best { (best, sheen) = (at, 0.14 * swell[k] + 0.12 * up) }
-                }
-                for t in j - 1...j + 1 {
-                    let k = (t + n) % n, high = round(v - Double(t) - 0.5 - along(weft.off[k], share) / 3.6)
-                    guard high > 0 else { continue }
-                    let up = over(t & 1 == 0 ? -across : across), swell = along(weft.swell[k], share)
-                    let at = high * (0.62 + 0.27 * up + 0.11 * swell)
-                    if at > best { (best, sheen) = (at, 0.14 * swell - 0.12 * up) }
-                }
-                row.height[x] = best
-                row.sheen[x] = sheen
+                let at = (Double(x) + 0.5) / scale
+                let (left, right, share) = lies(at / pitch)
+                let down = warp[left] + (warp[right] - warp[left]) * share
+                let first = along(threads[n + above], at / across), second = along(threads[n + below], at / across)
+                let light = down + first + (second - first) * part
+                row.height[x] = 0.25 * light + high(at / pitch) + up
+                row.sheen[x] = 1.4 * light
             }
             return row
         }

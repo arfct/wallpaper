@@ -83,7 +83,7 @@ struct WallpaperFixtureTests {
     @Test func theShapesAreAndroids() throws {
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<5 { root.deleteLastPathComponent() }
-        for name in ["damask", "mosaic"] {
+        for name in ["damask", "linen", "mosaic"] {
             let mine = root.appendingPathComponent("apple/WallpaperKit/Sources/WallpaperKit/Textures/\(name)")
             let androids = root.appendingPathComponent("android/wallpaper-core/src/main/resources/com/artifact/wallpaper/core/textures/\(name)")
             #expect(try Data(contentsOf: mine) == Data(contentsOf: androids))

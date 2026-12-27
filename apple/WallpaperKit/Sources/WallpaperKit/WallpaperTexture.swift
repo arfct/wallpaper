@@ -16,7 +16,7 @@ public enum WallpaperTexture {
         public var across: Double {
             switch self {
             case .damask: 190
-            case .linen: 150
+            case .linen: 125
             case .herringbone: 80
             case .reeded: 72
             case .seeded: 240
@@ -37,8 +37,7 @@ public enum WallpaperTexture {
         /// The fall that leans as far as 0.7 of the most a normal can.
         var slope: Double {
             switch self {
-            case .damask, .mosaic: 1
-            case .linen: 0.62
+            case .damask, .linen, .mosaic: 1
             case .herringbone: 0.75
             case .reeded: 1.05
             case .seeded: 0.8

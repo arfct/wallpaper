@@ -7,7 +7,7 @@ Wallpapers made of color, gradients, textures they light, and washed photos, for
 - `android/app`: the standalone Android app, `com.artifact.wallpaper`.
 - `apple/WallpaperKit`: the Swift port of the colors, textures and washes.
 - `apple/Wallpaper`: the Mac app and its wallpaper extension, and the iPhone and iPad app ([README](apple/Wallpaper/README.md)).
-- `tools/textures.py`: takes Damask's outlines and Mosaic's shades from their pictures, and writes them into both kits.
+- `tools/textures.py`: takes Damask's outlines, Linen's threads and Mosaic's shades from their pictures, and writes them into both kits.
 - `tools/shortcut.py`: builds and signs the shortcut the iPhone app carries.
 - `docs/plans`: why it is as it is.
 

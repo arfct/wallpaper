@@ -33,7 +33,7 @@ object WallpaperTexture {
      */
     enum class Kind(val key: String, val label: String, val across: Double, val down: Double, val slope: Double) {
         Damask("damask", "Damask", 190.0, 285.0, 1.0),
-        Linen("linen", "Linen", 150.0, 150.0, 0.62),
+        Linen("linen", "Linen", 125.0, 125.0, 1.0),
         Herringbone("herringbone", "Herringbone", 80.0, 80.0, 0.75),
         Reeded("reeded", "Reeded", 72.0, 24.0, 1.05),
         Seeded("seeded", "Seeded", 240.0, 240.0, 0.8),

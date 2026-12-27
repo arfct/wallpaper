@@ -221,47 +221,39 @@ internal object WallpaperSurface {
         }
     }
 
-    /** A plain weave: threads over and under each other, each wandering and swelling along its length. */
+    /** Linen's threads, 250 down and then 250 across: how light each is, about -1 to 1, at 25 places along it. */
+    private val threads: List<DoubleArray> by lazy { lines("linen").map { line -> line.chunked(2).map { (it.toInt(16) - 128) / 127.0 }.toDoubleArray() } }
+
+    /** Fine linen, each thread lighter and darker along its length, the two ways laid over each other. */
     private fun linen(w: Int, scale: Double): (Double) -> Row {
-        val width = Kind.Linen.across
-        val n = 48; val knots = 12
-        val pitch = width / n
-        fun threads(seed: Int, size: Double) = List(n) { i -> DoubleArray(knots) { (roll(seed, i * knots + it) * 2 - 1) * size } }
-        val warpOff = threads(31, 0.8); val warpSwell = threads(32, 2.6); val weftOff = threads(33, 0.8); val weftSwell = threads(34, 2.6)
-        /** How high a thread stands [d] pitches from its middle. */
-        fun round(d: Double): Double {
-            if (abs(d) >= 0.5) return 0.0
-            val c = cos(PI * d)
-            return sqrt(c * sqrt(c))
+        val across = Kind.Linen.across
+        val threads = threads
+        val n = threads.size / 2
+        val pitch = across / n; val pixel = 1 / (scale * pitch)
+        // A pixel at [at] threads lies on the thread before the nearest edge and the one after it, this share on the second.
+        fun edge(at: Double) = floor(at + 0.5).toInt()
+        fun share(at: Double) = ((at - edge(at)) / pixel + 0.5).coerceIn(0.0, 1.0)
+        // How high a thread stands there: round, once there are pixels enough to show it.
+        val round = 0.16 * smooth(scale, 4.0, 8.0)
+        fun high(at: Double): Double {
+            val d = at - floor(at) - 0.5
+            return round * (1 - 4 * d * d)
         }
-        fun over(v: Double) = (1.7 * v).coerceIn(-1.0, 1.0)
         return { y ->
             val row = Row(DoubleArray(w), DoubleArray(w))
-            val v = y / pitch
-            val off = DoubleArray(n) { along(warpOff[it], y / width) }; val swell = DoubleArray(n) { along(warpSwell[it], y / width) }
-            val j = floor(v).toInt()
-            val wave = cos(PI * (v - 0.5))
+            val warp = DoubleArray(n) { along(threads[it], y / across) }
+            val edgeY = edge(y / pitch); val part = share(y / pitch)
+            val above = threads[n + (edgeY - 1 + n) % n]; val below = threads[n + edgeY % n]
+            val up = high(y / pitch)
             for (x in 0 until w) {
-                val u = (x + 0.5) / scale / pitch; val share = u / n
-                val i = floor(u).toInt()
-                val across = cos(PI * (u - 0.5))
-                var best = 0.0; var sheen = 0.0
-                for (t in i - 1..i + 1) {
-                    val k = (t + n) % n; val high = round(u - t - 0.5 - off[k] / 3.6)
-                    if (high <= 0) continue
-                    // Over one weft thread and under the next.
-                    val up = over(if (t and 1 == 0) wave else -wave)
-                    val at = high * (0.62 + 0.27 * up + 0.11 * swell[k])
-                    if (at > best) { best = at; sheen = 0.14 * swell[k] + 0.12 * up }
-                }
-                for (t in j - 1..j + 1) {
-                    val k = (t + n) % n; val high = round(v - t - 0.5 - along(weftOff[k], share) / 3.6)
-                    if (high <= 0) continue
-                    val up = over(if (t and 1 == 0) -across else across); val swells = along(weftSwell[k], share)
-                    val at = high * (0.62 + 0.27 * up + 0.11 * swells)
-                    if (at > best) { best = at; sheen = 0.14 * swells - 0.12 * up }
-                }
-                row.height[x] = best; row.sheen[x] = sheen
+                val at = (x + 0.5) / scale
+                val edgeX = edge(at / pitch)
+                val left = warp[(edgeX - 1 + n) % n]; val right = warp[edgeX % n]
+                val down = left + (right - left) * share(at / pitch)
+                val first = along(above, at / across); val second = along(below, at / across)
+                val light = down + first + (second - first) * part
+                row.height[x] = 0.25 * light + high(at / pitch) + up
+                row.sheen[x] = 1.4 * light
             }
             row
         }
