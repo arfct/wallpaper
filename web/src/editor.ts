@@ -18,6 +18,7 @@ import {
   top,
 } from './core/color';
 import type { Curve } from './core/curve';
+import { random } from './core/palettes';
 import { KINDS, type Kind, type Texture } from './core/texture';
 import { BLENDS, type Blend, type Wash } from './core/wash';
 import type { Photo } from './renderer';
@@ -133,6 +134,12 @@ export class Editor {
   removeMiddle() {
     this.spec = { ...this.spec, mid: undefined, bias: 0.5 };
     this.choose('bottom');
+  }
+
+  /** Puts another palette in the colors' place, over the same texture or photo. */
+  randomize() {
+    this.spec = random(this.spec);
+    this.choose('top');
   }
 
   get texture(): Texture | undefined {

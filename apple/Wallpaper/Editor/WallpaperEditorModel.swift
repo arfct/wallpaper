@@ -158,6 +158,12 @@ final class WallpaperEditorModel {
         choose(.bottom)
     }
 
+    /// Puts another palette in the colors' place, over the same texture or photo.
+    func randomize() {
+        spec = WallpaperPalettes.random(spec)
+        choose(.top)
+    }
+
     /// The last texture there was, which Texture brings back.
     private var lastTexture = WallpaperTexture.Texture(.damask)
 

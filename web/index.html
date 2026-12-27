@@ -26,7 +26,10 @@
       class="fixed bottom-[max(16px,env(safe-area-inset-bottom))] left-1/2 flex max-h-[calc(100%-32px)] w-[min(var(--panel,440px),100%-24px)] -translate-x-1/2 flex-col gap-3.5 overflow-y-auto rounded-continuous-[28px] bg-sheet px-5 pt-4 pb-5 shadow-sheet backdrop-blur-[30px] backdrop-saturate-160 transition-[translate,visibility] duration-350 ease-[cubic-bezier(0.2,0.8,0.2,1)] data-away:invisible data-away:translate-y-[calc(100%+40px)] motion-reduce:transition-none"
     >
       <div class="flex items-center gap-2">
-        <button id="photo" class="round -ml-2" type="button" title="Choose Photo…" aria-label="Choose Photo…">
+        <button id="random" class="round -ml-2" type="button" title="Random Colors" aria-label="Random Colors">
+          <svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M300-240q25 0 42.5-17.5T360-300q0-25-17.5-42.5T300-360q-25 0-42.5 17.5T240-300q0 25 17.5 42.5T300-240Zm0-360q25 0 42.5-17.5T360-660q0-25-17.5-42.5T300-720q-25 0-42.5 17.5T240-660q0 25 17.5 42.5T300-600Zm180 180q25 0 42.5-17.5T540-480q0-25-17.5-42.5T480-540q-25 0-42.5 17.5T420-480q0 25 17.5 42.5T480-420Zm180 180q25 0 42.5-17.5T720-300q0-25-17.5-42.5T660-360q-25 0-42.5 17.5T600-300q0 25 17.5 42.5T660-240Zm0-360q25 0 42.5-17.5T720-660q0-25-17.5-42.5T660-720q-25 0-42.5 17.5T600-660q0 25 17.5 42.5T660-600ZM200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h560q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Zm0-80h560v-560H200v560Zm0-560v560-560Z" /></svg>
+        </button>
+        <button id="photo" class="round" type="button" title="Choose Photo…" aria-label="Choose Photo…">
           <svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h560q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Zm0-80h560v-560H200v560Zm0 0v-560 560Zm80-80h400q12 0 18-11t-2-21L586-459q-6-8-16-8t-16 8L450-320l-74-99q-6-8-16-8t-16 8l-80 107q-8 10-2 21t18 11Z" /></svg>
         </button>
         <button id="texture" class="round" type="button" title="Add Texture" aria-label="Add Texture">
