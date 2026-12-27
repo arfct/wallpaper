@@ -22,7 +22,7 @@ One Wallpaper sheet holds both: Color or Photo at its top, then the same swatche
 - A first wallpaper is a gradient with the bottom on Auto, not a solid.
 - A Custom bottom shows a third dot between the two. Tapping it gives the gradient a middle color, the one the gradient already has there, which the picker and swatches then change; Remove takes it off. Dragging it up or down sets its bias, from 0.25 to 0.75 of the way down.
 - The gradient is a quadratic Bézier in OKLab through the middle color half way along its parameter. The bias eases that parameter down the screen: two cubic Béziers in Hermite form through (bias, 0.5), each end at its half's mean slope and the join at their harmonic mean (Fritsch–Carlson), so it never turns back and is nowhere steeper than 3 times a straight line. At 0.5 it is a straight line. A first try with one quadratic easing curve went infinitely steep at the ends at 0.25 and 0.75, a visible band.
-- Photo Duotone takes the middle color as a tritone's middle stop.
+- Photo Duotone takes the middle color as a tritone's middle stop, where its dot is on the gradient (Nicholas): moving the dot toward a color leaves that color less of the photo.
 - It is kept as `mid L C H bias` after the colors; Auto and Solid drop it.
 
 ### The field as Okhsv (2026-12-21)
