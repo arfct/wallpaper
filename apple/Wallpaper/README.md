@@ -18,9 +18,9 @@ The colors and washes come from `../WallpaperKit`. A photo is always still, and 
 
 Then choose a tile under Artifact Wallpaper in System Settings › Wallpaper. If it isn't listed, quit System Settings and open it again. Logs: `log stream --predicate 'subsystem == "com.artifact.wallpaper"'`.
 
-## iPhone
+## iPhone and iPad
 
-The iPhone app (`com.artifact.wallpaper`, scheme `WallpaperPhone`) shows the wallpaper across the display with the editor in a sheet over it. iOS lets no app set the wallpaper, so there are two ways to use it:
+The iPhone and iPad app (`com.artifact.wallpaper`, scheme `WallpaperPhone`) shows the wallpaper across the display with the editor in a sheet over it. iOS lets no app set the wallpaper, so there are two ways to use it:
 
 - **Set Wallpaper** runs a shortcut named Artifact Wallpaper, which the app carries and the person adds once. It has two actions: the app's Make Wallpaper, then Apple's Set Wallpaper Photo, for the Lock Screen and the Home Screen. Shortcuts then opens `artifactwallpaper://set` or `artifactwallpaper://failed`. Set Wallpaper Photo fails unless the current wallpaper is an ordinary photo.
   Add Shortcut opens `WallpaperShortcut.link`, an iCloud link to the shortcut, and shares the file while there is none. Shortcuts opens no other web address at its Add Shortcut screen, and Safari only downloads the file. To make the link, add the shortcut on an iPhone, then use Share > Copy iCloud Link in Shortcuts.

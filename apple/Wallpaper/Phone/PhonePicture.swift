@@ -42,7 +42,7 @@ enum PhonePicture {
 /// The action the shortcut starts with. `tools/shortcut.py` names it by this type's name, so renaming it breaks shortcuts already added.
 struct MakeWallpaper: AppIntent {
     static let title: LocalizedStringResource = "Make Wallpaper"
-    static let description = IntentDescription("Returns the wallpaper last made in Artifact Wallpaper as a picture sized for this iPhone.")
+    static let description = IntentDescription("Returns the wallpaper last made in Artifact Wallpaper as a picture sized for this display.")
 
     func perform() async throws -> some IntentResult & ReturnsValue<IntentFile> {
         let data = try await PhonePicture.png(WallpaperStore.load())
