@@ -392,7 +392,7 @@ public enum ColorWallpaper {
     /// screen it is a picture of, which sizes a texture.
     public static func render(_ spec: Spec, width w: Int, height h: Int, seed: Int64 = 1, unit: Double? = nil) -> [UInt8] {
         guard w > 0, h > 0 else { return [] }
-        let painter = WallpaperTexture.Painter(spec, width: w, unit: unit ?? self.unit(width: w, height: h))
+        let painter = WallpaperTexture.Painter(spec, width: w, height: h, unit: unit ?? self.unit(width: w, height: h))
         if !spec.gradient && painter == nil {
             let c = p3(spec.first) * 255
             let pixel = [UInt8(c.x.rounded()), UInt8(c.y.rounded()), UInt8(c.z.rounded()), 255]

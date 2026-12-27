@@ -436,7 +436,7 @@ export function render(
   unit = unitFor(w, h),
 ): Uint8ClampedArray<ArrayBuffer> {
   const out = new Uint8ClampedArray(w * h * 4);
-  const paint = spec.texture && painter(spec, spec.texture, w, unit);
+  const paint = spec.texture && painter(spec, spec.texture, w, h, unit);
   if (!spec.gradient && !paint) {
     const [r, g, b] = p3(spec.first).map((v) => Math.round(v * 255));
     // One 32-bit write a pixel, in the order the bytes lie in.

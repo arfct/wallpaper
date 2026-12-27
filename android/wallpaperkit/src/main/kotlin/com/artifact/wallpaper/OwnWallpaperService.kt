@@ -335,13 +335,17 @@ abstract class OwnWallpaperService : WallpaperService() {
                 val turn = if (paging) WallpaperMotion.turn(page) else null
                 val pose = WallpaperMotion.pose(wakeProgress(SystemClock.uptimeMillis()), zoom.toDouble(), tiltX, tiltY, tilting, turn ?: 0.0)
                 val shader = gradient?.shader
-                val textured = gradient?.textured == true
+                val texture = gradient?.texture
                 if (shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     shader.setFloatUniform("size", w, h)
                     shader.setFloatUniform("center", (pose.center * w).toFloat())
                     shader.setFloatUniform("shift", pose.shift.toFloat())
                     shader.setFloatUniform("bright", pose.bright.toFloat())
-                    if (textured) shader.setFloatUniform("glint", (pose.glintX * w).toFloat(), (pose.glintY * h).toFloat(), pose.glint.toFloat())
+                    if (texture != null) {
+                        val (x, y) = WallpaperTexture.start(texture.first, texture.second, canvas.width, canvas.height)
+                        shader.setFloatUniform("start", x.toFloat(), y.toFloat())
+                        shader.setFloatUniform("glint", (pose.glintX * w).toFloat(), (pose.glintY * h).toFloat(), pose.glint.toFloat())
+                    }
                     gradientPaint.shader = shader
                     canvas.drawRect(0f, 0f, w, h, gradientPaint)
                     glint(canvas, pose, w, h)
@@ -360,8 +364,8 @@ abstract class OwnWallpaperService : WallpaperService() {
         }
     }
 
-    /** A color's shader, and whether it has a texture and so a highlight to be told of. */
-    private class Gradient(val shader: RuntimeShader, val textured: Boolean)
+    /** A color's shader, and its texture if it has one: the surface and its tile, which say where the tile starts. */
+    private class Gradient(val shader: RuntimeShader, val texture: Pair<WallpaperTexture.Kind, WallpaperTexture.Tile>?)
 
     /** [colors], Display P3's channels from 0 to 1 in rows of [n], as a half-float picture to look up. Its halves are written as their bits, which HalfFloat lint reads as widening. */
     @android.annotation.SuppressLint("HalfFloat")
@@ -380,13 +384,13 @@ abstract class OwnWallpaperService : WallpaperService() {
 
     /** [texture]'s tile at the screen's own pixels, repeating: its three values from -1 to 1 as red, green and blue from 1 to 255. */
     @Synchronized
-    private fun tileFor(texture: WallpaperTexture.Texture): BitmapShader {
+    private fun tileFor(texture: WallpaperTexture.Texture): Pair<WallpaperTexture.Tile, BitmapShader> {
         val tile = WallpaperTexture.tile(texture, resources.displayMetrics.density.toDouble())
-        lastTile?.let { (made, shader) -> if (made === tile) return shader }
+        lastTile?.let { if (it.first === tile) return it }
         val bytes = ByteArray(tile.w * tile.h * 4) { i -> if (i % 4 == 3) -1 else (128 + 127 * tile.values[i / 4 * 3 + i % 4]).roundToInt().toByte() }
         val bitmap = Bitmap.createBitmap(tile.w, tile.h, Bitmap.Config.ARGB_8888)
         bitmap.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(bytes))
-        return BitmapShader(bitmap, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).also { lastTile = tile to it }
+        return (tile to BitmapShader(bitmap, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)).also { lastTile = it }
     }
 
     /** The last tile's shader: a drag of the colors asks for the same one each time. */
@@ -396,6 +400,7 @@ abstract class OwnWallpaperService : WallpaperService() {
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private fun shaderFor(spec: ColorWallpaper.Spec): Gradient {
         val texture = spec.texture
+        val tile = texture?.let(::tileFor)
         val shader = RuntimeShader(if (texture == null) GRADIENT else TEXTURED).apply {
             setInputShader("ramp", lookup(ColorWallpaper.ramp(spec), ColorWallpaper.STEPS + 1))
             setFloatUniform("steps", ColorWallpaper.STEPS.toFloat())
@@ -404,10 +409,11 @@ abstract class OwnWallpaperService : WallpaperService() {
             setFloatUniform("center", 0.5f)
             setFloatUniform("shift", 0f)
             setFloatUniform("bright", 1f)
-            if (texture == null) return@apply
+            if (texture == null || tile == null) return@apply
             val light = WallpaperTexture.Light(spec)
             // The tile holds slopes, not colors: a buffer, so nothing converts them.
-            setInputBuffer("tile", tileFor(texture))
+            setInputBuffer("tile", tile.second)
+            setFloatUniform("start", 0f, 0f)
             setInputShader("light", lookup(light.table(), WallpaperTexture.STEPS + 1))
             setFloatUniform("lightSteps", WallpaperTexture.STEPS.toFloat())
             setFloatUniform("place", light.place.toFloat())
@@ -417,7 +423,7 @@ abstract class OwnWallpaperService : WallpaperService() {
             setFloatUniform("depth", texture.depth.toFloat())
             setFloatUniform("glint", 0f, 0f, 0f)
         }
-        return Gradient(shader, texture != null)
+        return Gradient(shader, if (texture == null || tile == null) null else texture.kind to tile.first)
     }
 
     private companion object {
@@ -484,6 +490,7 @@ abstract class OwnWallpaperService : WallpaperService() {
          */
         const val TEXTURED = """
             uniform shader tile;
+            uniform float2 start;
             uniform shader light;
             uniform float lightSteps;
             uniform float place;
@@ -493,7 +500,7 @@ abstract class OwnWallpaperService : WallpaperService() {
             uniform float depth;
             uniform float3 glint;
         """ + GRADIENT_START + """
-                float3 m = (float3(tile.eval(xy).rgb) * 255.0 - 128.0) / 127.0;
+                float3 m = (float3(tile.eval(xy + start).rgb) * 255.0 - 128.0) / 127.0;
                 float q = clamp((t - place) / rake, -1.0, 1.0);
                 float ux = -dx / r;
                 float face = m.x * (ux * q + side + swing * (center / w - 0.5)) - m.y * sqrt(1.0 - ux * ux) * q + m.z;
