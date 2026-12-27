@@ -5,8 +5,10 @@
  * A port of Android's `ColorWallpaper.kt`, which explains each choice, by way
  * of the Swift. `golden.json` holds all three to the same pictures.
  */
+
+import type { Curve } from './curve';
 import { around } from './euclid';
-import { type Curve, painter, type Texture } from './texture';
+import { painter, type Texture } from './texture';
 import type { Wash } from './wash';
 
 /** Lightness 0 to 1, chroma 0 to about 0.37, hue in degrees. */

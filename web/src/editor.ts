@@ -17,7 +17,8 @@ import {
   type Spec,
   top,
 } from './core/color';
-import { type Curve, KINDS, type Kind, type Texture } from './core/texture';
+import type { Curve } from './core/curve';
+import { KINDS, type Kind, type Texture } from './core/texture';
 import { BLENDS, type Blend, type Wash } from './core/wash';
 import type { Photo } from './renderer';
 
@@ -49,9 +50,7 @@ export class Editor {
 
   /** The colors with the wash, when there is a photo to wash. */
   get look(): Spec {
-    return this.photo
-      ? { ...this.spec, curve: undefined, reflect: undefined, wash: this.wash }
-      : this.spec;
+    return this.photo ? { ...this.spec, reflect: undefined, wash: this.wash } : this.spec;
   }
 
   get type(): Type {

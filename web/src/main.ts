@@ -1,6 +1,7 @@
 import { css, field, type Oklch, pickColor, type Spec, STRIP_C, STRIP_L } from './core/color';
+import { type Curve, needs } from './core/curve';
 import { read, write } from './core/line';
-import { type Curve, KIND_KEYS, type Kind } from './core/texture';
+import { KIND_KEYS, type Kind } from './core/texture';
 import { BLENDS, type Blend, OFFERED } from './core/wash';
 import { Editor, type Stop, type Type } from './editor';
 import { cover, put } from './pixels';
@@ -143,8 +144,7 @@ function show() {
   slider('#strength', photo && wash.amount);
   slider('#depth', texture?.depth);
   slider('#size', texture?.size);
-  const curve = photo ? undefined : spec.curve;
-  $('#axis-menu').hidden = Boolean(photo);
+  const { curve } = spec;
   axis.value = curve?.axis ?? '';
   slider('#curve', curve?.amount);
   slider('#reflect', photo ? undefined : (spec.reflect ?? 0));
@@ -381,7 +381,7 @@ const chosen = () => {
 function make(): Promise<Blob> {
   const { w, h } = chosen();
   const { look: spec, photo } = editor;
-  const job: Job = { spec, w, h, photo: photo && cover(photo.bitmap, w, h) };
+  const job: Job = { spec, w, h, photo: photo && cover(photo.bitmap, ...needs(spec.curve, w, h)) };
   const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
   return new Promise<Blob>((done, failed) => {
     worker.onmessage = ({ data }: MessageEvent<Blob>) => done(data);

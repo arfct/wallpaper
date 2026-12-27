@@ -5,8 +5,8 @@
  * after Android's live wallpaper (`OwnWallpaperService.kt`).
  */
 import { NOISE, P3_TO_SRGB, type Spec, STEPS, unitFor } from './core/color';
+import { bendOf, FAR, lay, needs, PHOTO_LIT, PHOTO_SHADE } from './core/curve';
 import {
-  edges,
   KINDS,
   type Kind,
   LIGHT_STEPS,
@@ -48,7 +48,11 @@ uniform vec2 photoSize;
 uniform vec2 stretched;
 uniform float place;
 uniform float depth;
-uniform vec2 edges;
+uniform bool curved;
+uniform bool vertical;
+uniform float way;
+uniform float radius;
+uniform float zoom;
 uniform bool lit;
 uniform float reflected;
 uniform float amount;
@@ -101,29 +105,45 @@ vec3 washed(vec3 b, float t) {
   return s;
 }
 
+/** Where the sheet's middle is from, in pixels, and its lean there: meets in curve.ts. */
+vec2 meet(vec2 off, out float lean) {
+  float half_ = (vertical ? size.y : size.x) / 2.0;
+  float a = way * (vertical ? off.y : off.x) / half_ / ${FAR}.0;
+  float turn = asin((a * way * ${FAR}.0 / radius + a) / sqrt(1.0 + a * a)) - atan(a);
+  float wider = 1.0 + way * radius * (1.0 - cos(turn)) / ${FAR}.0;
+  lean = way * sin(turn);
+  float s = radius * turn * half_;
+  return vertical ? vec2(off.x * wider, s) : vec2(s, off.y * wider);
+}
+
 void main() {
   vec2 xy = vec2(gl_FragCoord.x, size.y - gl_FragCoord.y);
   float r = 2.0 * size.x;
   float dx = xy.x - size.x / 2.0;
   float sag = r - sqrt(r * r - dx * dx);
   float t = clamp(1.0 - (size.y - xy.y - sag) / size.y, 0.0, 1.0);
+  float lean = 0.0;
+  vec2 on = curved ? size / 2.0 + meet(xy - size / 2.0, lean) : xy;
+  vec2 bent = vertical ? vec2(0.0, lean) : vec2(lean, 0.0);
   vec3 c;
   if (blend >= 0) {
     float scale = max(size.x / photoSize.x, size.y / photoSize.y);
-    vec3 b = texture(photo, 0.5 + (xy - size / 2.0) / (photoSize * scale)).rgb;
+    vec3 b = texture(photo, 0.5 + (on - size / 2.0) / (photoSize * scale * zoom)).rgb;
     c = mix(b, washed(b, t), amount);
     c = mix(vec3(dot(LUMA, c)), c, saturation);
   } else {
     c = along(t);
   }
   if (lit) {
-    vec3 m = textured ? (texture(tile, (xy + start) / tileSize).rgb * 255.0 - 128.0) / 127.0 * depth : vec3(0.0);
-    vec2 bent = edges * (2.0 * xy / size - 1.0);
+    vec3 m = textured ? (texture(tile, (on + start) / tileSize).rgb * 255.0 - 128.0) / 127.0 * depth : vec3(0.0);
     vec2 calm = m.xy * smoothstep(${SETTLE[0].toFixed(2)}, ${SETTLE[1].toFixed(2)}, length(m.xy)) + bent;
     m.xy += bent;
     float q = clamp((t - place) / ${RAKE}, -1.0, 1.0);
     float ux = -dx / r;
     float face = clamp((m.x * (ux * q + ${SIDE.toFixed(2)}) - m.y * sqrt(1.0 - ux * ux) * q + m.z), -1.0, 1.0);
+    if (blend >= 0) {
+      c = face > 0.0 ? c + (1.0 - c) * ${PHOTO_LIT} * face : c * (1.0 + ${PHOTO_SHADE} * face);
+    } else {
     if (reflected > 0.0) {
       t = clamp(t + reflected * ${WRAP} * m.y, 0.0, 1.0);
       c = along(t);
@@ -131,6 +151,7 @@ void main() {
     vec2 at = vec2((t * ${LIGHT_STEPS}.0 + 0.5) / ${LIGHT_STEPS + 1}.0, face < 0.0 ? 0.75 : 0.25);
     c = mix(c, texture(lights, at).rgb, abs(face));
     c = mix(c, texture(lights, vec2(at.x, 0.25)).rgb, boxes(calm, q) * reflected * 0.9);
+    }
   }
   if (!wide) c = encode(clamp(toSrgb * decode(clamp(c, 0.0, 1.0)), 0.0, 1.0));
   vec3 n = vec3(hash(xy), hash(xy + vec2(71.3, 53.9)), hash(xy + vec2(29.3, 61.1))) - 0.5;
@@ -260,6 +281,14 @@ export class Renderer {
         mipped ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR,
       );
     });
+    // Where the sheet turns away its pattern closes up one way only.
+    const sharp = gl.getExtension('EXT_texture_filter_anisotropic');
+    if (sharp) {
+      for (const name of ['tile', 'photo'] as const) {
+        this.bind(name);
+        gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+      }
+    }
     gl.uniform1i(this.at.wide, this.wide ? 1 : 0);
     gl.uniformMatrix3fv(this.at.toSrgb, true, P3_TO_SRGB as number[]);
     this.made = {};
@@ -325,7 +354,12 @@ export class Renderer {
     gl.uniform1i(at.textured, texture && this.hasTile ? 1 : 0);
     gl.uniform1i(at.lit, (texture && this.hasTile) || curve || reflect ? 1 : 0);
     gl.uniform1f(at.reflected, reflect ?? 0);
-    gl.uniform2f(at.edges, ...edges(curve));
+    const bend = bendOf(curve);
+    gl.uniform1i(at.curved, bend ? 1 : 0);
+    gl.uniform1i(at.vertical, bend?.vertical ? 1 : 0);
+    gl.uniform1f(at.way, bend?.way ?? 1);
+    gl.uniform1f(at.radius, bend?.radius ?? 1);
+    gl.uniform1f(at.zoom, bend?.zoom ?? 1);
 
     if (photo && made.photo !== photo) {
       made.photo = photo;
@@ -348,10 +382,10 @@ export class Renderer {
     if (photo && blend === 'duotone') {
       // The lightness is stretched over the part of the photo that shows.
       const [sw, sh] = w > h ? [256, Math.ceil((256 * h) / w)] : [Math.ceil((256 * w) / h), 256];
-      const shape = `${sw} ${sh}`;
+      const shape = `${sw} ${sh} ${curve?.axis} ${curve?.amount}`;
       if (made.stretch !== shape) {
         made.stretch = shape;
-        this.stretched = stretch(cover(photo.bitmap, sw, sh));
+        this.stretched = stretch(lay(cover(photo.bitmap, ...needs(curve, sw, sh)), curve, sw, sh));
       }
       gl.uniform2f(at.stretched, this.stretched.low, this.stretched.span);
     }

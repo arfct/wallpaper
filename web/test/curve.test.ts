@@ -1,6 +1,7 @@
 /** The curve and the lightboxes, which only the web version has so far. */
 import { expect, test } from 'vitest';
 import { render, type Spec } from '../src/core/color';
+import { bendOf, type Curve, lay, meets, needs } from '../src/core/curve';
 import { read, write } from '../src/core/line';
 import { KIND_KEYS } from '../src/core/texture';
 
@@ -62,3 +63,43 @@ test.each(KIND_KEYS.filter((kind) => kind !== 'linen'))(
     expect(changed).toBeLessThan(0.98);
   },
 );
+
+const CURVES: Curve[] = (['vertical', 'horizontal'] as const).flatMap((axis) =>
+  [-1, -0.4, 0.4, 1].map((amount) => ({ axis, amount })),
+);
+
+test.each(CURVES)('the sheet bends evenly from its middle: $axis $amount', (curve) => {
+  const bend = bendOf(curve);
+  if (!bend) throw new Error('flat');
+  const [middle, , level] = meets(bend, 0);
+  expect(middle).toBeCloseTo(0);
+  expect(level).toBeCloseTo(0);
+  const [before, , left] = meets(bend, -1);
+  const [after, , right] = meets(bend, 1);
+  expect(before).toBeCloseTo(-after);
+  expect(left).toBeCloseTo(-right);
+  expect(Math.sign(right)).toBe(Math.sign(curve.amount));
+  expect(Math.abs(right)).toBeCloseTo(Math.sin((Math.abs(curve.amount) * 50 * Math.PI) / 180));
+  // A bulge's pattern closes up toward its edge, and a hollow's opens.
+  const near = meets(bend, 0.1)[0];
+  const far = after - meets(bend, 0.9)[0];
+  if (curve.amount > 0) expect(far).toBeGreaterThan(near);
+  else expect(far).toBeLessThan(near);
+});
+
+test.each(CURVES)('a photo reaches every edge of the sheet: $axis $amount', (curve) => {
+  const [w, h] = [40, 60];
+  const [pw, ph] = needs(curve, w, h);
+  // Its own column and row, as red and green.
+  const photo = new Uint8ClampedArray(pw * ph * 4);
+  for (let y = 0, p = 0; y < ph; y++)
+    for (let x = 0; x < pw; x++, p += 4) photo.set([x, y, 0, 255], p);
+  const px = lay(photo, curve, w, h);
+  const at = (x: number, y: number) => [...px.slice((y * w + x) * 4, (y * w + x) * 4 + 2)];
+  const [x, y] = at(w / 2, h / 2);
+  expect(Math.abs(x - pw / 2)).toBeLessThanOrEqual(1);
+  expect(Math.abs(y - ph / 2)).toBeLessThanOrEqual(1);
+  // No edge is held for more than a pixel, so none of it smears.
+  expect(at(2, h / 2)[0]).toBeGreaterThan(at(0, h / 2)[0]);
+  expect(at(w / 2, 2)[1]).toBeGreaterThan(at(w / 2, 0)[1]);
+});

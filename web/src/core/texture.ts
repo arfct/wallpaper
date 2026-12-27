@@ -12,9 +12,11 @@ import {
   ramp,
   type Spec,
   STEPS,
+  sags,
   type Triple,
   table,
 } from './color';
+import { PHOTO_LIT, PHOTO_SHADE, reader, sheet } from './curve';
 import { drawTile } from './surface';
 
 /** Each surface by the key a wallpaper is kept with: its tile's size in points, and the fall that leans as far as 0.7 of the most a normal can, and how far down the tile the screen's middle is: Damask's is the middle of a figure. `shine` is the Lightbox it starts with. */
@@ -114,16 +116,6 @@ function toward(a: Oklch, b: Oklch): Oklch {
   return fromLab(lab(a).map((v, k) => v + (to[k] - v) * PULL) as Triple);
 }
 
-/** The sheet the whole wallpaper is on, bent `vertical`ly, from its top to its bottom, or `horizontal`ly, from side to side. `amount` is -1, hollow, to 1, bulging. */
-export interface Curve {
-  axis: 'vertical' | 'horizontal';
-  amount: number;
-}
-
-/** How far the sheet leans across and down at its right and bottom edges. A cylinder's lean grows evenly from its middle. */
-export const edges = (curve?: Curve): [number, number] =>
-  curve?.axis === 'horizontal' ? [curve.amount, 0] : [0, curve?.amount ?? 0];
-
 /** How far down the gradient a slope all the way over reflects from. */
 export const WRAP = 0.45;
 /** How much of a slope's place is within `from` to `to`, its edges soft. */
@@ -159,22 +151,37 @@ export function painter(spec: Spec, w: number, h: number, unit: number) {
   const [sx, sy] = texture ? start(texture.kind, tw, th, w, h) : [0, 0];
   const { place, lit, shade } = light(spec);
   const depth = clamp(texture?.depth ?? 0);
-  const [edgeX, edgeY] = edges(spec.curve);
+  const on = sheet(spec.curve, w, h);
+  // Flat, the tile lies on whole pixels and is read as it is.
+  const read =
+    on &&
+    texture &&
+    reader(
+      on,
+      { w, h },
+      { values, w: tw, h: th, n: 3 },
+      { midX: sx + w / 2, midY: sy + h / 2, scale: 1, wraps: true },
+    );
+  const m = [0, 0, 0];
   const reflect = clamp(spec.reflect ?? 0);
   const colors = ramp(spec);
   const leans = Float64Array.from({ length: w }, (_, x) => (w / 2 - (x + 0.5)) / (2 * w));
   return (v: Triple, x: number, y: number, t: number): void => {
-    const n = (((y + sy) % th) * tw + ((x + sx) % tw)) * 3;
+    if (read) read(x, y, m, 3);
+    else {
+      const n = (((y + sy) % th) * tw + ((x + sx) % tw)) * 3;
+      for (let k = 0; k < 3; k++) m[k] = values[n + k];
+    }
     const ux = leans[x];
     const q = clamp((t - place) / RAKE, -1, 1);
-    const mx = values[n] * depth;
-    const my = values[n + 1] * depth;
-    const bentX = edgeX * ((2 * (x + 0.5)) / w - 1);
-    const bentY = edgeY * ((2 * (y + 0.5)) / h - 1);
+    const mx = m[0] * depth;
+    const my = m[1] * depth;
+    const bentX = on && !on.vertical ? on.lean[x] : 0;
+    const bentY = on?.vertical ? on.lean[y] : 0;
     const nx = mx + bentX;
     const ny = my + bentY;
     const lean = nx * (ux * q + SIDE) - ny * Math.sqrt(1 - ux * ux) * q;
-    const face = clamp(lean + values[n + 2] * depth, -1, 1);
+    const face = clamp(lean + m[2] * depth, -1, 1);
     if (reflect > 0) {
       t = clamp(t + reflect * WRAP * ny);
       const s = t * STEPS;
@@ -202,4 +209,26 @@ export function painter(spec: Spec, w: number, h: number, unit: number) {
       }
     }
   };
+}
+
+/** Lights a photo already on the sheet as its curve faces the gradient's light, in the photo's own colors. */
+export function shine(px: Uint8ClampedArray, spec: Spec, w: number, h: number) {
+  const on = sheet(spec.curve, w, h);
+  if (!on) return;
+  const { place } = light(spec);
+  const sag = sags(w);
+  for (let y = 0, p = 0; y < h; y++) {
+    for (let x = 0; x < w; x++, p += 4) {
+      const t = clamp(1 - (h - (y + 0.5) - sag[x]) / h);
+      const ux = (w / 2 - (x + 0.5)) / (2 * w);
+      const q = clamp((t - place) / RAKE, -1, 1);
+      const face = on.vertical
+        ? -on.lean[y] * Math.sqrt(1 - ux * ux) * q
+        : on.lean[x] * (ux * q + SIDE);
+      for (let k = 0; k < 3; k++) {
+        const v = px[p + k];
+        px[p + k] = face > 0 ? v + (255 - v) * PHOTO_LIT * face : v * (1 + PHOTO_SHADE * face);
+      }
+    }
+  }
 }
