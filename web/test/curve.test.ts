@@ -79,6 +79,8 @@ test.each(CURVES)('the sheet bends evenly from its middle: $axis $amount', (curv
   expect(before).toBeCloseTo(-after);
   expect(left).toBeCloseTo(-right);
   expect(Math.sign(right)).toBe(Math.sign(curve.amount));
+  // Bent all the way it is at a right angle to the screen.
+  expect(Math.abs(right)).toBeCloseTo(Math.sin((Math.abs(curve.amount) * Math.PI) / 2));
   // How much of the sheet a little of the screen holds.
   const middling = meets(bend, 0.001)[0] / 0.001;
   const edge = (after - meets(bend, 0.999)[0]) / 0.001;
@@ -117,7 +119,6 @@ test("a ball is edge-on along all of the screen's edge, and level in its middle"
     on?.(x, y, spot);
     return Math.hypot(spot[2], spot[3]);
   };
-  const most = Math.sin(Math.atan(3));
   for (const [x, y] of [
     [0, 0],
     [20, 0],
@@ -126,7 +127,7 @@ test("a ball is edge-on along all of the screen's edge, and level in its middle"
     [0, 30],
     [40, 60],
   ]) {
-    expect(lean(x, y)).toBeCloseTo(most);
+    expect(lean(x, y)).toBeCloseTo(1);
   }
   expect(lean(20, 30)).toBeCloseTo(0);
 });
