@@ -6,7 +6,7 @@ import os
 
 // The private-API plumbing here follows Aerial's WallpaperExtension (MIT, LICENSE-Aerial).
 
-let logger = Logger(subsystem: "com.artifact.quicksilver.wallpaper", category: "wallpaper")
+let logger = Logger(subsystem: "com.artifact.wallpaper", category: "wallpaper")
 func debugLog(_ s: String) { logger.notice("\(s, privacy: .public)") }
 
 @main
@@ -160,7 +160,7 @@ final class Handler: NSObject, WallpaperExtensionXPCProtocol {
             guard let context = CAContext.remoteContext(withOptions: options) as? CAContext, context.contextId != 0,
                   let cls = objc_getClass("WallpaperRemoteContextXPC") as? AnyClass, let raw = class_createInstance(cls, 0) else {
                 debugLog("ACQUIRE failed: no context")
-                return reply(nil, NSError(domain: "QuicksilverWallpaper", code: 1))
+                return reply(nil, NSError(domain: "ArtifactWallpaper", code: 1))
             }
             let descriptor = inner(request).flatMap { Mirror(reflecting: $0).children.first { $0.label == "descriptor" }?.value }
             let (tile, values) = PaneValues.read(descriptor)
@@ -208,7 +208,7 @@ final class Handler: NSObject, WallpaperExtensionXPCProtocol {
         let (w, h) = (max(Int(shown.0.width * shown.1), 1), max(Int(shown.0.height * shown.1), 1))
         guard let image = WallpaperLayer.still(shown.2, width: w, height: h),
               let surface = IOSurface(properties: [.width: w, .height: h, .bytesPerElement: 4, .pixelFormat: 0x4247_5241]),
-              let cls = objc_getClass("WallpaperSnapshotXPC") as? AnyClass, let raw = class_createInstance(cls, 0) else { return reply(nil, NSError(domain: "QuicksilverWallpaper", code: 2)) }
+              let cls = objc_getClass("WallpaperSnapshotXPC") as? AnyClass, let raw = class_createInstance(cls, 0) else { return reply(nil, NSError(domain: "ArtifactWallpaper", code: 2)) }
         surface.lock(options: [], seed: nil)
         CGContext(data: surface.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: surface.bytesPerRow, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                   bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)?.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
@@ -264,7 +264,7 @@ enum Picker {
                                 contextMenu: tile == .custom ? .init(items: [.init(id: .init(id: "customize"), localizedTitle: "Customize…")]) : nil)
         }
         guard !items.isEmpty else { return nil }
-        let group = SettingsGroup(id: .init(id: "quicksilver"), items: items, localizedName: "Quicksilver", disposability: .none, sortOrder: -50,
+        let group = SettingsGroup(id: .init(id: "artifact"), items: items, localizedName: "Artifact Wallpaper", disposability: .none, sortOrder: -50,
                                   sortID: .init(id: "com.apple.wallpaper.aerials"), allChoiceID: nil, shouldHideItemLabels: false, contextMenu: nil, thumbnail: nil)
         let model = SettingsViewModel(groups: [group], refreshPolicy: .default, isModificationDisabled: false)
         guard let data = try? NSKeyedArchiver.archivedData(withRootObject: ShimViewModelsXPC(value: .init(desktop: model, screenSaver: model)), requiringSecureCoding: false),

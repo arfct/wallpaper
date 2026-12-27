@@ -31,8 +31,8 @@ enum WallpaperStore {
 
     static let secondsRange = 10.0...180.0
     /// Posted across processes after each save.
-    static let changed = "com.artifact.quicksilver.wallpaper.changed"
-    private static let group = "TVA9Z8LD95.com.artifact.quicksilver.wallpaper"
+    static let changed = "com.artifact.wallpaper.changed"
+    private static let group = "TVA9Z8LD95.com.artifact.wallpaper"
 
     static var folder: URL? { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) }
 

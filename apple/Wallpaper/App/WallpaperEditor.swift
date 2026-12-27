@@ -189,7 +189,7 @@ final class WallpaperEditorModel {
 
     func load(_ data: Data) {
         guard let image = WallpaperPicture.photo(data, covering: 480) else {
-            problem = "That file isn't a picture Quicksilver can read."
+            problem = "That file isn't a picture Artifact Wallpaper can read."
             return
         }
         problem = nil
@@ -259,7 +259,7 @@ struct WallpaperEditor: View {
             }
             Divider()
             HStack {
-                Text("Choose Quicksilver in System Settings to show it. Changes here then appear on the desktop.")
+                Text("Choose Artifact Wallpaper in System Settings to show it. Changes here then appear on the desktop.")
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 16)

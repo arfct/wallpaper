@@ -24,10 +24,10 @@ enum PaneTile: Equatable {
     ]
     static let all = [custom] + presets.map(preset)
 
-    /// Version 0.1's only tile was "quicksilver", so a desktop that has it keeps its colors.
+    /// macOS keeps the chosen tile by this.
     var id: String {
         switch self {
-        case .custom: "quicksilver"
+        case .custom: "custom"
         case .preset(let p): "preset." + p.id
         }
     }

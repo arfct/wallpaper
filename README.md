@@ -1,4 +1,4 @@
-# Wallpaper
+# Artifact Wallpaper
 
 Wallpapers made of color, gradients, textures they light, and washed photos, for Android and the Mac.
 

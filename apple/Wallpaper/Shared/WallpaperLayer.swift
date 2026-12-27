@@ -23,7 +23,7 @@ final class WallpaperLayer {
     }
 
     private var drawing = 0
-    private static let queue = DispatchQueue(label: "com.artifact.quicksilver.wallpaper.draw", qos: .userInitiated)
+    private static let queue = DispatchQueue(label: "com.artifact.wallpaper.draw", qos: .userInitiated)
     private static let stops = 24
     private static let frames = 60
 

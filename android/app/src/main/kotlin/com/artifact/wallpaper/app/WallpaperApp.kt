@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null && editor.start == null) editor.open()
         setContent {
             MaterialTheme(if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
-                Box(Modifier.fillMaxSize(), Alignment.Center) { Button({ editor.open() }) { Text("Edit wallpaper") } }
+                if (editor.start == null) Box(Modifier.fillMaxSize(), Alignment.Center) { Button({ editor.open() }) { Text("Edit wallpaper") } }
                 WallpaperSheet(editor)
             }
         }
