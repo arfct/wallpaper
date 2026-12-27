@@ -66,6 +66,10 @@ import kotlin.math.roundToInt
  * its noise alone has to hide them. Before 13, a color is its picture
  * (`OwnWallpaper.renderDeep`) and moves as one.
  *
+ * On a screen with a wide gamut it is drawn in Display P3 from Android 14
+ * ([WideSurface]). Elsewhere it goes through the surface's canvas, which
+ * Android keeps to sRGB.
+ *
  * While the Wallpaper sheet is open its color, or its photo and wash,
  * is drawn in place of the kept one ([OwnWallpaper.trying]), so a drag in
  * its picker shows on the wallpaper itself; closing the sheet without
@@ -96,6 +100,10 @@ abstract class OwnWallpaperService : WallpaperService() {
         private var surfaceW = 0
         private var surfaceH = 0
         private var visible = false
+        /** The surface drawn in Display P3; null where its canvas draws it. */
+        private var wide: WideSurface? = null
+        /** Set when [wide] could not draw, for as long as the engine lasts. */
+        private var narrow = false
         private val changed: () -> Unit = { main.post { load() } }
         // The Color sheet's color as it is dragged: drawn from its ramp at once, and the kept wallpaper loaded back when it ends.
         private val tried: () -> Unit = { main.post { tryColor() } }
@@ -142,13 +150,21 @@ abstract class OwnWallpaperService : WallpaperService() {
             if (!isPreview) runCatching { context.unregisterReceiver(screen) }
             listen(false)
             worker.shutdown()
+            closeWide()
             super.onDestroy()
+        }
+
+        override fun onSurfaceDestroyed(holder: SurfaceHolder) {
+            closeWide()
+            super.onSurfaceDestroyed(holder)
         }
 
         override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
             super.onSurfaceChanged(holder, format, width, height)
             val resized = width != surfaceW || height != surfaceH
             surfaceW = width; surfaceH = height
+            // The surface may be another one, or on another screen.
+            closeWide()
             // All of it is made for the screen's size: a picture to slide unscaled, and a color's or a wash's noise to stay sharp.
             if (picture == null || resized) load() else draw()
         }
@@ -326,42 +342,82 @@ abstract class OwnWallpaperService : WallpaperService() {
             }
         }
 
+        private fun closeWide() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) wide?.close()
+            wide = null
+        }
+
+        /** Draws in Display P3; false where the screen or Android cannot, and the canvas has to. */
+        private fun drawWide(holder: SurfaceHolder): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || narrow) return false
+            if (surfaceW <= 0 || surfaceH <= 0 || displayContext?.resources?.configuration?.isScreenWideColorGamut != true) return false
+            return runCatching {
+                val surface = wide ?: WideSurface(holder.surface, surfaceW, surfaceH, ready = { main.post { draw() } }, failed = { main.post { giveUpWide(it) } }).also {
+                    wide = it
+                    if (OwnWallpaper.host.debug) Log.i(OwnWallpaper.host.tag, "home own wallpaper in Display P3 at ${surfaceW}x$surfaceH")
+                }
+                surface.draw(::paint)
+            }.onFailure { narrowed(it) }.isSuccess
+        }
+
+        private fun narrowed(error: Throwable) {
+            Log.w(OwnWallpaper.host.tag, "home own wallpaper not in Display P3: $error")
+            narrow = true
+            closeWide()
+        }
+
+        /** A frame failed after [draw] returned. One from a surface since closed says nothing of this one. */
+        private fun giveUpWide(error: Throwable) {
+            if (wide == null) return
+            narrowed(error)
+            draw()
+        }
+
         private fun draw() {
             val holder = surfaceHolder ?: return
+            if (!holder.surface.isValid || drawWide(holder)) return
             val canvas: Canvas = runCatching { holder.lockHardwareCanvas() }.getOrNull() ?: return
             try {
-                canvas.drawColor(Color.BLACK)
-                val w = canvas.width.toFloat(); val h = canvas.height.toFloat()
-                val turn = if (paging) WallpaperMotion.turn(page) else null
-                val pose = WallpaperMotion.pose(wakeProgress(SystemClock.uptimeMillis()), zoom.toDouble(), tiltX, tiltY, tilting, turn ?: 0.0)
-                val shader = gradient?.shader
-                val textured = gradient?.textured == true
-                if (shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    shader.setFloatUniform("size", w, h)
-                    shader.setFloatUniform("center", (pose.center * w).toFloat())
-                    shader.setFloatUniform("shift", pose.shift.toFloat())
-                    shader.setFloatUniform("bright", pose.bright.toFloat())
-                    if (textured) shader.setFloatUniform("glint", (pose.glintX * w).toFloat(), (pose.glintY * h).toFloat(), pose.glint.toFloat())
-                    gradientPaint.shader = shader
-                    canvas.drawRect(0f, 0f, w, h, gradientPaint)
-                    glint(canvas, pose, w, h)
-                    return
-                }
-                val bitmap = picture ?: return
-                val b = (pose.bright.coerceAtMost(1.0) * 255).toInt()
-                paint.colorFilter = if (b >= 255) null else LightingColorFilter(Color.rgb(b, b, b), 0)
-                val place = WallpaperMotion.place(pose, turn, w.toDouble(), h.toDouble(), bitmap.width.toDouble(), bitmap.height.toDouble())
-                val x = place.x.toFloat(); val y = place.y.toFloat()
-                canvas.drawBitmap(bitmap, null, RectF(x, y, x + (bitmap.width * place.scale).toFloat(), y + (bitmap.height * place.scale).toFloat()), paint)
-                glint(canvas, pose, w, h)
+                paint(canvas)
             } finally {
                 runCatching { holder.unlockCanvasAndPost(canvas) }
             }
         }
+
+        private fun paint(canvas: Canvas) {
+            canvas.drawColor(Color.BLACK)
+            val w = canvas.width.toFloat(); val h = canvas.height.toFloat()
+            val turn = if (paging) WallpaperMotion.turn(page) else null
+            val pose = WallpaperMotion.pose(wakeProgress(SystemClock.uptimeMillis()), zoom.toDouble(), tiltX, tiltY, tilting, turn ?: 0.0)
+            val shader = gradient?.shader
+            val texture = gradient?.texture
+            if (shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                shader.setFloatUniform("size", w, h)
+                shader.setFloatUniform("center", (pose.center * w).toFloat())
+                shader.setFloatUniform("shift", pose.shift.toFloat())
+                shader.setFloatUniform("bright", pose.bright.toFloat())
+                if (texture != null) {
+                    val (x, y) = WallpaperTexture.start(texture.first, texture.second, canvas.width, canvas.height)
+                    shader.setFloatUniform("start", x.toFloat(), y.toFloat())
+                    shader.setFloatUniform("glint", (pose.glintX * w).toFloat(), (pose.glintY * h).toFloat(), pose.glint.toFloat())
+                }
+                gradientPaint.shader = shader
+                canvas.drawRect(0f, 0f, w, h, gradientPaint)
+                glint(canvas, pose, w, h)
+                return
+            }
+            val bitmap = picture ?: return
+            val b = (pose.bright.coerceAtMost(1.0) * 255).toInt()
+            paint.colorFilter = if (b >= 255) null else LightingColorFilter(Color.rgb(b, b, b), 0)
+            val place = WallpaperMotion.place(pose, turn, w.toDouble(), h.toDouble(), bitmap.width.toDouble(), bitmap.height.toDouble())
+            val x = place.x.toFloat(); val y = place.y.toFloat()
+            canvas.drawBitmap(bitmap, null, RectF(x, y, x + (bitmap.width * place.scale).toFloat(), y + (bitmap.height * place.scale).toFloat()), paint)
+            glint(canvas, pose, w, h)
+        }
     }
 
-    /** A color's shader, and whether it has a texture and so a highlight to be told of. */
-    private class Gradient(val shader: RuntimeShader, val textured: Boolean)
+    /** A color's shader, and its texture if it has one: the surface and its tile, which say where the tile starts. */
+    private class Gradient(val shader: RuntimeShader, val texture: Pair<WallpaperTexture.Kind, WallpaperTexture.Tile>?)
 
     /** [colors], Display P3's channels from 0 to 1 in rows of [n], as a half-float picture to look up. Its halves are written as their bits, which HalfFloat lint reads as widening. */
     @android.annotation.SuppressLint("HalfFloat")
@@ -380,13 +436,13 @@ abstract class OwnWallpaperService : WallpaperService() {
 
     /** [texture]'s tile at the screen's own pixels, repeating: its three values from -1 to 1 as red, green and blue from 1 to 255. */
     @Synchronized
-    private fun tileFor(texture: WallpaperTexture.Texture): BitmapShader {
+    private fun tileFor(texture: WallpaperTexture.Texture): Pair<WallpaperTexture.Tile, BitmapShader> {
         val tile = WallpaperTexture.tile(texture, resources.displayMetrics.density.toDouble())
-        lastTile?.let { (made, shader) -> if (made === tile) return shader }
+        lastTile?.let { if (it.first === tile) return it }
         val bytes = ByteArray(tile.w * tile.h * 4) { i -> if (i % 4 == 3) -1 else (128 + 127 * tile.values[i / 4 * 3 + i % 4]).roundToInt().toByte() }
         val bitmap = Bitmap.createBitmap(tile.w, tile.h, Bitmap.Config.ARGB_8888)
         bitmap.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(bytes))
-        return BitmapShader(bitmap, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).also { lastTile = tile to it }
+        return (tile to BitmapShader(bitmap, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)).also { lastTile = it }
     }
 
     /** The last tile's shader: a drag of the colors asks for the same one each time. */
@@ -396,6 +452,7 @@ abstract class OwnWallpaperService : WallpaperService() {
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private fun shaderFor(spec: ColorWallpaper.Spec): Gradient {
         val texture = spec.texture
+        val tile = texture?.let(::tileFor)
         val shader = RuntimeShader(if (texture == null) GRADIENT else TEXTURED).apply {
             setInputShader("ramp", lookup(ColorWallpaper.ramp(spec), ColorWallpaper.STEPS + 1))
             setFloatUniform("steps", ColorWallpaper.STEPS.toFloat())
@@ -404,10 +461,11 @@ abstract class OwnWallpaperService : WallpaperService() {
             setFloatUniform("center", 0.5f)
             setFloatUniform("shift", 0f)
             setFloatUniform("bright", 1f)
-            if (texture == null) return@apply
+            if (texture == null || tile == null) return@apply
             val light = WallpaperTexture.Light(spec)
             // The tile holds slopes, not colors: a buffer, so nothing converts them.
-            setInputBuffer("tile", tileFor(texture))
+            setInputBuffer("tile", tile.second)
+            setFloatUniform("start", 0f, 0f)
             setInputShader("light", lookup(light.table(), WallpaperTexture.STEPS + 1))
             setFloatUniform("lightSteps", WallpaperTexture.STEPS.toFloat())
             setFloatUniform("place", light.place.toFloat())
@@ -417,7 +475,7 @@ abstract class OwnWallpaperService : WallpaperService() {
             setFloatUniform("depth", texture.depth.toFloat())
             setFloatUniform("glint", 0f, 0f, 0f)
         }
-        return Gradient(shader, texture != null)
+        return Gradient(shader, if (texture == null || tile == null) null else texture.kind to tile.first)
     }
 
     private companion object {
@@ -484,6 +542,7 @@ abstract class OwnWallpaperService : WallpaperService() {
          */
         const val TEXTURED = """
             uniform shader tile;
+            uniform float2 start;
             uniform shader light;
             uniform float lightSteps;
             uniform float place;
@@ -493,7 +552,7 @@ abstract class OwnWallpaperService : WallpaperService() {
             uniform float depth;
             uniform float3 glint;
         """ + GRADIENT_START + """
-                float3 m = (float3(tile.eval(xy).rgb) * 255.0 - 128.0) / 127.0;
+                float3 m = (float3(tile.eval(xy + start).rgb) * 255.0 - 128.0) / 127.0;
                 float q = clamp((t - place) / rake, -1.0, 1.0);
                 float ux = -dx / r;
                 float face = m.x * (ux * q + side + swing * (center / w - 0.5)) - m.y * sqrt(1.0 - ux * ux) * q + m.z;

@@ -103,6 +103,7 @@ import com.artifact.wallpaper.core.ColorWallpaper
 import com.artifact.wallpaper.core.ColorWallpaper.Oklch
 import com.artifact.wallpaper.core.ColorWallpaper.Pick
 import com.artifact.wallpaper.core.PhotoWash
+import com.artifact.wallpaper.core.WallpaperPalettes
 import com.artifact.wallpaper.core.WallpaperTexture
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -281,6 +282,8 @@ fun WallpaperSheet(
             Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(top = 20.dp, bottom = 16.dp)) {
                 // The menus at the left, and Cancel and Apply at the right.
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SheetButton(R.drawable.wallpaper_ic_random, "Random colors", "color-random", on = false) { show(WallpaperPalettes.random(spec), false) }
+                    Spacer(Modifier.width(4.dp))
                     ImageMenu(editor, photoMode && photo != null, spec.texture != null, { editor.removePhoto(); spec = spec.copy(texture = spec.texture ?: texture) }) {
                         if (photoMode) editor.removePhoto() else spec = spec.copy(texture = null)
                     }

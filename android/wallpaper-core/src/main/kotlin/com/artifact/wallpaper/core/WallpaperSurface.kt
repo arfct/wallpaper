@@ -23,8 +23,19 @@ import kotlin.math.sqrt
  * same numbers, so a change to one is made to both.
  */
 internal object WallpaperSurface {
-    /** One row of a surface: for each pixel its [height] in dp and how much it catches the light itself, its [sheen]. */
-    class Row(val height: DoubleArray, val sheen: DoubleArray)
+    /**
+     * One row of a surface: for each pixel its [height] in dp and how much it
+     * catches the light itself, its [sheen]. A pixel takes its light from the
+     * way its slope faces. One that shows light from elsewhere, as glass bends
+     * it or metal throws it back, adds that way as its [aim].
+     */
+    class Row(val height: DoubleArray, val sheen: DoubleArray, val aim: Aim? = null)
+
+    /** The way each pixel's light comes from besides its slope's, across and down, each -1 to 1. */
+    class Aim(w: Int) {
+        val x = DoubleArray(w)
+        val y = DoubleArray(w)
+    }
 
     /** The pixels a dp that every surface is drawn at, at least; a smaller picture is their mean. */
     private const val LEAST = 2.5
@@ -51,8 +62,11 @@ internal object WallpaperSurface {
                     // Steeper than the scale bends over, not clipped, so an edge keeps its direction.
                     val bend = 1 / sqrt(1 + nx * nx + ny * ny)
                     val i = (y / k * w + x / k) * 3
-                    out[i] += (nx * bend).toFloat()
-                    out[i + 1] += (ny * bend).toFloat()
+                    val ax = nx * bend + (here.aim?.x?.get(x) ?: 0.0); val ay = ny * bend + (here.aim?.y?.get(x) ?: 0.0)
+                    // No pixel leans further than all the way.
+                    val most = max(sqrt(ax * ax + ay * ay), 1.0)
+                    out[i] += (ax / most).toFloat()
+                    out[i + 1] += (ay / most).toFloat()
                     out[i + 2] += here.sheen[x].coerceIn(-1.0, 1.0).toFloat()
                 }
                 above = here; here = below
@@ -290,22 +304,24 @@ internal object WallpaperSurface {
 
     private class Bubble(val x: Double, val y: Double, val wide: Double, val tall: Double)
 
-    /** Seeded glass: air bubbles of every size held in a sheet that is not quite flat. */
+    private class Seeds(val count: Int, val least: Double, val most: Double, val round: Double, val thin: Double)
+
+    /** Seeded glass: air bubbles drawn out along the sheet like seeds, the small ones still round. */
     private fun seeded(w: Int, scale: Double): (Double) -> Row {
         val across = Kind.Seeded.across; val down = Kind.Seeded.down
         val bubbles = ArrayList<Bubble>()
         var n = 0
-        // The largest first, so the small ones fill in between.
-        for ((count, least, most) in listOf(Triple(9, 4.6, 7.5), Triple(48, 2.2, 4.4), Triple(150, 0.9, 2.1), Triple(260, 0.45, 0.85))) {
-            var left = count
+        // The longest first, so the small ones fill in between: how many, half their length, and how many times as long as wide.
+        for (seeds in listOf(Seeds(10, 7.0, 12.5, 2.3, 4.2), Seeds(44, 3.2, 6.5, 1.7, 4.4), Seeds(120, 1.4, 3.0, 1.3, 2.9), Seeds(330, 0.45, 1.1, 1.0, 1.5))) {
+            var left = seeds.count
             while (left > 0) {
-                val r = least + (most - least) * roll(43, n) * roll(44, n)
-                // Drawn glass stretches its bubbles, some more than others.
-                val bubble = Bubble(roll(41, n) * across, roll(42, n) * down, r, r * (1 + 0.35 * roll(45, n)))
+                val tall = seeds.least + (seeds.most - seeds.least) * roll(43, n) * roll(44, n)
+                val bubble = Bubble(roll(41, n) * across, roll(42, n) * down, tall / (seeds.round + (seeds.thin - seeds.round) * roll(45, n)), tall)
                 n++
                 val clear = bubbles.all { other ->
-                    val dx = apart(bubble.x, other.x, across); val dy = apart(bubble.y, other.y, down); val gap = bubble.tall + other.tall + 1.2
-                    dx * dx + dy * dy > gap * gap
+                    val dx = apart(bubble.x, other.x, across) / (bubble.wide + other.wide + 1.2)
+                    val dy = apart(bubble.y, other.y, down) / (bubble.tall + other.tall + 1.2)
+                    dx * dx + dy * dy > 1
                 }
                 if (clear) { bubbles += bubble; left-- }
             }
@@ -313,22 +329,28 @@ internal object WallpaperSurface {
         val wave = Noise(46, 7, 7)
         return { y ->
             val knots = wave.row(y / down)
-            val row = Row(DoubleArray(w) { 0.9 * along(knots, (it + 0.5) / scale / across) }, DoubleArray(w))
+            val aim = Aim(w)
+            val row = Row(DoubleArray(w) { 0.9 * along(knots, (it + 0.5) / scale / across) }, DoubleArray(w), aim)
             for (bubble in bubbles) {
                 val v = apart(y, bubble.y, down) / bubble.tall
-                if (abs(v) >= 1.3) continue
-                near(bubble.x, bubble.wide * 1.3, w, scale) { i, right ->
+                if (abs(v) >= 1 + 1 / (bubble.tall * scale)) continue
+                near(bubble.x, bubble.wide + 1 / scale, w, scale) { i, right ->
                     val u = right / bubble.wide
                     val r = sqrt(u * u + v * v)
-                    if (r < 1.3) {
-                        val cover = ((1 - r) * bubble.wide * scale + 0.5).coerceIn(0.0, 1.0)
-                        // The glass is drawn in a little around the bubble, and the bubble is a hollow in it.
-                        row.height[i] += 0.16 * bubble.wide * (1 - smooth(r, 0.95, 1.3)) - 0.62 * bubble.wide * sqrt(max(1 - r * r, 0.0))
-                        // A dark rim where the air turns the light away, and a glint near the top.
-                        val rim = smooth(r, 0.62, 0.97)
-                        val gu = u + 0.36; val gv = v + 0.42
-                        val glint = 1 - smooth(sqrt(gu * gu + gv * gv), 0.10, 0.26)
-                        row.sheen[i] += cover * (0.12 - 0.5 * rim * rim + 1.1 * glint)
+                    val a = u / bubble.wide; val b = v / bubble.tall; val fall = sqrt(a * a + b * b)
+                    if (fall > 0) {
+                        // The rim turns light back like a mirror, wider on a large bubble. It gathers light from all round, so it is never quite dark.
+                        val deep = (1 - r) * r / fall
+                        val rim = 1 - smooth(deep, 0.25, 0.85 + 0.06 * bubble.wide)
+                        val cover = (deep * scale + 0.5).coerceIn(0.0, 1.0)
+                        val edge = cover * rim * 0.6 / fall
+                        // The air inside bends light outward like a lens, so each side of a bubble shows what is past that
+                        // side, more of it further from the middle. A long one bends as a round one would, so it turns
+                        // from end to end too. Past that is a dim band, whose light stays in the glass.
+                        val inside = cover * (1 - rim)
+                        aim.x[i] += 0.75 * inside * u + edge * a
+                        aim.y[i] += 0.75 * inside * v + edge * b
+                        row.sheen[i] += cover * rim * 0.6 + inside * (0.04 - 0.16 * smooth(r, 0.2, 0.9))
                     }
                 }
             }

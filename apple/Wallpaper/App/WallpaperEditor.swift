@@ -18,6 +18,7 @@ struct WallpaperEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 4) {
+                RandomButton(model: model)
                 ImageMenus(model: model, choosingFile: $choosing)
                 motionMenu
                 Spacer()

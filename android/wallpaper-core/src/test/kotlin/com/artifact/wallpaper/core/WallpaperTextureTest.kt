@@ -28,6 +28,14 @@ class WallpaperTextureTest {
     }
 
     @Test
+    fun noPixelLeansFurtherThanAllTheWay() {
+        for (kind in Kind.entries) {
+            val tile = WallpaperTexture.tile(Texture(kind), 3.0)
+            for (i in tile.values.indices step 3) assertTrue(Math.hypot(tile.values[i].toDouble(), tile.values[i + 1].toDouble()) <= 1 + 1e-5, "$kind at $i")
+        }
+    }
+
+    @Test
     fun theLightIsWhereTheGradientIsLightest() {
         assertEquals(-WallpaperTexture.RAKE, Light(Spec(light)).place, 1e-9)
         assertEquals(-WallpaperTexture.RAKE, Light(Spec(light, true, dark)).place, 1e-9)
@@ -62,6 +70,19 @@ class WallpaperTextureTest {
         val spec = Spec(light, true, dark)
         assertArrayEquals(ColorWallpaper.render(spec, 40, 60), ColorWallpaper.render(spec.copy(texture = Texture(Kind.Damask, 0.0)), 40, 60))
         assertArrayEquals(ColorWallpaper.renderDeep(spec, 40, 60), ColorWallpaper.renderDeep(spec.copy(texture = Texture(Kind.Damask, 0.0)), 40, 60))
+    }
+
+    @Test
+    fun aTexturesMiddleStaysAtTheScreens() {
+        for (kind in Kind.entries) for (size in listOf(0.5, 0.77, 1.0, 1.31, 2.0)) for ((w, h) in listOf(1080 to 2400, 1081 to 2399, 60 to 80)) {
+            val tile = WallpaperTexture.tile(Texture(kind, size = size), 1.0)
+            val (x, y) = WallpaperTexture.start(kind, tile, w, h)
+            assertTrue(x in 0 until tile.w && y in 0 until tile.h)
+            // How far the picture's middle is from the tile's, the short way round: under a pixel, since the start is whole.
+            fun off(at: Double, middle: Double, n: Int) = Math.abs(Math.IEEEremainder(at - middle, n.toDouble()))
+            assertTrue(off(x + w / 2.0, tile.w / 2.0, tile.w) < 1, "$kind $size across")
+            assertTrue(off(y + h / 2.0, tile.h * kind.middle, tile.h) < 1, "$kind $size down")
+        }
     }
 
     @Test

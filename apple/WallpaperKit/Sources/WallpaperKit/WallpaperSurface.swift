@@ -7,10 +7,14 @@ import Foundation
 /// A port of Android's `WallpaperSurface.kt`; the two draw the same
 /// numbers, so a change to one is made to both.
 enum WallpaperSurface {
-    /// One row of a surface: for each pixel its height in points and how much it catches the light itself.
+    /// One row of a surface: for each pixel its height in points and how much
+    /// it catches the light itself. A pixel takes its light from the way its
+    /// slope faces. One that shows light from elsewhere, as glass bends it or
+    /// metal throws it back, adds that way as its aim, across and down, each -1 to 1.
     struct Row {
         var height: [Double]
         var sheen: [Double]
+        var aim: [SIMD2<Double>]?
     }
 
     /// The pixels a point that every surface is drawn at, at least; a smaller picture is their mean.
@@ -41,8 +45,11 @@ enum WallpaperSurface {
                         let nx = (left - right) / 2 * sx / slope, ny = (above.height[x] - below.height[x]) / 2 * sy / slope
                         // Steeper than the scale bends over, not clipped, so an edge keeps its direction.
                         let bend = 1 / (1 + nx * nx + ny * ny).squareRoot()
+                        let lean = SIMD2(nx * bend, ny * bend) + (here.aim?[x] ?? .zero)
+                        // No pixel leans further than all the way.
+                        let most = max((lean.x * lean.x + lean.y * lean.y).squareRoot(), 1)
                         let sheen = min(max(here.sheen[x], -1), 1)
-                        out[y / k * w + x / k] += SIMD3(Float(nx * bend), Float(ny * bend), Float(sheen))
+                        out[y / k * w + x / k] += SIMD3(Float(lean.x / most), Float(lean.y / most), Float(sheen))
                     }
                     above = here
                     here = below
@@ -321,23 +328,24 @@ enum WallpaperSurface {
         }
     }
 
-    /// Seeded glass: air bubbles of every size held in a sheet that is not quite flat.
+    /// Seeded glass: air bubbles drawn out along the sheet like seeds, the small ones still round.
     private static func seeded(_ w: Int, _ scale: Double) -> @Sendable (Double) -> Row {
         let (across, down) = (WallpaperTexture.Kind.seeded.across, WallpaperTexture.Kind.seeded.down)
         struct Bubble { let x, y, wide, tall: Double }
         var bubbles: [Bubble] = []
         var n = 0
-        // The largest first, so the small ones fill in between.
-        for (count, least, most) in [(9, 4.6, 7.5), (48, 2.2, 4.4), (150, 0.9, 2.1), (260, 0.45, 0.85)] {
+        let kinds: [(Int, Double, Double, Double, Double)] = [(10, 7, 12.5, 2.3, 4.2), (44, 3.2, 6.5, 1.7, 4.4), (120, 1.4, 3, 1.3, 2.9), (330, 0.45, 1.1, 1, 1.5)]
+        // The longest first, so the small ones fill in between: how many, half their length, and how many times as long as wide.
+        for (count, least, most, round, thin) in kinds {
             var left = count
             while left > 0 {
-                let (x, y, r) = (roll(41, n) * across, roll(42, n) * down, least + (most - least) * roll(43, n) * roll(44, n))
-                // Drawn glass stretches its bubbles, some more than others.
-                let bubble = Bubble(x: x, y: y, wide: r, tall: r * (1 + 0.35 * roll(45, n)))
+                let (x, y, tall) = (roll(41, n) * across, roll(42, n) * down, least + (most - least) * roll(43, n) * roll(44, n))
+                let bubble = Bubble(x: x, y: y, wide: tall / (round + (thin - round) * roll(45, n)), tall: tall)
                 n += 1
                 let clear = bubbles.allSatisfy { other in
-                    let (dx, dy) = (apart(x, other.x, across), apart(y, other.y, down)), gap = bubble.tall + other.tall + 1.2
-                    return dx * dx + dy * dy > gap * gap
+                    let dx = apart(x, other.x, across) / (bubble.wide + other.wide + 1.2)
+                    let dy = apart(y, other.y, down) / (bubble.tall + other.tall + 1.2)
+                    return dx * dx + dy * dy > 1
                 }
                 if clear {
                     bubbles.append(bubble)
@@ -350,24 +358,30 @@ enum WallpaperSurface {
         return { y in
             let knots = wave.row(y / down)
             var row = Row(height: (0..<w).map { 0.9 * along(knots, (Double($0) + 0.5) / scale / across) }, sheen: .init(repeating: 0, count: w))
+            var aim = [SIMD2<Double>](repeating: .zero, count: w)
             for bubble in all {
                 let v = apart(y, bubble.y, down) / bubble.tall
-                guard abs(v) < 1.3 else { continue }
-                near(bubble.x, bubble.wide * 1.3, w, scale) { i, right in
+                guard abs(v) < 1 + 1 / (bubble.tall * scale) else { continue }
+                near(bubble.x, bubble.wide + 1 / scale, w, scale) { i, right in
                     let u = right / bubble.wide
                     let r = (u * u + v * v).squareRoot()
-                    guard r < 1.3 else { return }
-                    let edge = (1 - r) * bubble.wide * scale
-                    let cover = min(max(edge + 0.5, 0), 1)
-                    // The glass is drawn in a little around the bubble, and the bubble is a hollow in it.
-                    row.height[i] += 0.16 * bubble.wide * (1 - smooth(r, 0.95, 1.3)) - 0.62 * bubble.wide * max(1 - r * r, 0).squareRoot()
-                    // A dark rim where the air turns the light away, and a glint near the top.
-                    let rim = smooth(r, 0.62, 0.97)
-                    let (gu, gv) = (u + 0.36, v + 0.42)
-                    let glint = 1 - smooth((gu * gu + gv * gv).squareRoot(), 0.10, 0.26)
-                    row.sheen[i] += cover * (0.12 - 0.5 * rim * rim + 1.1 * glint)
+                    let (a, b) = (u / bubble.wide, v / bubble.tall)
+                    let fall = (a * a + b * b).squareRoot()
+                    guard fall > 0 else { return }
+                    // The rim turns light back like a mirror, wider on a large bubble. It gathers light from all round, so it is never quite dark.
+                    let deep = (1 - r) * r / fall
+                    let rim = 1 - smooth(deep, 0.25, 0.85 + 0.06 * bubble.wide)
+                    let cover = min(max(deep * scale + 0.5, 0), 1)
+                    let edge = cover * rim * 0.6 / fall
+                    // The air inside bends light outward like a lens, so each side of a bubble shows what is past that
+                    // side, more of it further from the middle. A long one bends as a round one would, so it turns
+                    // from end to end too. Past that is a dim band, whose light stays in the glass.
+                    let inside = cover * (1 - rim)
+                    aim[i] += SIMD2(0.75 * inside * u + edge * a, 0.75 * inside * v + edge * b)
+                    row.sheen[i] += cover * rim * 0.6 + inside * (0.04 - 0.16 * smooth(r, 0.2, 0.9))
                 }
             }
+            row.aim = aim
             return row
         }
     }

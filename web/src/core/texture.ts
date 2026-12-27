@@ -3,19 +3,32 @@
  * gradient itself lights. A port of Android's `WallpaperTexture.kt`, which
  * explains the light and each choice. `surface.ts` draws each surface.
  */
-import { clamp, colorAt, fromLab, lab, type Oklch, type Spec, type Triple, table } from './color';
+import {
+  clamp,
+  colorAt,
+  fromLab,
+  lab,
+  type Oklch,
+  ramp,
+  type Spec,
+  STEPS,
+  sags,
+  type Triple,
+  table,
+} from './color';
+import { PHOTO_LIT, PHOTO_SHADE, reader, type Spot, sheet } from './curve';
 import { drawTile } from './surface';
 
-/** Each surface by the key a wallpaper is kept with: its tile's size in points, and the fall that leans as far as 0.7 of the most a normal can. */
+/** Each surface by the key a wallpaper is kept with: its tile's size in points, and the fall that leans as far as 0.7 of the most a normal can, and how far down the tile the screen's middle is: Damask's is the middle of a figure. `shine` is the Lightbox it starts with. */
 export const KINDS = {
-  damask: { across: 190, down: 285, slope: 1 },
-  linen: { across: 125, down: 125, slope: 1 },
-  herringbone: { across: 80, down: 80, slope: 0.75 },
-  reeded: { across: 72, down: 24, slope: 1.05 },
-  seeded: { across: 240, down: 240, slope: 0.8 },
-  plaster: { across: 300, down: 300, slope: 0.24 },
-  hammered: { across: 300, down: 300, slope: 0.95 },
-  mosaic: { across: 256, down: 256, slope: 1 },
+  damask: { across: 190, down: 285, slope: 1, middle: 0.75, shine: 0.2 },
+  linen: { across: 125, down: 125, slope: 1, middle: 0.5, shine: 0 },
+  herringbone: { across: 80, down: 80, slope: 0.75, middle: 0.5, shine: 0.1 },
+  reeded: { across: 72, down: 24, slope: 1.05, middle: 0.5, shine: 0.8 },
+  seeded: { across: 240, down: 240, slope: 0.8, middle: 0.5, shine: 0.4 },
+  plaster: { across: 300, down: 300, slope: 0.24, middle: 0.5, shine: 0 },
+  hammered: { across: 300, down: 300, slope: 0.95, middle: 0.5, shine: 0.9 },
+  mosaic: { across: 256, down: 256, slope: 1, middle: 0.5, shine: 0.4 },
 } as const;
 
 export type Kind = keyof typeof KINDS;
@@ -42,6 +55,12 @@ export interface Tile {
 /** The width of `texture`'s tile at `unit` pixels a point: whole, so it repeats with no seam. */
 export const tileWidth = ({ kind, size }: Texture, unit: number): number =>
   Math.max(Math.round(KINDS[kind].across * clamp(size, SIZE_MIN, SIZE_MAX) * unit), 1);
+
+/** The pixel of `kind`'s tile, `tw` by `th`, at the top left of a picture `w` by `h`: it puts the tile's middle at the picture's, so a change of size grows the texture from there. */
+export function start(kind: Kind, tw: number, th: number, w: number, h: number): [number, number] {
+  const whole = (v: number, n: number) => ((Math.floor(v) % n) + n) % n;
+  return [whole((tw - w) / 2, tw), whole(th * KINDS[kind].middle - h / 2, th)];
+}
 
 let last: { kind: Kind; tile: Tile } | undefined;
 
@@ -97,18 +116,82 @@ function toward(a: Oklch, b: Oklch): Oklch {
   return fromLab(lab(a).map((v, k) => v + (to[k] - v) * PULL) as Triple);
 }
 
-/** Turns the gradient's color `v`, 0 to 255, by how `texture` faces the light at a pixel `t` of the way down. */
-export function painter(spec: Spec, texture: Texture, w: number, unit: number) {
-  const { w: tw, h: th, values } = tile(texture.kind, tileWidth(texture, unit));
+/** How far down the gradient a slope all the way over reflects from. */
+export const WRAP = 0.45;
+/** The lightboxes' glows on the sphere a slope reflects: the lean at each one's middle, and how far it reaches along and across. */
+export const GLOW = { middle: 0.6, along: 0.6, across: 0.75, side: 0.6 } as const;
+/** A glow `along` and `across` from its middle, 1 there and fading smoothly to 0 where it ends. */
+const glow = (along: number, across: number) => {
+  const a = (along - GLOW.middle) / GLOW.along;
+  const b = across / GLOW.across;
+  const near = Math.max(1 - a * a - b * b, 0);
+  return near * near;
+};
+/** The light a slope reflects from the two: one where the light is, `q` above or below, and a dimmer one at the left. */
+const boxes = (nx: number, ny: number, q: number) =>
+  1 - (1 - glow(ny * -Math.sign(q), nx) * Math.abs(q)) * (1 - glow(-nx, ny) * GLOW.side);
+
+/** A slope without its slight waviness, which would ripple the edge of a panel the whole sheet reflects, and show where the tile repeats. */
+const settled = (nx: number, ny: number) => {
+  const s = clamp((Math.sqrt(nx * nx + ny * ny) - SETTLE[0]) / (SETTLE[1] - SETTLE[0]));
+  return s * s * (3 - 2 * s);
+};
+/** The leans between which a slope goes from none to all of itself in the lightboxes. */
+export const SETTLE = [0.04, 0.2] as const;
+
+const FLAT: Tile = { w: 1, h: 1, values: new Float32Array(3) };
+
+/** Turns the gradient's color `v`, 0 to 255, by how `spec`'s texture and curve face the light at a pixel `t` of the way down. */
+export function painter(spec: Spec, w: number, h: number, unit: number) {
+  const { texture } = spec;
+  const { w: tw, h: th, values } = texture ? tile(texture.kind, tileWidth(texture, unit)) : FLAT;
+  const [sx, sy] = texture ? start(texture.kind, tw, th, w, h) : [0, 0];
   const { place, lit, shade } = light(spec);
-  const depth = clamp(texture.depth);
+  const depth = clamp(texture?.depth ?? 0);
+  const on = sheet(spec.curve, w, h);
+  // Flat, the tile lies on whole pixels and is read as it is.
+  const read =
+    on &&
+    texture &&
+    reader(
+      on,
+      { values, w: tw, h: th, n: 3 },
+      { midX: sx + w / 2, midY: sy + h / 2, scale: 1, wraps: true },
+    );
+  const m = [0, 0, 0];
+  const spot: Spot = [0, 0, 0, 0];
+  const reflect = clamp(spec.reflect ?? 0);
+  const colors = ramp(spec);
   const leans = Float64Array.from({ length: w }, (_, x) => (w / 2 - (x + 0.5)) / (2 * w));
   return (v: Triple, x: number, y: number, t: number): void => {
-    const n = ((y % th) * tw + (x % tw)) * 3;
+    if (read) read(x, y, m, 3);
+    else {
+      const n = (((y + sy) % th) * tw + ((x + sx) % tw)) * 3;
+      for (let k = 0; k < 3; k++) m[k] = values[n + k];
+    }
     const ux = leans[x];
     const q = clamp((t - place) / RAKE, -1, 1);
-    const lean = values[n] * (ux * q + SIDE) - values[n + 1] * Math.sqrt(1 - ux * ux) * q;
-    const face = clamp((lean + values[n + 2]) * depth, -1, 1);
+    on?.(x + 0.5, y + 0.5, spot);
+    const [, , bentX, bentY] = spot;
+    // A slope is foreshortened where the sheet turns away.
+    const away =
+      (depth * (m[0] * bentX + m[1] * bentY)) /
+      (1 + Math.sqrt(Math.max(1 - bentX * bentX - bentY * bentY, 0)));
+    const mx = m[0] * depth - bentX * away;
+    const my = m[1] * depth - bentY * away;
+    const nx = mx + bentX;
+    const ny = my + bentY;
+    const lean = nx * (ux * q + SIDE) - ny * Math.sqrt(1 - ux * ux) * q;
+    const face = clamp(lean + m[2] * depth, -1, 1);
+    if (reflect > 0) {
+      t = clamp(t + reflect * WRAP * ny);
+      const s = t * STEPS;
+      const i = Math.min(s | 0, STEPS - 1);
+      for (let k = 0; k < 3; k++) {
+        const from = colors[i * 3 + k];
+        v[k] = (from + (colors[i * 3 + 3 + k] - from) * (s - i)) * 255;
+      }
+    }
     const to = face < 0 ? shade : lit;
     const share = Math.abs(face);
     const s = t * LIGHT_STEPS;
@@ -118,5 +201,35 @@ export function painter(spec: Spec, texture: Texture, w: number, unit: number) {
       const from = to[i * 3 + k];
       v[k] += ((from + (to[i * 3 + 3 + k] - from) * f) * 255 - v[k]) * share;
     }
+    if (reflect > 0) {
+      const own = settled(mx, my);
+      const box = boxes(mx * own + bentX, my * own + bentY, q) * reflect * 0.9;
+      for (let k = 0; k < 3; k++) {
+        const from = lit[i * 3 + k];
+        v[k] += ((from + (lit[i * 3 + 3 + k] - from) * f) * 255 - v[k]) * box;
+      }
+    }
   };
+}
+
+/** Lights a photo already on the sheet as its curve faces the gradient's light, in the photo's own colors. */
+export function shine(px: Uint8ClampedArray, spec: Spec, w: number, h: number) {
+  const on = sheet(spec.curve, w, h);
+  if (!on) return;
+  const { place } = light(spec);
+  const sag = sags(w);
+  const spot: Spot = [0, 0, 0, 0];
+  for (let y = 0, p = 0; y < h; y++) {
+    for (let x = 0; x < w; x++, p += 4) {
+      const t = clamp(1 - (h - (y + 0.5) - sag[x]) / h);
+      const ux = (w / 2 - (x + 0.5)) / (2 * w);
+      const q = clamp((t - place) / RAKE, -1, 1);
+      on(x + 0.5, y + 0.5, spot);
+      const face = clamp(spot[2] * (ux * q + SIDE) - spot[3] * Math.sqrt(1 - ux * ux) * q, -1, 1);
+      for (let k = 0; k < 3; k++) {
+        const v = px[p + k];
+        px[p + k] = face > 0 ? v + (255 - v) * PHOTO_LIT * face : v * (1 + PHOTO_SHADE * face);
+      }
+    }
+  }
 }

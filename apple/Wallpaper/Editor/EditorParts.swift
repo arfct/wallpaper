@@ -15,6 +15,18 @@ enum Touch {
     #endif
 }
 
+/// Puts one of Sanzo Wada's palettes in the colors' place, another each time.
+struct RandomButton: View {
+    let model: WallpaperEditorModel
+
+    var body: some View {
+        Button { model.randomize() } label: { IconLabel(symbol: "dice") }
+            .buttonStyle(.plain)
+            .help("Random Colors")
+            .accessibilityLabel("Random Colors")
+    }
+}
+
 /// What the colors lie on, a photo or a texture, each in the other's place,
 /// and the menu of the one there is: a photo's blends or the textures.
 struct ImageMenus: View {
@@ -116,6 +128,15 @@ struct EditorSliders: View {
     }
 }
 
+/// A round button's symbol.
+private struct IconLabel: View {
+    let symbol: String
+
+    var body: some View {
+        Image(systemName: symbol).font(.system(size: Touch.symbol)).frame(width: Touch.button, height: Touch.button).contentShape(Circle())
+    }
+}
+
 /// A round button with a symbol that opens a menu.
 struct IconMenu<Items: View>: View {
     let name: String
@@ -129,9 +150,7 @@ struct IconMenu<Items: View>: View {
     }
 
     var body: some View {
-        Menu { items } label: {
-            Image(systemName: symbol).font(.system(size: Touch.symbol)).frame(width: Touch.button, height: Touch.button).contentShape(Circle())
-        }
+        Menu { items } label: { IconLabel(symbol: symbol) }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
         .help(name)
         .accessibilityLabel(name)
