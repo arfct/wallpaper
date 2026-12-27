@@ -8,7 +8,7 @@
 	<true/>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>$(TeamIdentifierPrefix)com.artifact.quicksilver.wallpaper</string>
+		<string>$(TeamIdentifierPrefix)com.artifact.wallpaper</string>
 	</array>
 </dict>
 </plist>

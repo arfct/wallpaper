@@ -15,14 +15,14 @@ targets:
   ArtifactWallpaper:
     type: application
     platform: macOS
-    sources: [App, Shared, Quicksilver.icon]
+    sources: [App, Shared, Wallpaper.icon]
     settings:
       base:
         PRODUCT_NAME: Artifact Wallpaper
         PRODUCT_MODULE_NAME: ArtifactWallpaper
-        PRODUCT_BUNDLE_IDENTIFIER: com.artifact.quicksilver.wallpaper
+        PRODUCT_BUNDLE_IDENTIFIER: com.artifact.wallpaper
         CODE_SIGN_ENTITLEMENTS: App/App.entitlements
-        ASSETCATALOG_COMPILER_APPICON_NAME: Quicksilver
+        ASSETCATALOG_COMPILER_APPICON_NAME: Wallpaper
     info:
       path: App/Info.plist
       properties:
@@ -41,7 +41,7 @@ targets:
     sources: [{path: Extension, excludes: [LICENSE-Aerial]}, Shared]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.artifact.quicksilver.wallpaper.extension
+        PRODUCT_BUNDLE_IDENTIFIER: com.artifact.wallpaper.extension
         CODE_SIGN_ENTITLEMENTS: Extension/Extension.entitlements
         SWIFT_OBJC_BRIDGING_HEADER: Extension/Bridging.h
     info:
