@@ -5,7 +5,7 @@
  * after Android's live wallpaper (`OwnWallpaperService.kt`).
  */
 import { NOISE, P3_TO_SRGB, type Spec, STEPS, unitFor } from './core/color';
-import { KINDS, type Kind, LIGHT_STEPS, light, RAKE, SIDE, tileWidth } from './core/texture';
+import { KINDS, type Kind, LIGHT_STEPS, light, RAKE, SIDE, start, tileWidth } from './core/texture';
 import { BLENDS, type Blend, LEVELS, LUMA, lookup, stretch } from './core/wash';
 import { cover } from './pixels';
 import type { Job, TileBytes } from './worker';
@@ -31,6 +31,7 @@ uniform sampler2D lights;
 uniform sampler2D photo;
 uniform vec2 size;
 uniform vec2 tileSize;
+uniform vec2 start;
 uniform vec2 photoSize;
 uniform vec2 stretched;
 uniform float place;
@@ -92,7 +93,7 @@ void main() {
     c = along(t);
   }
   if (textured) {
-    vec3 m = (texture(tile, xy / tileSize).rgb * 255.0 - 128.0) / 127.0;
+    vec3 m = (texture(tile, (xy + start) / tileSize).rgb * 255.0 - 128.0) / 127.0;
     float q = clamp((t - place) / ${RAKE}, -1.0, 1.0);
     float ux = -dx / r;
     float face = clamp((m.x * (ux * q + ${SIDE.toFixed(2)}) - m.y * sqrt(1.0 - ux * ux) * q + m.z) * depth, -1.0, 1.0);
@@ -272,7 +273,9 @@ export class Renderer {
       this.tiles.ask(texture.kind, width, this.stale);
       this.stale = false;
       const { across, down } = KINDS[texture.kind];
-      gl.uniform2f(at.tileSize, width, Math.max(Math.round((width * down) / across), 1));
+      const height = Math.max(Math.round((width * down) / across), 1);
+      gl.uniform2f(at.tileSize, width, height);
+      gl.uniform2f(at.start, ...start(texture.kind, width, height, w, h));
       gl.uniform1f(at.depth, texture.depth);
       if (made.lights !== colors) {
         made.lights = colors;

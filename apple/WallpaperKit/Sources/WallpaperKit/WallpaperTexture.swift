@@ -34,6 +34,9 @@ public enum WallpaperTexture {
             }
         }
 
+        /// How far down its tile the screen's middle is: Damask's is the middle of a figure.
+        var middle: Double { self == .damask ? 0.75 : 0.5 }
+
         /// The fall that leans as far as 0.7 of the most a normal can.
         var slope: Double {
             switch self {
@@ -97,6 +100,14 @@ public enum WallpaperTexture {
         return last.tile(texture.kind, width: w) { WallpaperSurface.tile(texture.kind, width: w) }
     }
 
+    /// The pixel of `kind`'s `tile` at the top left of a picture `w` by `h`.
+    /// It puts the tile's middle at the picture's, so a change of size grows
+    /// the texture from there.
+    static func start(_ kind: Kind, _ tile: Tile, width w: Int, height h: Int) -> (x: Int, y: Int) {
+        func whole(_ v: Double, _ n: Int) -> Int { (Int(v.rounded(.down)) % n + n) % n }
+        return (whole(Double(tile.w - w) / 2, tile.w), whole(Double(tile.h) * kind.middle - Double(h) / 2, tile.h))
+    }
+
     /// Steps down the gradient in a `Light`'s table.
     static let steps = 256
     static let side = -0.5
@@ -158,9 +169,10 @@ public enum WallpaperTexture {
         return Float(min(max((lean + Double(n.z)) * depth, -1), 1))
     }
 
-    /// `spec`'s texture over a picture `w` wide, at `unit` pixels a point.
+    /// `spec`'s texture over a picture `w` by `h`, at `unit` pixels a point.
     struct Painter {
         private let tile: Tile
+        private let start: (x: Int, y: Int)
         private let light: Light
         private let lit: [SIMD3<Float>]
         private let shade: [SIMD3<Float>]
@@ -168,9 +180,10 @@ public enum WallpaperTexture {
         private let leans: [Double]
 
         /// `colors` false leaves out the tables `paint` needs.
-        init?(_ spec: ColorWallpaper.Spec, width w: Int, unit: Double, colors: Bool = true) {
+        init?(_ spec: ColorWallpaper.Spec, width w: Int, height h: Int, unit: Double, colors: Bool = true) {
             guard let texture = spec.texture else { return nil }
             tile = WallpaperTexture.tile(texture, unit: unit)
+            start = WallpaperTexture.start(texture.kind, tile, width: w, height: h)
             let light = Light(spec)
             self.light = light
             func table(_ color: (Double) -> ColorWallpaper.Oklch) -> [SIMD3<Float>] {
@@ -184,7 +197,7 @@ public enum WallpaperTexture {
 
         @inline(__always)
         func face(_ x: Int, _ y: Int, _ t: Double) -> Float {
-            WallpaperTexture.face(tile.values[y % tile.h * tile.w + x % tile.w], t, leans[x], light: light.place, depth: depth)
+            WallpaperTexture.face(tile.values[(y + start.y) % tile.h * tile.w + (x + start.x) % tile.w], t, leans[x], light: light.place, depth: depth)
         }
 
         /// `color`, the gradient's at pixel `x`, `y`, turned by how the texture faces there.
@@ -203,7 +216,7 @@ public enum WallpaperTexture {
     /// to 255, for a gradient drawn elsewhere: `lit` and `shade` are the
     /// masks of `Light.lit` and `Light.shade` over it. Nil without a texture.
     public static func masks(_ spec: ColorWallpaper.Spec, width w: Int, height h: Int, unit: Double) -> (lit: [UInt8], shade: [UInt8])? {
-        guard w > 0, h > 0, let painter = Painter(spec, width: w, unit: unit, colors: false) else { return nil }
+        guard w > 0, h > 0, let painter = Painter(spec, width: w, height: h, unit: unit, colors: false) else { return nil }
         let sags = ColorWallpaper.sags(width: w)
         var lit = [UInt8](repeating: 0, count: w * h)
         var shade = lit
