@@ -29,8 +29,9 @@ object ColorWallpaper {
 
     /**
      * What is drawn: [first] alone, or with [gradient] a gradient from
-     * [first] at the top to [second] at the bottom, [second] being the
-     * automatic darker shade ([darker]) when null. A chosen [second] can
+     * [first] at the top to [second] at the bottom. With no [second] the
+     * gradient is automatic: the piece of Euclid's ramp that [first] is the
+     * middle of ([Euclid.around]). A chosen [second] can
      * have a [mid] color, which the gradient passes through [bias] of the
      * way down ([color]). With a [wash] it is drawn over the kept photo as
      * that wash says ([PhotoWash]), not in place of it. A [texture] is lit by
@@ -45,7 +46,17 @@ object ColorWallpaper {
         val bias: Double = 0.5,
         val texture: WallpaperTexture.Texture? = null,
     ) {
-        val bottom: Oklch get() = second ?: darker(first)
+        /** Whether the gradient is Euclid's ramp around [first]. */
+        val auto: Boolean get() = gradient && second == null
+
+        /** That ramp, lightest first. */
+        internal val around: List<Oklch> by lazy { Euclid.around(first) }
+
+        val top: Oklch get() = if (auto) around.first() else first
+        val bottom: Oklch get() = second ?: around.last()
+
+        /** An automatic gradient as one of chosen colors, its ends and its middle; any other as it is. */
+        val chosen: Spec get() = if (auto) copy(first = top, second = bottom, mid = first, bias = 0.5) else this
 
         /** The middle color where it is drawn: only on a gradient with a chosen bottom. */
         val middle: Oklch? get() = mid?.takeIf { gradient && second != null }
@@ -58,9 +69,6 @@ object ColorWallpaper {
      */
     const val BIAS_MIN = 0.25
     const val BIAS_MAX = 0.75
-
-    /** How much darker the automatic second color is: 0.2 of OKLCH lightness's 0 to 1, about Euclid's 500 to its 850. */
-    const val DARKER = 0.2
 
     /**
      * Euclid's shading bend (arfct/quantum, `palette/euclid-palette.json`
@@ -95,14 +103,14 @@ object ColorWallpaper {
     val SWATCHES = listOf("#1e1e1e", "#eeeeee", "#928a82", "#005493", "#33815c", "#941751")
 
     /**
-     * The automatic second color: [color] [DARKER] darker, its hue bent as
+     * A shade of [color], [by] darker, its hue bent as
      * Euclid bends a ramp when shading it, and as vivid ([vivid]) there as
      * [color] is at its own lightness and hue (Euclid's chroma is a share
      * of the P3 maximum too).
-     * The bend is Euclid's from its 500: a darkening of [DARKER] over the
+     * The bend is Euclid's from its 500: a darkening of [by] over the
      * 500 to 950's span of lightness, eased by [BEND_EASE].
      */
-    fun darker(color: Oklch, by: Double = DARKER): Oklch {
+    fun darker(color: Oklch, by: Double): Oklch {
         val l = (color.l - by).coerceAtLeast(0.0)
         val position = ((color.l - l) / (PIVOT_L - SHADE_END_L)).coerceIn(0.0, 1.0)
         val h = ((color.h + shadeBend(color.h) * position.pow(BEND_EASE)) % 360.0 + 360.0) % 360.0
@@ -362,10 +370,16 @@ object ColorWallpaper {
      * The gradient's color [t] of the way down, in gamut. With a middle
      * color it is the quadratic Bézier in OKLab from the top to the bottom
      * that passes through the middle half way along ([ease]), so it bends
-     * through the middle color with no corner; without one it is [mix].
+     * through the middle color with no corner; without one it is [mix]. An
+     * automatic one is Euclid's ramp ([Euclid.around]).
      */
     fun color(spec: Spec, t: Double): Oklch {
         if (!spec.gradient) return fit(spec.first)
+        if (spec.auto) {
+            val at = t.coerceIn(0.0, 1.0) * (spec.around.size - 1)
+            val i = at.toInt().coerceAtMost(spec.around.size - 2)
+            return fit(mix(spec.around[i], spec.around[i + 1], at - i))
+        }
         val top = fit(spec.first); val bottom = fit(spec.bottom)
         val mid = spec.middle?.let(::fit) ?: return mix(top, bottom, t)
         val u = ease(t, spec.bias)

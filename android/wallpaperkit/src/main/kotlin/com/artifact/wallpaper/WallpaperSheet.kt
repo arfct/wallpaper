@@ -140,7 +140,7 @@ private fun edge(): Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1
 /** How the bottom color is chosen. */
 private enum class Second(val label: String, val letter: String?, val tag: String) {
     Solid("Solid", "S", "color-second-solid"),
-    Auto("Auto", "A", "color-second-auto"),
+    Auto("Auto", null, "color-second-auto"),
     Custom("Custom", null, "color-second-custom"),
 }
 
@@ -161,12 +161,14 @@ private fun pickerFor(color: Oklch, hue: Double): Picker = ColorWallpaper.pick(c
 /**
  * The wallpaper's color: a top color and a bottom one,
  * as a raking gradient. The bottom color is Solid (the top one again, so
- * the picture is one color), Auto (a darker shade of the top, bent as
- * Euclid bends it) or Custom (chosen).
+ * the picture is one color), Auto or Custom (chosen). Auto is Euclid's ramp
+ * a little lighter to a little darker than one color, which is its middle
+ * ([ColorWallpaper.Spec.auto]); turned to Custom it looks nearly the same, as three
+ * colors.
  *
  * The preview is the wallpaper itself, drawn small in Display P3 with its
  * noise. The two colors are the two dots on it, the bottom one lettered S
- * or A while it follows the top; a tap on its top or bottom takes that
+ * while it follows the top, and Auto's one color is a dot in the middle; a tap on its top or bottom takes that
  * color to the picker beside it. The capsule under it chooses among the
  * bottom's three ways ([TypeMenu]).
  * The picker is a field for one hue laid out as Okhsv, white at its top
@@ -227,8 +229,8 @@ fun WallpaperSheet(
     // Which color the picker moves: the top, the bottom, or the middle.
     var bottom by remember { mutableStateOf(false) }
     var middle by remember { mutableStateOf(false) }
-    // The last bottom color chosen, which Custom comes back to.
-    var custom by remember { mutableStateOf(start.second.takeIf { start.gradient }) }
+    // The colors Custom had when it was left, and the color it left in their place: Custom brings them back while that one is unchanged.
+    var left by remember { mutableStateOf<Pair<ColorWallpaper.Spec, Oklch>?>(null) }
     var picker by remember { mutableStateOf(pickerFor(start.first, start.first.h)) }
     fun show(next: ColorWallpaper.Spec, second: Boolean) {
         spec = next; bottom = second; middle = false
@@ -248,16 +250,21 @@ fun WallpaperSheet(
         picker = to
         val color = to.pick.color
         if (middle) spec = spec.copy(mid = color)
-        else if (bottom) { custom = color; spec = spec.copy(gradient = true, second = color) } else spec = spec.copy(first = color)
+        else if (bottom) spec = spec.copy(gradient = true, second = color) else spec = spec.copy(first = color)
     }
-    fun second(mode: Second) = show(
-        when (mode) {
-            Second.Solid -> spec.copy(gradient = false, second = null)
-            Second.Auto -> spec.copy(gradient = true, second = null)
-            Second.Custom -> spec.copy(gradient = true, second = custom ?: ColorWallpaper.darker(spec.first))
-        },
-        true,
-    )
+    fun second(mode: Second) {
+        val from = spec
+        if (mode == from.mode) return
+        val next = when (mode) {
+            Second.Solid -> from.copy(gradient = false, second = null, mid = null, bias = 0.5)
+            // Auto's one color is the middle of its gradient.
+            Second.Auto -> from.copy(first = if (from.mode == Second.Custom) ColorWallpaper.color(from, from.bias) else from.first, gradient = true, second = null, mid = null, bias = 0.5)
+            Second.Custom -> left?.takeIf { it.second == from.first }?.first?.let { from.copy(first = it.first, gradient = true, second = it.second, mid = it.mid, bias = it.bias) }
+                ?: if (from.auto) from.chosen else from.copy(gradient = true, second = from.bottom)
+        }
+        if (from.mode == Second.Custom) left = from to next.first
+        show(next, mode != Second.Auto)
+    }
     // The wallpaper behind the sheet shows the color as it changes, and goes back to the kept one when the sheet closes unset.
     // A photo not chosen yet shows the kept wallpaper meanwhile.
     LaunchedEffect(look, photoMode, photo) { if (!photoMode) OwnWallpaper.tryColor(look) else OwnWallpaper.tryLook(photo?.let { look }, photo) }
@@ -553,7 +560,8 @@ private fun Preview(
     }
     Box(Modifier.size(width, height).clip(shape).background(if (photoMode) colors.onSurface.copy(alpha = 0.06f) else p3Color(spec.first)).border(1.dp, edge(), shape).testTag("color-preview")) {
         picture?.let { Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize()) }
-        Column(Modifier.fillMaxSize()) {
+        if (mode == Second.Auto) Stop(spec.first, "Color", true, null, Alignment.Center, "color-auto", Modifier.fillMaxSize()) { onChoose(false) }
+        else Column(Modifier.fillMaxSize()) {
             Stop(spec.first, "Top color", !bottom, null, Alignment.TopCenter, "color-top", Modifier.weight(1f)) { onChoose(false) }
             Stop(spec.below, "Bottom color, ${mode.label.lowercase()}", bottom, mode.letter, Alignment.BottomCenter, "color-bottom", Modifier.weight(1f)) { onChoose(true) }
         }
@@ -628,7 +636,7 @@ private fun MidStop(spec: ColorWallpaper.Spec, selected: Boolean, height: Dp, mo
     }
 }
 
-/** One of the picture's two colors on the preview: half of it to tap, and a dot at its end, with [letter] in it. */
+/** One of the picture's colors on the preview: its part of it to tap, and a dot [at] its place there, with [letter] in it. */
 @Composable
 private fun Stop(color: Oklch, name: String, selected: Boolean, letter: String?, at: Alignment, tag: String, modifier: Modifier, onClick: () -> Unit) {
     val size by animateDpAsState(if (selected) 30.dp else 22.dp, label = "stop")

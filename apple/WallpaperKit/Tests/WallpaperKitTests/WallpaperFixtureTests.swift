@@ -13,7 +13,7 @@ struct WallpaperFixtureTests {
         }
         struct Place: Decodable {
             let hue, s, v: Double
-            let color, darker: [Double]
+            let color, darker, around: [Double]
         }
         let width, height: Int
         let seed: Int64
@@ -51,11 +51,13 @@ struct WallpaperFixtureTests {
         }
     }
 
-    @Test func fieldAndDarkerMatchAndroid() {
+    @Test func fieldAndShadesMatchAndroid() {
         for place in Self.golden.field {
             let color = ColorWallpaper.okhsv(place.hue, place.s, place.v)
-            let darker = ColorWallpaper.darker(color)
-            for (a, b) in zip([color.l, color.c, color.h, darker.l, darker.c, darker.h], place.color + place.darker) {
+            let darker = ColorWallpaper.darker(color, by: 0.2)
+            let auto = ColorWallpaper.Spec(first: color, gradient: true)
+            let (top, bottom) = (auto.top, auto.bottom)
+            for (a, b) in zip([color.l, color.c, color.h, darker.l, darker.c, darker.h, top.l, top.c, top.h, bottom.l, bottom.c, bottom.h], place.color + place.darker + place.around) {
                 #expect(abs(a - b) < 1e-6)
             }
             let back = ColorWallpaper.hsv(color, hue: place.hue)

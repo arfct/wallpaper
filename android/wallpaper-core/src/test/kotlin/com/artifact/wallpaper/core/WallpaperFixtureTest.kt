@@ -60,11 +60,12 @@ class WallpaperFixtureTest {
         }
         putJsonArray("field") {
             for (hue in listOf(0.0, 86.0, 145.0, 264.0)) for ((s, v) in listOf(0.0 to 1.0, 0.3 to 0.7, 1.0 to 1.0, 0.8 to 0.2)) {
-                val c = ColorWallpaper.okhsv(hue, s, v); val dark = ColorWallpaper.darker(c)
+                val c = ColorWallpaper.okhsv(hue, s, v); val dark = ColorWallpaper.darker(c, 0.2); val auto = ColorWallpaper.Spec(c, gradient = true)
                 add(buildJsonObject {
                     put("hue", hue); put("s", s); put("v", v)
                     putJsonArray("color") { add(c.l); add(c.c); add(c.h) }
                     putJsonArray("darker") { add(dark.l); add(dark.c); add(dark.h) }
+                    putJsonArray("around") { for (e in listOf(auto.top, auto.bottom)) { add(e.l); add(e.c); add(e.h) } }
                 })
             }
         }
@@ -88,7 +89,7 @@ class WallpaperFixtureTest {
             // One step: the last bit of a platform's cos or pow can round a channel the other way.
             for (i in x.indices) assertTrue(Math.abs((x[i].toInt() and 0xFF) - (y[i].toInt() and 0xFF)) <= 1, "${a.jsonObject["line"]} at $i")
         }
-        for ((a, b) in now["field"]!!.jsonArray.zip(kept["field"]!!.jsonArray)) for (key in listOf("color", "darker"))
+        for ((a, b) in now["field"]!!.jsonArray.zip(kept["field"]!!.jsonArray)) for (key in listOf("color", "darker", "around"))
             a.jsonObject[key]!!.jsonArray.zip(b.jsonObject[key]!!.jsonArray).forEach { (p, q) -> assertEquals(p.jsonPrimitive.double, q.jsonPrimitive.double, 1e-6) }
     }
 }

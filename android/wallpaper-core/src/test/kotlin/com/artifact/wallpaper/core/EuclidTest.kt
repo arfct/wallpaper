@@ -104,6 +104,37 @@ class EuclidTest {
         assertNull(Euclid.locate(Oklch(0.6, 0.0, 0.0)))
     }
 
+    @Test
+    fun aroundAStepIsThatRampFifteenHundredthsEachWay() {
+        // Through a step of a family, the ramp around it passes through the family's other steps.
+        for ((name, steps) in published) for (from in listOf(400, 500, 700)) {
+            val color = Euclid.step(Euclid.FAMILIES.first { it.name == name }.hue, from)
+            val around = Euclid.around(color)
+            val gray = Math.cbrt(Euclid.luminance(color))
+            assertEquals(gray + 0.15, Math.cbrt(Euclid.luminance(around.first())), 1e-4, name)
+            assertEquals(gray - 0.15, Math.cbrt(Euclid.luminance(around.last())), 1e-4, name)
+            assertEquals(color.l, around[Euclid.SIDE].l, 1e-9)
+            for (s in steps) {
+                val at = (gray + 0.15 - Euclid.LADDER[Euclid.STEPS.indexOf(s.step)]) / 0.3
+                if (at < 0 || at > 1) continue
+                val got = ColorWallpaper.color(ColorWallpaper.Spec(color, gradient = true), at)
+                assertEquals(s.l, got.l, 0.003, "$name $from to ${s.step} lightness")
+                assertEquals(s.c, got.c, 0.004, "$name $from to ${s.step} chroma")
+                assertTrue(turn(got.h, s.h) < 0.3, "$name $from to ${s.step} hue ${got.h} for ${s.h}")
+            }
+        }
+    }
+
+    @Test
+    fun aroundAnyColorIsInP3AndDarkensAllTheWay() {
+        for (h in 0 until 360 step 30) for (l in listOf(0.0, 0.05, 0.3, 0.6, 0.9, 0.98, 1.0)) for (vivid in listOf(0.0, 0.3, 1.0)) {
+            val color = ColorWallpaper.Pick(l, vivid, h.toDouble()).color
+            val around = Euclid.around(color)
+            for ((a, b) in around.zipWithNext()) assertTrue(Euclid.luminance(b) <= Euclid.luminance(a) + 1e-4, "$h $l $vivid")
+            for (c in around) { assertTrue(ColorWallpaper.inGamut(c), "$h $l $vivid $c"); if (vivid == 0.0) assertEquals(0.0, c.c, 1e-9) }
+        }
+    }
+
     private companion object {
         const val TOL_L = 0.0005
         const val TOL_C = 0.0005

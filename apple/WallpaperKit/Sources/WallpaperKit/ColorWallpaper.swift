@@ -23,8 +23,9 @@ public enum ColorWallpaper {
     }
 
     /// What is drawn: `first` alone, or with `gradient` a gradient from
-    /// `first` at the top to `second` at the bottom, `second` being the
-    /// automatic darker shade when nil. A chosen `second` can have a `mid`
+    /// `first` at the top to `second` at the bottom. With no `second` the
+    /// gradient is automatic: the piece of Euclid's ramp that `first` is the
+    /// middle of (`Euclid.around`). A chosen `second` can have a `mid`
     /// color, which the gradient passes through `bias` of the way down. With
     /// a `wash` it is drawn over the kept photo, not in place of it. A
     /// `texture` is lit by the color or gradient; a photo has none.
@@ -47,7 +48,19 @@ public enum ColorWallpaper {
             self.texture = texture
         }
 
-        public var bottom: Oklch { second ?? ColorWallpaper.darker(first) }
+        /// Whether the gradient is Euclid's ramp around `first`.
+        public var isAuto: Bool { gradient && second == nil }
+
+        public var top: Oklch { isAuto ? Euclid.around(first)[0] : first }
+        public var bottom: Oklch { second ?? Euclid.around(first).last! }
+
+        /// An automatic gradient as one of chosen colors, its ends and its middle; any other as it is.
+        public var chosen: Spec {
+            guard isAuto else { return self }
+            var spec = self
+            (spec.first, spec.second, spec.mid, spec.bias) = (top, bottom, first, 0.5)
+            return spec
+        }
 
         /// The middle color where it is drawn: only on a gradient with a chosen bottom.
         public var middle: Oklch? { gradient && second != nil ? mid : nil }
@@ -55,9 +68,6 @@ public enum ColorWallpaper {
 
     /// The least and most `Spec.bias`.
     public static let biasRange = 0.25...0.75
-
-    /// How much darker the automatic second color is, in OKLCH lightness.
-    public static let darkerBy = 0.2
 
     /// Euclid's shading bend (arfct/quantum, `bend.shade`), a Fourier series in hue: a1, b1, a2, b2, …
     static let shadeBendSeries = [-5.107, -12.175, 10.051, -0.639, 2.868, 2.957, -1.424, -0.378]
@@ -81,9 +91,9 @@ public enum ColorWallpaper {
         return sum
     }
 
-    /// The automatic second color: `color` darker by `by`, its hue bent as
+    /// A shade of `color`, darker by `by`, its hue bent as
     /// Euclid bends a ramp when shading it, and as vivid there as `color` is.
-    public static func darker(_ color: Oklch, by: Double = darkerBy) -> Oklch {
+    public static func darker(_ color: Oklch, by: Double) -> Oklch {
         let l = max(color.l - by, 0)
         let position = clamp((color.l - l) / (pivotL - shadeEndL))
         return Pick(l: l, vivid: vivid(color), h: turn(color.h + shadeBend(color.h) * pow(position, bendEase))).color
@@ -334,6 +344,12 @@ public enum ColorWallpaper {
     /// The gradient's color `t` of the way down, in gamut.
     public static func color(_ spec: Spec, at t: Double) -> Oklch {
         if !spec.gradient { return fit(spec.first) }
+        if spec.isAuto {
+            let around = Euclid.around(spec.first)
+            let at = clamp(t) * Double(around.count - 1)
+            let i = min(Int(at), around.count - 2)
+            return fit(mix(around[i], around[i + 1], at - Double(i)))
+        }
         let top = fit(spec.first)
         let bottom = fit(spec.bottom)
         guard let mid = spec.middle.map(fit) else { return mix(top, bottom, t) }

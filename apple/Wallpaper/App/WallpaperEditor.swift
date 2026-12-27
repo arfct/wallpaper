@@ -28,7 +28,8 @@ final class WallpaperEditorModel {
     var problem: String?
     /// The saturation last touched along the field's bottom, where every one is black.
     private var touched: Double?
-    private var custom: ColorWallpaper.Oklch?
+    /// The colors Custom had when it was left, and the color it left in their place: Custom brings them back while that one is unchanged.
+    private var left: (spec: ColorWallpaper.Spec, color: ColorWallpaper.Oklch)?
     private var strengths: [PhotoWash.Blend: Double] = [:]
 
     init(_ kept: WallpaperStore.Kept) {
@@ -38,7 +39,6 @@ final class WallpaperEditorModel {
         let kept = (wash: spec.wash, photo: kept.photo)
         spec.wash = nil
         self.spec = spec
-        custom = spec.gradient ? spec.second : nil
         pick = ColorWallpaper.pick(spec.first, hue: spec.first.h)
         wash = kept.wash.flatMap { $0.blend == .none ? nil : $0 } ?? PhotoWash.Wash(.tint, amount: kept.photo == nil ? nil : 0, saturation: kept.wash?.saturation ?? 1)
         if let data = kept.photo { load(data) }
@@ -67,9 +67,24 @@ final class WallpaperEditorModel {
     var second: Second {
         get { !spec.gradient ? .solid : spec.second == nil ? .auto : .custom }
         set {
+            let (from, was) = (spec, second)
+            guard newValue != was else { return }
+            if newValue == .custom {
+                if let left, left.color == from.first {
+                    (spec.first, spec.second, spec.mid, spec.bias) = (left.spec.first, left.spec.second, left.spec.mid, left.spec.bias)
+                } else if from.isAuto {
+                    spec = from.chosen
+                } else {
+                    spec.second = from.bottom
+                }
+            } else {
+                // Auto's one color is the middle of its gradient.
+                if newValue == .auto && was == .custom { spec.first = ColorWallpaper.color(from, at: from.bias) }
+                (spec.second, spec.mid, spec.bias) = (nil, nil, 0.5)
+            }
             spec.gradient = newValue != .solid
-            spec.second = newValue == .custom ? custom ?? ColorWallpaper.darker(spec.first) : nil
-            choose(newValue == .solid ? .top : .bottom)
+            if was == .custom { left = (from, spec.first) }
+            choose(newValue == .custom ? .bottom : .top)
         }
     }
 
@@ -113,7 +128,6 @@ final class WallpaperEditorModel {
         case .top: spec.first = color
         case .middle: spec.mid = color
         case .bottom:
-            custom = color
             spec.gradient = true
             spec.second = color
         }
@@ -407,7 +421,8 @@ private struct Dot: View {
 }
 
 /// The wallpaper itself drawn small. A click on its top or bottom half
-/// chooses that color; a Custom bottom adds the middle color's dot.
+/// chooses that color; Auto's one color is in the middle, and a Custom
+/// bottom adds the middle color's dot.
 private struct WallpaperPreview: View {
     let model: WallpaperEditorModel
     let size: CGSize
@@ -417,9 +432,13 @@ private struct WallpaperPreview: View {
     var body: some View {
         ZStack(alignment: .top) {
             LayerPreview(kept: model.kept, version: model.version)
-            VStack(spacing: 0) {
-                half(.top, "Top color", model.spec.first, letter: nil, at: .top)
-                half(.bottom, "Bottom color", model.spec.gradient ? model.spec.bottom : model.spec.first, letter: letter, at: .bottom)
+            if model.second == .auto {
+                part(.top, "Color", model.spec.first, letter: nil, at: .center)
+            } else {
+                VStack(spacing: 0) {
+                    part(.top, "Top color", model.spec.first, letter: nil, at: .top)
+                    part(.bottom, "Bottom color", model.spec.gradient ? model.spec.bottom : model.spec.first, letter: model.second == .solid ? "S" : nil, at: .bottom)
+                }
             }
             if model.second == .custom { middle }
         }
@@ -429,15 +448,7 @@ private struct WallpaperPreview: View {
         .overlay { corner.strokeBorder(.primary.opacity(0.18)) }
     }
 
-    private var letter: String? {
-        switch model.second {
-        case .solid: "S"
-        case .auto: "A"
-        case .custom: nil
-        }
-    }
-
-    private func half(_ stop: WallpaperEditorModel.Stop, _ name: String, _ color: ColorWallpaper.Oklch, letter: String?, at edge: Alignment) -> some View {
+    private func part(_ stop: WallpaperEditorModel.Stop, _ name: String, _ color: ColorWallpaper.Oklch, letter: String?, at edge: Alignment) -> some View {
         Button { model.choose(stop) } label: {
             Color.clear.overlay(alignment: edge) {
                 Dot(color: color, size: model.stop == stop ? 28 : 20, letter: letter).frame(height: 28).padding(10)
