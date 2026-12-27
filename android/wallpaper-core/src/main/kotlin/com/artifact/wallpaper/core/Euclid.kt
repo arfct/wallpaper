@@ -2,6 +2,7 @@ package com.artifact.wallpaper.core
 
 import com.artifact.wallpaper.core.ColorWallpaper.Oklch
 import kotlin.math.abs
+import kotlin.math.cbrt
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
@@ -92,31 +93,41 @@ object Euclid {
     private fun index(step: Int): Int = (step / 50 - 1).coerceIn(0, STEPS.size - 1)
 
     /** How far [step] is from the 500 by the ladder's lightness: 0 at the 500, 1 at the 950, -1 at the 50. */
-    fun position(step: Int): Double {
-        val l = LADDER[index(step)]
+    fun position(step: Int): Double = position(LADDER[index(step)])
+
+    /** [position] of a gray of lightness [l], between steps too. Past either end of the ladder it stays at that end. */
+    fun position(l: Double): Double {
         val pivot = ColorWallpaper.PIVOT_L
-        return if (l < pivot) (pivot - l) / (pivot - LADDER.last()) else if (l > pivot) -(l - pivot) / (LADDER.first() - pivot) else 0.0
+        return (if (l < pivot) (pivot - l) / (pivot - LADDER.last()) else -(l - pivot) / (LADDER.first() - pivot)).coerceIn(-1.0, 1.0)
     }
 
     /** The bell at [step]: 1 at its peak, near the 600. */
-    fun bell(step: Int): Double {
-        val t = index(step) / (STEPS.size - 1.0)
+    fun bell(step: Int): Double = bell(LADDER[index(step)])
+
+    /** [bell] at a gray of lightness [l], its place in line between the two steps it is between. */
+    fun bell(l: Double): Double {
+        val below = LADDER.indexOfFirst { it <= l }
+        val i = when (below) { -1 -> LADDER.size - 1.0; 0 -> 0.0; else -> below - (l - LADDER[below]) / (LADDER[below - 1] - LADDER[below]) }
+        val t = i / (STEPS.size - 1.0)
         return BELL[0] + BELL[1] * t + BELL[2] * t * t
     }
 
     /** The share of P3's chroma [family] has at [step]: the bell times its light number, turning to its dark one below the 500. */
-    fun share(family: Family, step: Int): Double {
-        val pos = position(step)
-        val shade = pos.coerceAtLeast(0.0)
-        return bell(step) * (family.light + (family.dark - family.light) * shade) * (1 + (family.shade - 1) * shade)
+    fun share(family: Family, step: Int): Double = share(family, LADDER[index(step)])
+
+    private fun share(family: Family, l: Double): Double {
+        val shade = position(l).coerceAtLeast(0.0)
+        return bell(l) * (family.light + (family.dark - family.light) * shade) * (1 + (family.shade - 1) * shade)
     }
 
     /** The most chroma Euclid gives a color of lightness [l]: it binds near white. */
     fun cap(l: Double): Double = CAP_A * (1 - l).coerceAtLeast(0.0).pow(CAP_P)
 
     /** The degrees the hue of a ramp of [hue] at its 500 has turned by [step]. */
-    fun bend(hue: Double, step: Int): Double {
-        val pos = position(step)
+    fun bend(hue: Double, step: Int): Double = bend(hue, LADDER[index(step)])
+
+    private fun bend(hue: Double, l: Double): Double {
+        val pos = position(l)
         val amount = abs(pos).pow(ColorWallpaper.BEND_EASE)
         return if (pos >= 0) ColorWallpaper.shadeBend(hue) * amount else series(TINT_BEND, hue) * TINT * amount
     }
@@ -143,6 +154,45 @@ object Euclid {
         }
         val l = (low + high) / 2
         return Oklch(l, chroma(l), h)
+    }
+
+    /** How far [around] reaches each way, in the lightness of the gray as luminous: about four steps. */
+    const val AROUND = 0.15
+
+    /** The colors [around] gives each side of the one in the middle. */
+    const val SIDE = 16
+
+    /**
+     * The piece of a ramp that [color] is the middle of, lightest first:
+     * from [AROUND] lighter to [AROUND] darker, measured as the ladder is,
+     * by the gray as luminous. Lightness, hue and chroma go as Euclid's do
+     * between its steps. A color that is on no ramp is taken as a share of
+     * the one through its hue, more or less vivid than Euclid all along. Near
+     * white or black that side is shorter, and [color] is still the middle.
+     */
+    fun around(color: Oklch): List<Oklch> {
+        val middle = ColorWallpaper.fit(color)
+        val gray = cbrt(luminance(middle).coerceIn(0.0, 1.0))
+        var hue = norm(middle.h)
+        repeat(32) { hue = norm(middle.h - bend(hue, gray)) }
+        val family = family(hue)
+        fun chroma(at: Double, l: Double, h: Double): Double = minOf(share(family, at) * ColorWallpaper.maxChroma(l, h), cap(l))
+        val own = chroma(gray, middle.l, middle.h)
+        val scale = if (own > 1e-6) middle.c / own else 0.0
+        fun at(g: Double): Oklch {
+            val h = norm(hue + bend(hue, g))
+            fun made(l: Double) = Oklch(l, minOf(scale * chroma(g, l, h), ColorWallpaper.maxChroma(l, h)), h)
+            val target = g * g * g
+            var low = 0.0
+            var high = 1.0
+            repeat(24) { val mid = (low + high) / 2; if (luminance(made(mid)) < target) low = mid else high = mid }
+            return made((low + high) / 2)
+        }
+        val top = minOf(gray + AROUND, 1.0); val bottom = maxOf(gray - AROUND, 0.0)
+        return List(2 * SIDE + 1) { i ->
+            val u = i / SIDE.toDouble()
+            if (i == SIDE) middle else if (i < SIDE) at(top + (gray - top) * u) else at(gray + (bottom - gray) * (u - 1))
+        }
     }
 
     /** The ramp whose 500 has hue [hue], from its 50 to its 950. */

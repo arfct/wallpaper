@@ -119,19 +119,24 @@ object OwnWallpaper {
     /**
      * [spec] drawn [w] by [h] in Display P3: the bytes go into the bitmap's
      * memory as they are, so nothing converts them to sRGB on the way.
+     * [unit] is its pixels to a dp of the screen it is a picture of
+     * ([OwnWallpaper.unit]), which sizes a texture.
      */
-    fun render(spec: ColorWallpaper.Spec, w: Int, h: Int): Bitmap = p3Bitmap(ColorWallpaper.render(spec, w, h), w, h)
+    fun render(spec: ColorWallpaper.Spec, w: Int, h: Int, unit: Double = ColorWallpaper.unit(w, h)): Bitmap = p3Bitmap(ColorWallpaper.render(spec, w, h, unit = unit), w, h)
+
+    /** The pixels to a dp of a picture of this screen drawn [w] wide. */
+    fun unit(context: Context, w: Int): Double = context.resources.displayMetrics.let { w * it.density.toDouble() / it.widthPixels.coerceAtLeast(1) }
 
     /**
      * [spec] drawn [w] by [h] in Display P3, 10 bits a channel where the
      * phone has such bitmaps (Android 13), else as [render] draws it.
      * [ColorWallpaper.renderDeep]'s ints are `RGBA_1010102`'s own layout.
      */
-    fun renderDeep(spec: ColorWallpaper.Spec, w: Int, h: Int): Bitmap {
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return render(spec, w, h)
+    fun renderDeep(spec: ColorWallpaper.Spec, w: Int, h: Int, unit: Double = ColorWallpaper.unit(w, h)): Bitmap {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return render(spec, w, h, unit)
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.RGBA_1010102, false, ColorSpace.get(ColorSpace.Named.DISPLAY_P3))
         val bytes = java.nio.ByteBuffer.allocate(w * h * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-        bytes.asIntBuffer().put(ColorWallpaper.renderDeep(spec, w, h))
+        bytes.asIntBuffer().put(ColorWallpaper.renderDeep(spec, w, h, unit = unit))
         bitmap.copyPixelsFromBuffer(bytes)
         return bitmap
     }
@@ -342,7 +347,7 @@ object OwnWallpaper {
         val h = (if (atLeastH > 1) atLeastH else context.resources.displayMetrics.let { (atLeastW.toLong() * it.heightPixels / it.widthPixels.coerceAtLeast(1)).toInt() }).coerceAtLeast(1)
         val w = atLeastW.coerceAtLeast(1)
         color(context)?.let { spec ->
-            return runCatching { if (deep) renderDeep(spec, w, h) else render(spec, w, h) }
+            return runCatching { if (deep) renderDeep(spec, w, h, unit(context, w)) else render(spec, w, h, unit(context, w)) }
                 .onFailure { Log.e(host.tag, "home own wallpaper color not drawn: $it") }.getOrNull()
         }
         wash(context)?.let { spec ->

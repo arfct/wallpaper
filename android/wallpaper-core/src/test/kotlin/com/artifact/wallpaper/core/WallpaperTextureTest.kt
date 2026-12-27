@@ -1,0 +1,76 @@
+package com.artifact.wallpaper.core
+
+import com.artifact.wallpaper.core.ColorWallpaper.Oklch
+import com.artifact.wallpaper.core.ColorWallpaper.Spec
+import com.artifact.wallpaper.core.WallpaperTexture.Kind
+import com.artifact.wallpaper.core.WallpaperTexture.Light
+import com.artifact.wallpaper.core.WallpaperTexture.Texture
+import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class WallpaperTextureTest {
+    private val light = Oklch(0.85, 0.1, 90.0)
+    private val dark = Oklch(0.35, 0.1, 280.0)
+
+    @Test
+    fun everyTextureReadsAndLeansNoWayOverall() {
+        for (kind in Kind.entries) {
+            val tile = WallpaperTexture.tile(Texture(kind), 2.0)
+            assertEquals(Math.round(kind.across * 2).toInt(), tile.w)
+            for (k in 0..1) {
+                val mean = (k until tile.values.size step 3).sumOf { tile.values[it].toDouble() } / (tile.w * tile.h)
+                assertEquals(0.0, mean, 0.02, "$kind $k")
+            }
+        }
+    }
+
+    @Test
+    fun theLightIsWhereTheGradientIsLightest() {
+        assertEquals(-WallpaperTexture.RAKE, Light(Spec(light)).place, 1e-9)
+        assertEquals(-WallpaperTexture.RAKE, Light(Spec(light, true, dark)).place, 1e-9)
+        assertEquals(1 + WallpaperTexture.RAKE, Light(Spec(dark, true, light)).place, 1e-9)
+        assertEquals(0.5, Light(Spec(dark, true, dark, mid = light)).place, 0.01)
+    }
+
+    @Test
+    fun aSlopeTurnsWithTheLight() {
+        val up = floatArrayOf(0f, -1f, 0f)
+        fun face(spec: Spec, t: Double) = WallpaperTexture.face(up, 0, t, 0.0, Light(spec).place, 1.0)
+        assertTrue(face(Spec(light, true, dark), 0.5) > 0.9f)
+        assertTrue(face(Spec(dark, true, light), 0.5) < -0.9f)
+        val middle = Spec(dark, true, dark, mid = light)
+        assertTrue(face(middle, 0.9) > 0.9f && face(middle, 0.1) < -0.9f)
+    }
+
+    @Test
+    fun litIsLighterAndShadeDarkerDownEveryGradient() {
+        for (spec in listOf(Spec(light, true, dark), Spec(Oklch(0.0, 0.0, 0.0)), Spec(Oklch(1.0, 0.0, 0.0)), Spec(dark, true, dark, mid = light))) {
+            val from = Light(spec)
+            for (i in 0..WallpaperTexture.STEPS) {
+                val l = ColorWallpaper.color(spec, i / WallpaperTexture.STEPS.toDouble()).l
+                assertTrue(from.lit(i).l >= l - 1e-9 || l > 0.99, "lit $i")
+                assertTrue(from.shade(i).l <= l + 1e-9, "shade $i")
+            }
+        }
+    }
+
+    @Test
+    fun aFlatTextureIsTheGradient() {
+        val spec = Spec(light, true, dark)
+        assertArrayEquals(ColorWallpaper.render(spec, 40, 60), ColorWallpaper.render(spec.copy(texture = Texture(Kind.Damask, 0.0)), 40, 60))
+        assertArrayEquals(ColorWallpaper.renderDeep(spec, 40, 60), ColorWallpaper.renderDeep(spec.copy(texture = Texture(Kind.Damask, 0.0)), 40, 60))
+    }
+
+    @Test
+    fun aTextureIsKeptOnTheLine() {
+        val spec = Spec(light, true, dark, mid = light, bias = 0.4, texture = Texture(Kind.Linen, 0.35, 1.5))
+        assertEquals(spec, ColorWallpaper.read(ColorWallpaper.write(spec)))
+        val line = "gradient 0.70000 0.15000 60.000"
+        assertEquals(ColorWallpaper.read(line), ColorWallpaper.read("$line texture tweed 0.500 1.000"))
+        assertNull(ColorWallpaper.read("$line texture linen"))
+        assertNull(ColorWallpaper.read("$line texture linen 0.5 x"))
+    }
+}

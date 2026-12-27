@@ -32,9 +32,14 @@ enum WallpaperStore {
     static let secondsRange = 10.0...180.0
     /// Posted across processes after each save.
     static let changed = "com.artifact.wallpaper.changed"
-    private static let group = "TVA9Z8LD95.com.artifact.wallpaper"
 
+    #if os(macOS)
+    private static let group = "TVA9Z8LD95.com.artifact.wallpaper"
     static var folder: URL? { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) }
+    #else
+    /// The app's own: its Shortcuts action runs in the app's process.
+    static var folder: URL? { URL.applicationSupportDirectory.appending(path: "wallpaper") }
+    #endif
 
     static func load() -> Kept {
         var kept = Kept()

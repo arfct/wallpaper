@@ -2,3 +2,4 @@ build/
 *.xcodeproj/
 App/Info.plist
 Extension/Info.plist
+Phone/Info.plist

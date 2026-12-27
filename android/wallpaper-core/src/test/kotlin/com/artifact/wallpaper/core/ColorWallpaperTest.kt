@@ -40,15 +40,32 @@ class ColorWallpaperTest {
     }
 
     @Test
-    fun theAutomaticSecondColorIsADarkerShadeBentAsEuclidBendsIt() {
+    fun aDarkerShadeIsBentAsEuclidBendsIt() {
         val blue = ColorWallpaper.parse("#005493")!!
-        val second = ColorWallpaper.Spec(blue, gradient = true).bottom
-        assertEquals(blue.l - ColorWallpaper.DARKER, second.l, 1e-9)
-        val position = ColorWallpaper.DARKER / (ColorWallpaper.PIVOT_L - ColorWallpaper.SHADE_END_L)
+        val second = ColorWallpaper.darker(blue, 0.2)
+        assertEquals(blue.l - 0.2, second.l, 1e-9)
+        val position = 0.2 / (ColorWallpaper.PIVOT_L - ColorWallpaper.SHADE_END_L)
         assertEquals(blue.h + ColorWallpaper.shadeBend(blue.h) * Math.pow(position, 1.5), second.h, 1e-9)
         assertTrue(ColorWallpaper.inGamut(second))
         // The same share of P3's chroma at its own lightness and hue.
         assertEquals(blue.c / ColorWallpaper.maxChroma(blue.l, blue.h), second.c / ColorWallpaper.maxChroma(second.l, second.h), 1e-4)
+    }
+
+    @Test
+    fun anAutomaticGradientHasItsColorInTheMiddleAndAsAChosenOneLooksTheSame() {
+        for (hex in ColorWallpaper.SWATCHES) {
+            val color = ColorWallpaper.parse(hex)!!
+            val auto = ColorWallpaper.Spec(color, gradient = true)
+            val middle = ColorWallpaper.color(auto, 0.5)
+            assertEquals(color.l, middle.l, 1e-9, hex); assertEquals(color.c, middle.c, 1e-9, hex)
+            assertEquals(auto.top.l, ColorWallpaper.color(auto, 0.0).l, 1e-6); assertEquals(auto.bottom.l, ColorWallpaper.color(auto, 1.0).l, 1e-6)
+            val chosen = auto.chosen
+            assertFalse(chosen.auto); assertEquals(chosen, chosen.chosen)
+            for (i in 0..20) {
+                val a = ColorWallpaper.p3(ColorWallpaper.color(auto, i / 20.0)); val b = ColorWallpaper.p3(ColorWallpaper.color(chosen, i / 20.0))
+                for (k in 0..2) assertEquals(a[k], b[k], 0.04, "$hex $i")
+            }
+        }
     }
 
     @Test

@@ -1,8 +1,10 @@
 # Artifact Wallpaper
 
-A standalone Mac app (bundle id `com.artifact.wallpaper`) that adds a row of wallpapers to System Settings › Wallpaper: Custom, and the presets Ink, Paper, Clay, Ocean, Fern and Berry. Each has Motion and Duration rows in the pane, and Custom has its colors there too. The app's window sets the Custom tile: the colors, a photo and its blend, and the motion (Still, Drift or Hue) with its duration. Right-click the Custom tile and choose Customize… to open it. The app has no Dock icon. Quicksilver isn't needed.
+A standalone Mac app (bundle id `com.artifact.wallpaper`) that adds a row of wallpapers to System Settings › Wallpaper: Custom, and the presets Ink, Paper, Clay, Ocean, Fern and Berry. Each has Motion and Duration rows in the pane, and Custom has its colors there too. The app's window sets the Custom tile: the colors, a photo and its blend or a texture in its place, and the motion (Still, Drift or Hue) with its duration. Right-click the Custom tile and choose Customize… to open it. The app has no Dock icon. Quicksilver isn't needed.
 
 - `App/` is the window. Its editor began as a copy of Quicksilver's `WallpaperWindow.swift`.
+- `Editor/` is the editor's model and its parts, which the Mac and iPhone apps share.
+- `Phone/` is the iPhone app, and `PhoneTests/` its UI tests.
 - `Extension/` is a `com.apple.wallpaper` extension, which WallpaperAgent runs whether or not the app is open.
 - `Shared/` is the drawing and the settings, which both use. The settings are in the app group's container; each save posts a Darwin notification and the extension draws again.
 
@@ -15,6 +17,22 @@ The colors and washes come from `../WallpaperKit`. A photo is always still, and 
     open "build/Build/Products/Release/Artifact Wallpaper.app"
 
 Then choose a tile under Artifact Wallpaper in System Settings › Wallpaper. If it isn't listed, quit System Settings and open it again. Logs: `log stream --predicate 'subsystem == "com.artifact.wallpaper"'`.
+
+## iPhone and iPad
+
+The iPhone and iPad app (`com.artifact.wallpaper`, scheme `WallpaperPhone`) shows the wallpaper across the display with the editor in a sheet over it. iOS lets no app set the wallpaper, so there are two ways to use it:
+
+- **Set Wallpaper** runs a shortcut named Artifact Wallpaper, which the app carries and the person adds once. It has two actions: the app's Make Wallpaper, then Apple's Set Wallpaper Photo, for the Lock Screen and the Home Screen. Shortcuts then opens `artifactwallpaper://set` or `artifactwallpaper://failed`. Set Wallpaper Photo fails unless the current wallpaper is an ordinary photo.
+  Add Shortcut opens `WallpaperShortcut.link`, an iCloud link to the shortcut, and shares the file while there is none. Shortcuts opens no other web address at its Add Shortcut screen, and Safari only downloads the file. To make the link, add the shortcut on an iPhone, then use Share > Copy iCloud Link in Shortcuts.
+- **Save to Photos** adds the picture, and Photos' share sheet has Use as Wallpaper.
+
+The picture is the size of the display the app was last on. There is no Motion, because the picture is still.
+
+`python3 tools/shortcut.py` builds and signs the shortcut again. It names the action by its Swift type, `MakeWallpaper`, so renaming the type breaks shortcuts already added.
+
+    xcodebuild test -project ArtifactWallpaper.xcodeproj -scheme WallpaperPhone -derivedDataPath build -destination "platform=iOS Simulator,name=iPhone 18 Pro"
+
+The simulator draws every photo wallpaper black, so look at a set wallpaper on a phone.
 
 ## Limits
 

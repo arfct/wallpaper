@@ -23,10 +23,12 @@ public enum ColorWallpaper {
     }
 
     /// What is drawn: `first` alone, or with `gradient` a gradient from
-    /// `first` at the top to `second` at the bottom, `second` being the
-    /// automatic darker shade when nil. A chosen `second` can have a `mid`
+    /// `first` at the top to `second` at the bottom. With no `second` the
+    /// gradient is automatic: the piece of Euclid's ramp that `first` is the
+    /// middle of (`Euclid.around`). A chosen `second` can have a `mid`
     /// color, which the gradient passes through `bias` of the way down. With
-    /// a `wash` it is drawn over the kept photo, not in place of it.
+    /// a `wash` it is drawn over the kept photo, not in place of it. A
+    /// `texture` is lit by the color or gradient; a photo has none.
     public struct Spec: Equatable, Sendable {
         public var first: Oklch
         public var gradient: Bool
@@ -34,17 +36,31 @@ public enum ColorWallpaper {
         public var wash: PhotoWash.Wash?
         public var mid: Oklch?
         public var bias: Double
+        public var texture: WallpaperTexture.Texture?
 
-        public init(first: Oklch, gradient: Bool = false, second: Oklch? = nil, wash: PhotoWash.Wash? = nil, mid: Oklch? = nil, bias: Double = 0.5) {
+        public init(first: Oklch, gradient: Bool = false, second: Oklch? = nil, wash: PhotoWash.Wash? = nil, mid: Oklch? = nil, bias: Double = 0.5, texture: WallpaperTexture.Texture? = nil) {
             self.first = first
             self.gradient = gradient
             self.second = second
             self.wash = wash
             self.mid = mid
             self.bias = bias
+            self.texture = texture
         }
 
-        public var bottom: Oklch { second ?? ColorWallpaper.darker(first) }
+        /// Whether the gradient is Euclid's ramp around `first`.
+        public var isAuto: Bool { gradient && second == nil }
+
+        public var top: Oklch { isAuto ? Euclid.around(first)[0] : first }
+        public var bottom: Oklch { second ?? Euclid.around(first).last! }
+
+        /// An automatic gradient as one of chosen colors, its ends and its middle; any other as it is.
+        public var chosen: Spec {
+            guard isAuto else { return self }
+            var spec = self
+            (spec.first, spec.second, spec.mid, spec.bias) = (top, bottom, first, 0.5)
+            return spec
+        }
 
         /// The middle color where it is drawn: only on a gradient with a chosen bottom.
         public var middle: Oklch? { gradient && second != nil ? mid : nil }
@@ -52,9 +68,6 @@ public enum ColorWallpaper {
 
     /// The least and most `Spec.bias`.
     public static let biasRange = 0.25...0.75
-
-    /// How much darker the automatic second color is, in OKLCH lightness.
-    public static let darkerBy = 0.2
 
     /// Euclid's shading bend (arfct/quantum, `bend.shade`), a Fourier series in hue: a1, b1, a2, b2, …
     static let shadeBendSeries = [-5.107, -12.175, 10.051, -0.639, 2.868, 2.957, -1.424, -0.378]
@@ -78,9 +91,9 @@ public enum ColorWallpaper {
         return sum
     }
 
-    /// The automatic second color: `color` darker by `by`, its hue bent as
+    /// A shade of `color`, darker by `by`, its hue bent as
     /// Euclid bends a ramp when shading it, and as vivid there as `color` is.
-    public static func darker(_ color: Oklch, by: Double = darkerBy) -> Oklch {
+    public static func darker(_ color: Oklch, by: Double) -> Oklch {
         let l = max(color.l - by, 0)
         let position = clamp((color.l - l) / (pivotL - shadeEndL))
         return Pick(l: l, vivid: vivid(color), h: turn(color.h + shadeBend(color.h) * pow(position, bendEase))).color
@@ -331,6 +344,12 @@ public enum ColorWallpaper {
     /// The gradient's color `t` of the way down, in gamut.
     public static func color(_ spec: Spec, at t: Double) -> Oklch {
         if !spec.gradient { return fit(spec.first) }
+        if spec.isAuto {
+            let around = Euclid.around(spec.first)
+            let at = clamp(t) * Double(around.count - 1)
+            let i = min(Int(at), around.count - 2)
+            return fit(mix(around[i], around[i + 1], at - Double(i)))
+        }
         let top = fit(spec.first)
         let bottom = fit(spec.bottom)
         guard let mid = spec.middle.map(fit) else { return mix(top, bottom, t) }
@@ -365,10 +384,16 @@ public enum ColorWallpaper {
         }
     }
 
-    /// The picture as Display P3 pixels: red, green, blue and 255. `seed` fixes the noise.
-    public static func render(_ spec: Spec, width w: Int, height h: Int, seed: Int64 = 1) -> [UInt8] {
+    /// The pixels to a point taken for a picture of a screen no one has described: a phone's 400 points across, or a display's 720 down.
+    public static func unit(width w: Int, height h: Int) -> Double { w > h ? Double(h) / 720 : Double(w) / 400 }
+
+    /// The picture as Display P3 pixels: red, green, blue and 255. `seed`
+    /// fixes the noise. `unit` is the picture's pixels to a point of the
+    /// screen it is a picture of, which sizes a texture.
+    public static func render(_ spec: Spec, width w: Int, height h: Int, seed: Int64 = 1, unit: Double? = nil) -> [UInt8] {
         guard w > 0, h > 0 else { return [] }
-        if !spec.gradient {
+        let painter = WallpaperTexture.Painter(spec, width: w, unit: unit ?? self.unit(width: w, height: h))
+        if !spec.gradient && painter == nil {
             let c = p3(spec.first) * 255
             let pixel = [UInt8(c.x.rounded()), UInt8(c.y.rounded()), UInt8(c.z.rounded()), 255]
             return [UInt8](unsafeUninitializedCapacity: w * h * 4) { out, count in
@@ -388,7 +413,8 @@ public enum ColorWallpaper {
                         for x in 0..<w {
                             let t = clamp(1 - (fromBottom - sags[x]) / Double(h)) * Double(steps)
                             let i = min(Int(t), steps - 1)
-                            let v = lut[i] + (lut[i + 1] - lut[i]) * Float(t - Double(i))
+                            var v = lut[i] + (lut[i + 1] - lut[i]) * Float(t - Double(i))
+                            if let painter { v = painter.paint(v, x, y, t / Double(steps)) }
                             out[p] = random.dither(v.x)
                             out[p + 1] = random.dither(v.y)
                             out[p + 2] = random.dither(v.z)
@@ -425,14 +451,15 @@ public enum ColorWallpaper {
     // MARK: Keeping
 
     /// The spec as one line, the one Android keeps: `solid` or `gradient`,
-    /// the colors as L C H, then `mid` with its L C H and bias, then `wash`
-    /// with its blend, amount, and saturation where it is not 1.
+    /// the colors as L C H, then `mid` with its L C H and bias, then
+    /// `texture` with its key, depth and size, then `wash` with its blend, amount, and saturation where it is not 1.
     public static func write(_ spec: Spec) -> String {
         var parts = [spec.gradient ? "gradient" : "solid", lch(spec.first)]
         if let second = spec.second {
             parts.append(lch(second))
             if let mid = spec.mid { parts += ["mid", lch(mid), decimals(spec.bias, 3)] }
         }
+        if let texture = spec.texture { parts += ["texture", texture.kind.rawValue, decimals(texture.depth, 3), decimals(texture.size, 3)] }
         if let wash = spec.wash {
             parts += ["wash", wash.blend.rawValue, decimals(wash.amount, 3)]
             if wash.saturation != 1 { parts.append(decimals(wash.saturation, 3)) }
@@ -440,17 +467,25 @@ public enum ColorWallpaper {
         return parts.joined(separator: " ")
     }
 
-    /// The spec a line keeps; nil when it isn't one.
+    /// The spec a line keeps; nil when it isn't one. A texture this version doesn't know is left out, and its colors kept.
     public static func read(_ text: String) -> Spec? {
         let all = text.split(whereSeparator: \.isWhitespace).map(String.init)
         let washAt = all.firstIndex(of: "wash")
-        let before = all[..<(washAt ?? all.endIndex)]
+        let colored = all[..<(washAt ?? all.endIndex)]
+        let textureAt = colored.firstIndex(of: "texture")
+        let before = colored[..<(textureAt ?? colored.endIndex)]
         let midAt = before.firstIndex(of: "mid")
         let parts = before[..<(midAt ?? before.endIndex)]
         guard let kind = parts.first, kind == "gradient" || kind == "solid" else { return nil }
         guard let numbers = doubles(parts.dropFirst()), numbers.count == 3 || numbers.count == 6 else { return nil }
         var spec = Spec(first: Oklch(numbers[0], numbers[1], numbers[2]), gradient: kind == "gradient")
         if numbers.count == 6 { spec.second = Oklch(numbers[3], numbers[4], numbers[5]) }
+        if let textureAt {
+            let parts = colored[(textureAt + 1)...]
+            guard parts.count == 3, let key = parts.first, let values = doubles(parts.dropFirst()) else { return nil }
+            let size = min(max(values[1], WallpaperTexture.sizeRange.lowerBound), WallpaperTexture.sizeRange.upperBound)
+            spec.texture = WallpaperTexture.Kind(rawValue: key).map { .init($0, depth: clamp(values[0]), size: size) }
+        }
         if let midAt {
             guard let mid = doubles(before[(midAt + 1)...]), mid.count == 4 else { return nil }
             spec.mid = Oklch(mid[0], mid[1], mid[2])

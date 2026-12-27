@@ -13,7 +13,7 @@ enum PaneTile: Equatable {
         var spec: ColorWallpaper.Spec { .init(first: ColorWallpaper.parse(color) ?? ColorWallpaper.firstColor, gradient: true) }
     }
 
-    /// The colors of Android's `ColorWallpaper.SWATCHES`, each with its automatic darker bottom.
+    /// The colors of Android's `ColorWallpaper.SWATCHES`, each the middle of its automatic gradient.
     static let presets = [
         Preset(id: "ink", name: "Ink", color: "#1e1e1e"),
         Preset(id: "paper", name: "Paper", color: "#eeeeee"),
@@ -84,7 +84,9 @@ struct PaneValues: Codable, Equatable {
         var label: String { rawValue.capitalized }
 
         func color(in spec: ColorWallpaper.Spec) -> ColorWallpaper.Oklch {
-            switch self {
+            // An automatic gradient's three are its ends and its middle.
+            let spec = spec.chosen
+            return switch self {
             case .top: spec.first
             case .middle: spec.middle ?? ColorWallpaper.color(spec, at: spec.bias)
             case .bottom: spec.gradient ? spec.bottom : spec.first
@@ -151,6 +153,7 @@ struct PaneValues: Codable, Equatable {
         for well in Well.allCases where new(well.rawValue) {
             guard let color = color(well), !PaneColor(color).near(PaneColor(well.color(in: before))) else { continue }
             changed = true
+            kept.spec = kept.spec.chosen
             switch well {
             case .top: kept.spec.first = color
             case .middle:

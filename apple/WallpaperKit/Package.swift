@@ -6,7 +6,7 @@ let package = Package(
     platforms: [.macOS("26.0"), .iOS("26.0")],
     products: [.library(name: "WallpaperKit", targets: ["WallpaperKit"])],
     targets: [
-        .target(name: "WallpaperKit"),
+        .target(name: "WallpaperKit", resources: [.copy("Textures")]),
         .testTarget(name: "WallpaperKitTests", dependencies: ["WallpaperKit"]),
     ]
 )

@@ -1,12 +1,14 @@
 # Artifact Wallpaper
 
-Wallpapers made of color, gradients and washed photos, for Android and the Mac.
+Wallpapers made of color, gradients, textures they light, and washed photos, for Android, iPhone, iPad and the Mac.
 
 - `android/wallpaper-core`: the colors, washes and motion, in plain Kotlin.
 - `android/wallpaperkit`: the live wallpaper, what it keeps, and the sheet that edits it.
 - `android/app`: the standalone Android app, `com.artifact.wallpaper`.
-- `apple/WallpaperKit`: the Swift port of the colors and washes.
-- `apple/Wallpaper`: the Mac app and its wallpaper extension ([README](apple/Wallpaper/README.md)).
+- `apple/WallpaperKit`: the Swift port of the colors, textures and washes.
+- `apple/Wallpaper`: the Mac app and its wallpaper extension, and the iPhone and iPad app ([README](apple/Wallpaper/README.md)).
+- `tools/textures.py`: takes Damask's outlines, Linen's threads and Mosaic's shades from their pictures, and writes them into both kits.
+- `tools/shortcut.py`: builds and signs the shortcut the iPhone app carries.
 - `docs/plans`: why it is as it is.
 
 The Kotlin and the Swift draw the same picture. `android/wallpaper-core/src/test/resources/golden.json` holds both to it; after changing the drawing, write it again with `WALLPAPER_FIXTURE_WRITE=1 ./gradlew :wallpaper-core:test`.
@@ -17,6 +19,10 @@ The Kotlin and the Swift draw the same picture. `android/wallpaper-core/src/test
     cd apple/WallpaperKit && swift test
 
 Android needs JDK 21 and the SDK's platform 37.
+
+## Textures
+
+Every texture is drawn from shapes by `WallpaperSurface`, in the Kotlin and the Swift. To add one, draw it in both, add it to both `WallpaperTexture.Kind`s, then write the fixture again. A texture's key is kept with the wallpaper, so it can't be renamed later.
 
 ## Embedding
 

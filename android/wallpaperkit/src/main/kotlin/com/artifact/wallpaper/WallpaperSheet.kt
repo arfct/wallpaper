@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,7 +34,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -103,6 +103,7 @@ import com.artifact.wallpaper.core.ColorWallpaper
 import com.artifact.wallpaper.core.ColorWallpaper.Oklch
 import com.artifact.wallpaper.core.ColorWallpaper.Pick
 import com.artifact.wallpaper.core.PhotoWash
+import com.artifact.wallpaper.core.WallpaperTexture
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -111,20 +112,26 @@ import kotlinx.coroutines.withContext
 private fun p3Color(color: Oklch): Color = ColorWallpaper.p3(color).let { Color(it[0].toFloat(), it[1].toFloat(), it[2].toFloat(), 1f, ColorSpaces.DisplayP3) }
 
 /** The most height the preview and the picker share, and the least a short window brings it to. */
-private val HERO = 216.dp
-private val HERO_LEAST = 124.dp
+private val HERO = 248.dp
+private val HERO_LEAST = 140.dp
 
 /** What the sheet has above and below the preview, with the bars of the screen: a window shorter than this and [HERO] has a shorter preview. */
-private val AROUND = 288.dp
+private val AROUND = 232.dp
 
 /** What a photo's strength adds below the picker. */
 private val PHOTO_ROWS = 68.dp
+
+/** What a texture's depth and size add below the picker. */
+private val TEXTURE_ROWS = 116.dp
 
 /** The blends the sheet offers, in its menu's order. None and Soft overlay are gone from it; a wallpaper kept with either still reads. */
 private val BLENDS = listOf(PhotoWash.Blend.Tint, PhotoWash.Blend.Duotone, PhotoWash.Blend.Multiply, PhotoWash.Blend.Screen, PhotoWash.Blend.PhotoSoftLight, PhotoWash.Blend.Overlay, PhotoWash.Blend.Color)
 
 /** A thumb's width, and a strip's height. */
 private val THUMB = 28.dp
+
+/** Between the preview and its type, and the field and its hues, so the two rows line up. */
+private val PICKER_GAP = 10.dp
 
 /** The line round anything drawn in a chosen color, so white and black still have an edge on the sheet, light or dark. */
 @Composable
@@ -133,7 +140,7 @@ private fun edge(): Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1
 /** How the bottom color is chosen. */
 private enum class Second(val label: String, val letter: String?, val tag: String) {
     Solid("Solid", "S", "color-second-solid"),
-    Auto("Auto", "A", "color-second-auto"),
+    Auto("Auto", null, "color-second-auto"),
     Custom("Custom", null, "color-second-custom"),
 }
 
@@ -154,13 +161,16 @@ private fun pickerFor(color: Oklch, hue: Double): Picker = ColorWallpaper.pick(c
 /**
  * The wallpaper's color: a top color and a bottom one,
  * as a raking gradient. The bottom color is Solid (the top one again, so
- * the picture is one color), Auto (a darker shade of the top, bent as
- * Euclid bends it) or Custom (chosen).
+ * the picture is one color), Auto or Custom (chosen). Auto is Euclid's ramp
+ * a little lighter to a little darker than one color, which is its middle
+ * ([ColorWallpaper.Spec.auto]); turned to Custom it looks nearly the same, as three
+ * colors.
  *
  * The preview is the wallpaper itself, drawn small in Display P3 with its
  * noise. The two colors are the two dots on it, the bottom one lettered S
- * or A while it follows the top; a tap on its top or bottom takes that
- * color to the picker beside it, and the bottom brings up its three ways.
+ * while it follows the top, and Auto's one color is a dot in the middle; a tap on its top or bottom takes that
+ * color to the picker beside it. The capsule under it chooses among the
+ * bottom's three ways ([TypeMenu]).
  * The picker is a field for one hue laid out as Okhsv, white at its top
  * left, the purest color at its top right and black along its bottom,
  * over a strip of hues, which moves the hue and keeps the thumb where it
@@ -181,6 +191,11 @@ private fun pickerFor(color: Oklch, hue: Double): Picker = ColorWallpaper.pick(c
  * The sheet has no handle and opens whole. In a short window the preview
  * and the picker are shorter, so nothing needs scrolling to.
  *
+ * A texture the colors light ([WallpaperTexture]) is the other choice in
+ * the photo's menu, and takes a photo's place. While there is one, the
+ * header has a menu of them where a photo has its blends, and sliders for
+ * its depth and size are under the picker.
+ *
  * It is up while [WallpaperEditor.start] is set. [container] is the sheet
  * it stands in, for an app with a sheet of its own.
  */
@@ -195,21 +210,30 @@ fun WallpaperSheet(
     var spec by remember { mutableStateOf(start.copy(wash = null)) }
     val photoMode = editor.photoMode
     val photo = editor.photo
+    // The texture, or the last one there was, which Texture brings back: Damask at first.
+    var lastTexture by remember { mutableStateOf(start.texture ?: WallpaperTexture.Texture(WallpaperTexture.Kind.Damask)) }
+    val texture = spec.texture ?: lastTexture
+    LaunchedEffect(spec.texture) { spec.texture?.let { lastTexture = it } }
+    // A photo takes the texture's place.
+    LaunchedEffect(photoMode) { if (photoMode) spec = spec.copy(texture = null) }
     // How the colors lie over the photo; each blend's strength is kept as it is left. A photo kept bare
-    // (no wash, or None) opens as the first blend at no strength, so it looks as it was; a new one gets the blend at its own.
+    // (no wash, or None) opens as the first blend at no strength, so it looks as it was.
     var wash by remember {
         val kept = start.wash?.takeIf { it.blend != PhotoWash.Blend.None }
-        mutableStateOf(kept ?: PhotoWash.Wash(BLENDS[0], if (photoMode && photo != null) 0.0 else BLENDS[0].amount))
+        mutableStateOf(kept ?: if (photoMode && photo != null) PhotoWash.Wash(BLENDS[0], 0.0) else PhotoWash.Wash(PhotoWash.Blend.Duotone))
     }
+    // Each photo picked starts as Duotone, whole.
+    val picks = remember { editor.picks }
+    LaunchedEffect(editor.picks) { if (editor.picks != picks) wash = PhotoWash.Wash(PhotoWash.Blend.Duotone) }
     val strengths = remember { mutableMapOf<PhotoWash.Blend, Double>().also { m -> start.wash?.let { m[it.blend] = it.amount } } }
     // A saturation kept from before the slider went stays as it was; the colors chosen are the way to change it now.
     val saturation = remember { start.wash?.saturation ?: 1.0 }
-    val look = if (photoMode) spec.copy(wash = wash.copy(saturation = saturation).takeUnless { it.bare }) else spec
+    val look = if (photoMode) spec.copy(texture = null, wash = wash.copy(saturation = saturation).takeUnless { it.bare }) else spec
     // Which color the picker moves: the top, the bottom, or the middle.
     var bottom by remember { mutableStateOf(false) }
     var middle by remember { mutableStateOf(false) }
-    // The last bottom color chosen, which Custom comes back to.
-    var custom by remember { mutableStateOf(start.second.takeIf { start.gradient }) }
+    // The colors Custom had when it was left, and the color it left in their place: Custom brings them back while that one is unchanged.
+    var left by remember { mutableStateOf<Pair<ColorWallpaper.Spec, Oklch>?>(null) }
     var picker by remember { mutableStateOf(pickerFor(start.first, start.first.h)) }
     fun show(next: ColorWallpaper.Spec, second: Boolean) {
         spec = next; bottom = second; middle = false
@@ -229,22 +253,27 @@ fun WallpaperSheet(
         picker = to
         val color = to.pick.color
         if (middle) spec = spec.copy(mid = color)
-        else if (bottom) { custom = color; spec = spec.copy(gradient = true, second = color) } else spec = spec.copy(first = color)
+        else if (bottom) spec = spec.copy(gradient = true, second = color) else spec = spec.copy(first = color)
     }
-    fun second(mode: Second) = show(
-        when (mode) {
-            Second.Solid -> spec.copy(gradient = false, second = null)
-            Second.Auto -> spec.copy(gradient = true, second = null)
-            Second.Custom -> spec.copy(gradient = true, second = custom ?: ColorWallpaper.darker(spec.first))
-        },
-        true,
-    )
+    fun second(mode: Second) {
+        val from = spec
+        if (mode == from.mode) return
+        val next = when (mode) {
+            Second.Solid -> from.copy(gradient = false, second = null, mid = null, bias = 0.5)
+            // Auto's one color is the middle of its gradient.
+            Second.Auto -> from.copy(first = if (from.mode == Second.Custom) ColorWallpaper.color(from, from.bias) else from.first, gradient = true, second = null, mid = null, bias = 0.5)
+            Second.Custom -> left?.takeIf { it.second == from.first }?.first?.let { from.copy(first = it.first, gradient = true, second = it.second, mid = it.mid, bias = it.bias) }
+                ?: if (from.auto) from.chosen else from.copy(gradient = true, second = from.bottom)
+        }
+        if (from.mode == Second.Custom) left = from to next.first
+        show(next, mode != Second.Auto)
+    }
     // The wallpaper behind the sheet shows the color as it changes, and goes back to the kept one when the sheet closes unset.
     // A photo not chosen yet shows the kept wallpaper meanwhile.
     LaunchedEffect(look, photoMode, photo) { if (!photoMode) OwnWallpaper.tryColor(look) else OwnWallpaper.tryLook(photo?.let { look }, photo) }
     DisposableEffect(Unit) { onDispose { OwnWallpaper.tryColor(null) } }
     val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
-    val hero = (window - AROUND - if (photoMode) PHOTO_ROWS else 0.dp).coerceIn(HERO_LEAST, HERO)
+    val hero = (window - AROUND - if (photoMode) PHOTO_ROWS else if (spec.texture != null) TEXTURE_ROWS else 0.dp).coerceIn(HERO_LEAST, HERO)
     val choosePhoto = { editor.pick(WallpaperSource.Photos) }
     container({ editor.close() }) {
         // Nothing here stretches or glows at the end of a scroll: the sheet fits, and scrolls only in a window too short for it.
@@ -252,12 +281,17 @@ fun WallpaperSheet(
             Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(top = 20.dp, bottom = 16.dp)) {
                 // The menus at the left, and Cancel and Apply at the right.
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    PhotoMenu(editor, photoMode && photo != null)
+                    ImageMenu(editor, photoMode && photo != null, spec.texture != null, { editor.removePhoto(); spec = spec.copy(texture = spec.texture ?: texture) }) {
+                        if (photoMode) editor.removePhoto() else spec = spec.copy(texture = null)
+                    }
                     AnimatedVisibility(photoMode && photo != null, Modifier.padding(start = 4.dp), enter = fadeIn(), exit = fadeOut()) {
                         BlendMenu(wash.blend) { blend ->
                             strengths[wash.blend] = wash.amount
                             wash = PhotoWash.Wash(blend, strengths[blend] ?: blend.amount)
                         }
+                    }
+                    AnimatedVisibility(!photoMode && spec.texture != null, Modifier.padding(start = 4.dp), enter = fadeIn(), exit = fadeOut()) {
+                        TextureMenu(texture.kind) { kind -> spec = spec.copy(texture = texture.copy(kind = kind)) }
                     }
                     Spacer(Modifier.width(4.dp))
                     EffectsMenu()
@@ -267,8 +301,12 @@ fun WallpaperSheet(
                     SheetButton(R.drawable.wallpaper_ic_check, "Apply", "color-set", on = true, enabled = !photoMode || photo != null, strong = true) { editor.keep(look, photoMode) }
                 }
                 Row(Modifier.padding(top = 16.dp).height(hero), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Preview(look, bottom, middle, hero, photo.takeIf { photoMode }, photoMode, choosePhoto, ::showMiddle, ::bias, { show(spec.copy(mid = null, bias = 0.5), true) }) { show(spec, it) }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val preview = hero - THUMB - PICKER_GAP
+                    Column(Modifier.width(IntrinsicSize.Min), verticalArrangement = Arrangement.spacedBy(PICKER_GAP)) {
+                        Preview(look, bottom, middle, preview, photo.takeIf { photoMode }, photoMode, choosePhoto, ::showMiddle, ::bias, { show(spec.copy(mid = null, bias = 0.5), true) }) { show(spec, it) }
+                        TypeMenu(spec.mode, Modifier.fillMaxWidth().height(THUMB), ::second)
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(PICKER_GAP)) {
                         Field(picker.pick, Modifier.weight(1f).fillMaxWidth()) { color -> move(Picker(picker.pick.h, ColorWallpaper.pick(color, picker.pick.h))) }
                         HueStrip(picker) { hue ->
                             val at = ColorWallpaper.hsv(picker.pick.color, picker.pick.h)
@@ -276,25 +314,33 @@ fun WallpaperSheet(
                         }
                     }
                 }
-                AnimatedVisibility(bottom, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                    Row(Modifier.padding(top = 16.dp).fillMaxWidth().clip(CircleShape).background(colors.onSurface.copy(alpha = 0.08f)).padding(3.dp).selectableGroup()) {
-                        Second.entries.forEach { mode -> Segment(mode.label, spec.mode == mode, mode.tag, Modifier.weight(1f)) { second(mode) } }
-                    }
-                }
                 AnimatedVisibility(photoMode, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                     Column(Modifier.padding(top = 16.dp)) {
-                        Row(Modifier.padding(top = 4.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Strength", Modifier.width(88.dp), style = MaterialTheme.typography.bodyMedium, color = colors.onSurface, maxLines = 1)
-                            Slider(
-                                value = wash.amount.toFloat(),
-                                onValueChange = { v -> wash = wash.copy(amount = v.toDouble()) },
-                                modifier = Modifier.weight(1f).testTag("wash-amount"),
-                            )
-                        }
+                        SliderRow("Strength", wash.amount, 0.0..1.0, "wash-amount") { wash = wash.copy(amount = it) }
+                    }
+                }
+                AnimatedVisibility(!photoMode && spec.texture != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                    Column(Modifier.padding(top = 16.dp)) {
+                        SliderRow("Depth", texture.depth, 0.0..1.0, "texture-depth") { v -> spec = spec.copy(texture = spec.texture?.copy(depth = v)) }
+                        SliderRow("Size", texture.size, WallpaperTexture.SIZE_MIN..WallpaperTexture.SIZE_MAX, "texture-size") { v -> spec = spec.copy(texture = spec.texture?.copy(size = v)) }
                     }
                 }
             }
         }
+    }
+}
+
+/** A slider under the picker, with its [name] at its left. */
+@Composable
+private fun SliderRow(name: String, value: Double, range: ClosedFloatingPointRange<Double>, tag: String, onChange: (Double) -> Unit) {
+    Row(Modifier.padding(top = 4.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(name, Modifier.width(88.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+        Slider(
+            value = value.toFloat(),
+            onValueChange = { onChange(it.toDouble()) },
+            modifier = Modifier.weight(1f).semantics { contentDescription = name }.testTag(tag),
+            valueRange = range.start.toFloat()..range.endInclusive.toFloat(),
+        )
     }
 }
 
@@ -305,16 +351,17 @@ private fun PlainSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.(
     ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), scrimColor = Color.Transparent, dragHandle = null, content = content)
 
 /**
- * The sheet's photo button: a menu of where a photo comes from (Choose
- * File, Choose Photo, Camera), and Remove while the sheet is on a photo
- * ([photo]), which it is tinted for.
+ * The sheet's image button: a menu of what the colors can lie on, a photo
+ * from one of its sources (Choose File, Choose Photo, Camera) or a
+ * texture, each in the other's place, and Remove while there is a
+ * [photo] or a [texture].
  */
 @Composable
-private fun PhotoMenu(editor: WallpaperEditor, photo: Boolean) {
+private fun ImageMenu(editor: WallpaperEditor, photo: Boolean, texture: Boolean, onTexture: () -> Unit, onRemove: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     Box {
-        SheetButton(R.drawable.wallpaper_ic_photo_library, "Photo", "wallpaper-photo", on = open) { open = true }
+        SheetButton(R.drawable.wallpaper_ic_photo_library, "Photo or texture", "wallpaper-photo", on = open) { open = true }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, shape = RoundedCornerShape(16.dp)) {
             listOf(WallpaperSource.Files to R.drawable.wallpaper_ic_folder, WallpaperSource.Photos to R.drawable.wallpaper_ic_photo, WallpaperSource.Camera to R.drawable.wallpaper_ic_camera).filter { it.first != WallpaperSource.Camera || OwnWallpaper.host.files != null }.forEach { (source, icon) ->
                 DropdownMenuItem(
@@ -324,10 +371,17 @@ private fun PhotoMenu(editor: WallpaperEditor, photo: Boolean) {
                     modifier = Modifier.testTag("photo-${source.name.lowercase()}"),
                 )
             }
-            if (photo) DropdownMenuItem(
+            DropdownMenuItem(
+                text = { Text("Add Texture") },
+                leadingIcon = { Icon(painterResource(R.drawable.wallpaper_ic_texture), contentDescription = null) },
+                trailingIcon = { if (texture) Icon(painterResource(R.drawable.wallpaper_ic_check), contentDescription = null) },
+                onClick = { open = false; onTexture() },
+                modifier = Modifier.testTag("photo-texture").semantics { selected = texture },
+            )
+            if (photo || texture) DropdownMenuItem(
                 text = { Text("Remove", color = colors.error) },
                 leadingIcon = { Icon(painterResource(R.drawable.wallpaper_ic_delete), contentDescription = null, tint = colors.error) },
-                onClick = { open = false; editor.removePhoto() },
+                onClick = { open = false; onRemove() },
                 modifier = Modifier.testTag("photo-remove"),
             )
         }
@@ -388,6 +442,25 @@ private fun BlendMenu(selected: PhotoWash.Blend, onChoose: (PhotoWash.Blend) -> 
     }
 }
 
+/** The surface the colors light, while there is one: a menu of [WallpaperTexture.Kind], the one in use checked. Another keeps its depth and size. */
+@Composable
+private fun TextureMenu(selected: WallpaperTexture.Kind, onChoose: (WallpaperTexture.Kind) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        SheetButton(R.drawable.wallpaper_ic_texture, "Texture: ${selected.label}", "wallpaper-texture", on = open) { open = true }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, shape = RoundedCornerShape(16.dp)) {
+            WallpaperTexture.Kind.entries.forEach { kind ->
+                DropdownMenuItem(
+                    text = { Text(kind.label) },
+                    trailingIcon = { if (kind == selected) Icon(painterResource(R.drawable.wallpaper_ic_check), contentDescription = null) },
+                    onClick = { open = false; onChoose(kind) },
+                    modifier = Modifier.testTag("texture-${kind.key}").semantics { this.selected = kind == selected },
+                )
+            }
+        }
+    }
+}
+
 /**
  * A round 48 dp button with [icon], filled with the accent's container
  * color while [on], or with the accent itself when [strong]; dimmed
@@ -407,17 +480,35 @@ private fun SheetButton(icon: Int, label: String, tag: String, on: Boolean, enab
     }
 }
 
-/** One of the bottom color's three ways. */
+/**
+ * The gradient's type under its preview: a capsule as tall as the hue
+ * strip beside it, with a menu of the bottom color's three ways.
+ */
 @Composable
-private fun Segment(label: String, selected: Boolean, tag: String, modifier: Modifier, onClick: () -> Unit) {
+private fun TypeMenu(selected: Second, modifier: Modifier, onChoose: (Second) -> Unit) {
+    var open by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
-    Box(
-        modifier.clip(CircleShape).background(if (selected) colors.surface else Color.Transparent)
-            .selectable(selected, role = Role.RadioButton, onClick = onClick)
-            .heightIn(min = 34.dp).testTag(tag),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(label, color = if (selected) colors.onSurface else colors.onSurfaceVariant, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+    Box(modifier) {
+        Row(
+            Modifier.fillMaxSize().clip(CircleShape).background(colors.onSurface.copy(alpha = 0.08f))
+                .clickable(role = Role.DropdownList, onClickLabel = "Change the bottom color") { open = true }
+                .semantics { contentDescription = "Bottom color: ${selected.label}" }.testTag("color-type")
+                .padding(start = 10.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(selected.label, Modifier.weight(1f), color = colors.onSurface, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+            Icon(painterResource(R.drawable.wallpaper_ic_expand), contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, shape = RoundedCornerShape(16.dp)) {
+            Second.entries.forEach { mode ->
+                DropdownMenuItem(
+                    text = { Text(mode.label) },
+                    trailingIcon = { if (mode == selected) Icon(painterResource(R.drawable.wallpaper_ic_check), contentDescription = null) },
+                    onClick = { open = false; onChoose(mode) },
+                    modifier = Modifier.testTag(mode.tag).semantics { this.selected = mode == selected },
+                )
+            }
+        }
     }
 }
 
@@ -453,7 +544,7 @@ private fun Preview(
     var last by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     val picture by produceState(last, spec, wPx, hPx, photo, photoMode) {
         value = withContext(Dispatchers.Default) {
-            if (!photoMode) OwnWallpaper.render(spec, wPx, hPx) else photo?.let { OwnWallpaper.washed(it, spec, wPx, hPx) }
+            if (!photoMode) OwnWallpaper.render(spec, wPx, hPx, wPx * metrics.density.toDouble() / metrics.widthPixels.coerceAtLeast(1)) else photo?.let { OwnWallpaper.washed(it, spec, wPx, hPx) }
         }
         last = value
     }
@@ -472,7 +563,8 @@ private fun Preview(
     }
     Box(Modifier.size(width, height).clip(shape).background(if (photoMode) colors.onSurface.copy(alpha = 0.06f) else p3Color(spec.first)).border(1.dp, edge(), shape).testTag("color-preview")) {
         picture?.let { Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize()) }
-        Column(Modifier.fillMaxSize()) {
+        if (mode == Second.Auto) Stop(spec.first, "Color", true, null, Alignment.Center, "color-auto", Modifier.fillMaxSize()) { onChoose(false) }
+        else Column(Modifier.fillMaxSize()) {
             Stop(spec.first, "Top color", !bottom, null, Alignment.TopCenter, "color-top", Modifier.weight(1f)) { onChoose(false) }
             Stop(spec.below, "Bottom color, ${mode.label.lowercase()}", bottom, mode.letter, Alignment.BottomCenter, "color-bottom", Modifier.weight(1f)) { onChoose(true) }
         }
@@ -547,7 +639,7 @@ private fun MidStop(spec: ColorWallpaper.Spec, selected: Boolean, height: Dp, mo
     }
 }
 
-/** One of the picture's two colors on the preview: half of it to tap, and a dot at its end, with [letter] in it. */
+/** One of the picture's colors on the preview: its part of it to tap, and a dot [at] its place there, with [letter] in it. */
 @Composable
 private fun Stop(color: Oklch, name: String, selected: Boolean, letter: String?, at: Alignment, tag: String, modifier: Modifier, onClick: () -> Unit) {
     val size by animateDpAsState(if (selected) 30.dp else 22.dp, label = "stop")
