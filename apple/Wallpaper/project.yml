@@ -1,0 +1,57 @@
+name: QuicksilverWallpaper
+options: {bundleIdPrefix: com.artifact, deploymentTarget: {macOS: "26.0"}}
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "Apple Development"
+    DEVELOPMENT_TEAM: TVA9Z8LD95
+    ENABLE_HARDENED_RUNTIME: YES
+    MARKETING_VERSION: "0.2"
+    CURRENT_PROJECT_VERSION: "2"
+packages:
+  WallpaperKit: {path: ../WallpaperKit}
+targets:
+  QuicksilverWallpaper:
+    type: application
+    platform: macOS
+    sources: [App, Shared, Quicksilver.icon]
+    settings:
+      base:
+        PRODUCT_NAME: Quicksilver Wallpaper
+        PRODUCT_MODULE_NAME: QuicksilverWallpaper
+        PRODUCT_BUNDLE_IDENTIFIER: com.artifact.quicksilver.wallpaper
+        CODE_SIGN_ENTITLEMENTS: App/App.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: Quicksilver
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Quicksilver Wallpaper
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        LSApplicationCategoryType: public.app-category.utilities
+        LSUIElement: true
+    dependencies:
+      - {target: WallpaperExtension, embed: true}
+      - {package: WallpaperKit, product: WallpaperKit}
+  WallpaperExtension:
+    type: extensionkit-extension
+    platform: macOS
+    sources: [{path: Extension, excludes: [LICENSE-Aerial]}, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.artifact.quicksilver.wallpaper.extension
+        CODE_SIGN_ENTITLEMENTS: Extension/Extension.entitlements
+        SWIFT_OBJC_BRIDGING_HEADER: Extension/Bridging.h
+    info:
+      path: Extension/Info.plist
+      properties:
+        CFBundleDisplayName: Quicksilver
+        CFBundlePackageType: XPC!
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        EXAppExtensionAttributes: {EXExtensionPointIdentifier: com.apple.wallpaper}
+    dependencies:
+      - {package: WallpaperKit, product: WallpaperKit}
