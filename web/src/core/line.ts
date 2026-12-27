@@ -2,7 +2,7 @@
  * A wallpaper as one line, the one Android and the Apple apps keep: `solid` or
  * `gradient`, the colors as L C H, then `mid` with its L C H and bias, then
  * `texture` with its key, depth and size, then `curve` with its axis and amount
- * (only here so far), then `wash` with its blend, amount,
+ * (Android doesn't have it), then `wash` with its blend, amount,
  * and saturation where it is not 1.
  */
 

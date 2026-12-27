@@ -1,4 +1,4 @@
-/** The curve and the lightboxes, which only the web version has so far. */
+/** The curve and the lightboxes, which Android doesn't have. */
 import { expect, test } from 'vitest';
 import { render, type Spec } from '../src/core/color';
 import { AXES, bendOf, type Curve, lay, meets, needs, type Spot, sheet } from '../src/core/curve';

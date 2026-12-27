@@ -91,11 +91,9 @@ final class WallpaperEditorModel {
         }
     }
 
-    /// The light colors, with the texture both sides share.
+    /// The light colors, with the surface both sides share.
     private var lightSpec: ColorWallpaper.Spec {
-        guard var light else { return spec }
-        light.texture = spec.texture
-        return light
+        light?.surfaced(as: spec) ?? spec
     }
 
     private var dark: WallpaperStore.Dark {
@@ -109,9 +107,7 @@ final class WallpaperEditorModel {
     }
 
     private func colorsOnly(_ spec: ColorWallpaper.Spec) -> ColorWallpaper.Spec {
-        var spec = spec
-        spec.texture = nil
-        return spec
+        spec.surfaced(as: nil)
     }
 
     private func open(_ next: ColorWallpaper.Spec) {
@@ -264,18 +260,39 @@ final class WallpaperEditorModel {
     /// The texture's kind; another keeps the depth and size there are.
     var texture: WallpaperTexture.Kind {
         get { (spec.texture ?? lastTexture).kind }
-        set { spec.texture?.kind = newValue }
+        set {
+            spec.texture?.kind = newValue
+            spec.reflect = newValue.shine
+        }
     }
 
     /// Puts a texture in the photo's place.
     func addTexture() {
         if photo != nil { removePhoto() }
-        if spec.texture == nil { spec.texture = lastTexture }
+        guard spec.texture == nil else { return }
+        spec.texture = lastTexture
+        spec.reflect = lastTexture.kind.shine
     }
 
     func removeTexture() {
         if let texture = spec.texture { lastTexture = texture }
-        spec.texture = nil
+        (spec.texture, spec.reflect) = (nil, nil)
+    }
+
+    /// The way the sheet bends, by as much as it did; nil is flat.
+    var axis: WallpaperCurve.Axis? {
+        get { spec.curve?.axis }
+        set { spec.curve = newValue.map { .init($0, amount: spec.curve?.amount ?? 0.5) } }
+    }
+
+    var bend: Double {
+        get { spec.curve?.amount ?? 0 }
+        set { spec.curve?.amount = newValue }
+    }
+
+    var reflect: Double {
+        get { spec.reflect ?? 0 }
+        set { spec.reflect = newValue }
     }
 
     var depth: Double {

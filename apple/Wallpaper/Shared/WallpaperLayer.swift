@@ -7,16 +7,15 @@ import UIKit
 
 /// Draws the wallpaper, on the desktop and in the app's preview. A still one
 /// is the kit's picture. A moving one is a gradient Core Animation runs in
-/// the window server. A texture on a moving one is two more gradients over
-/// it, of the lit colors and the shaded ones, each seen through the slopes
-/// that face that way. Main queue only.
+/// the window server. A surface on a moving one is more gradients over it,
+/// each seen through one of the kit's masks. Main queue only.
 final class WallpaperLayer {
     let root = CALayer()
     private let gradient = CAGradientLayer()
-    private let lit = CAGradientLayer()
-    private let shade = CAGradientLayer()
+    /// One for each of `WallpaperTexture.Masks`, in its order.
+    private let covers = (0..<5).map { _ in CAGradientLayer() }
     private let picture = CALayer()
-    private var moving: [CAGradientLayer] { [gradient, lit, shade] }
+    private var moving: [CAGradientLayer] { [gradient] + covers }
     /// What the masks were last drawn for.
     private var masked: Masks?
 
@@ -44,7 +43,7 @@ final class WallpaperLayer {
     init() {
         root.masksToBounds = true
         for layer in moving { root.addSublayer(layer) }
-        for layer in [lit, shade] {
+        for layer in covers {
             layer.isHidden = true
             layer.mask = CALayer()
         }
@@ -76,12 +75,23 @@ final class WallpaperLayer {
         }
         let phase = moves ? (CACurrentMediaTime() / kept.seconds).truncatingRemainder(dividingBy: 1) : 0
         let (w, h) = (max(Int(size.width * scale), 1), max(Int(size.height * scale), 1))
-        let light = WallpaperTexture.Light(kept.spec)
-        let ramps: [(CAGradientLayer, (Double) -> ColorWallpaper.Oklch)] = [(gradient, { ColorWallpaper.color(kept.spec, at: $0) })]
-            + (moves && kept.spec.texture != nil ? [(lit, light.lit), (shade, light.shade)] : [])
+        let spec = kept.spec
+        let light = WallpaperTexture.Light(spec)
+        let reach = WallpaperTexture.reach(spec)
+        let covered = moves && (spec.texture != nil || spec.curve != nil || reach > 0)
+        var ramps: [(CAGradientLayer, (Double) -> ColorWallpaper.Oklch)] = [(gradient, { ColorWallpaper.color(spec, at: $0) })]
+        if covered {
+            ramps += zip(covers, [
+                { ColorWallpaper.color(spec, at: min(max($0 + reach, 0), 1)) },
+                { ColorWallpaper.color(spec, at: min(max($0 - reach, 0), 1)) },
+                light.shade, light.lit, light.lit,
+            ])
+            // The lightboxes' three have nothing to show without one.
+            if reach == 0 { ramps = [ramps[0], ramps[3], ramps[4]] }
+        }
         for (layer, ramp) in ramps { layer.colors = Self.colors(kept, ramp, phase: phase, moves: moves) }
         picture.isHidden = moves
-        if ramps.count == 1 { mask(nil, turn) } else { mask(Masks(spec: kept.spec, width: w, height: h), turn) }
+        mask(covered ? Masks(spec: spec, width: w, height: h) : nil, turn)
         if moves {
             if fading { Self.fade(root) }
             fading = false
@@ -122,12 +132,12 @@ final class WallpaperLayer {
         layer.add(fade, forKey: "fade")
     }
 
-    /// Draws the lit and shaded layers' masks where they changed. The last ones stay until then, and nil hides both layers.
+    /// Draws the covers' masks where they changed. The last ones stay until then, and nil hides them all.
     private func mask(_ masks: Masks?, _ turn: Int) {
         guard masks != masked else { return }
         guard let masks else {
             masked = nil
-            for layer in [lit, shade] {
+            for layer in covers {
                 layer.isHidden = true
                 layer.mask?.contents = nil
             }
@@ -136,14 +146,14 @@ final class WallpaperLayer {
         Self.queue.async { [weak self] in
             guard DispatchQueue.main.sync(execute: { self?.drawing == turn }),
                   let drawn = WallpaperTexture.masks(masks.spec, width: masks.width, height: masks.height, unit: WallpaperPicture.unit(masks.width, masks.height)) else { return }
-            let images = [drawn.lit, drawn.shade].map { WallpaperPicture.mask($0, width: masks.width, height: masks.height) }
+            let images = [drawn.below, drawn.above, drawn.shade, drawn.lit, drawn.box].map { $0.isEmpty ? nil : WallpaperPicture.mask($0, width: masks.width, height: masks.height) }
             DispatchQueue.main.async {
                 guard let self, self.drawing == turn else { return }
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
-                for (layer, image) in zip([self.lit, self.shade], images) {
+                for (layer, image) in zip(self.covers, images) {
                     layer.mask?.contents = image
-                    layer.isHidden = false
+                    layer.isHidden = image == nil
                 }
                 self.masked = masks
                 CATransaction.commit()
@@ -153,7 +163,8 @@ final class WallpaperLayer {
     }
 
     static func still(_ kept: WallpaperStore.Kept, width: Int, height: Int) -> CGImage? {
-        WallpaperPicture.draw(kept.spec, photo: kept.photo.flatMap { WallpaperPicture.photo($0, covering: max(width, height)) }, dims: kept.dims, width: width, height: height)
+        let needs = WallpaperCurve.needs(kept.spec.curve, width: width, height: height)
+        return WallpaperPicture.draw(kept.spec, photo: kept.photo.flatMap { WallpaperPicture.photo($0, covering: max(needs.width, needs.height)) }, dims: kept.dims, width: width, height: height)
     }
 
     /// The colors from top to bottom, `phase` of the way round the motion.

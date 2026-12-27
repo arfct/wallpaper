@@ -18,7 +18,7 @@ enum WallpaperStore {
     /// The colors in Dark Mode: worked out from the light ones, the light ones themselves, or others.
     enum Dark: Equatable {
         case auto, same
-        /// Its colors only: the texture and wash are the light ones'.
+        /// Its colors only: the surface and wash are the light ones'.
         case custom(ColorWallpaper.Spec)
 
         fileprivate init(kept: String?) {
@@ -52,8 +52,8 @@ enum WallpaperStore {
             case .same: break
             case .auto: if photo == nil { shown.spec = spec.dark } else { shown.dims = true }
             case .custom(let colors):
-                shown.spec = colors
-                (shown.spec.texture, shown.spec.wash) = (spec.texture, spec.wash)
+                shown.spec = colors.surfaced(as: spec)
+                shown.spec.wash = spec.wash
             }
             return shown
         }

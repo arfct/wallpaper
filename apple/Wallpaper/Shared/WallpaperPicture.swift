@@ -44,17 +44,20 @@ enum WallpaperPicture {
     /// The wallpaper at `width` by `height`: the colors, or the photo, scaled to cover and centered, washed with them and, with `dims`, darkened.
     static func draw(_ spec: ColorWallpaper.Spec, photo: CGImage?, dims: Bool = false, width w: Int, height h: Int) -> CGImage? {
         guard let photo else { return image(ColorWallpaper.render(spec, width: w, height: h, unit: unit(w, h)), width: w, height: h) }
-        var pixels = [UInt8](repeating: 255, count: w * h * 4)
+        // A bent photo is laid on its sheet from a larger one.
+        let (pw, ph) = WallpaperCurve.needs(spec.curve, width: w, height: h)
+        var pixels = [UInt8](repeating: 255, count: pw * ph * 4)
         let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
-            guard let context = CGContext(data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: p3, bitmapInfo: layout.rawValue) else { return false }
+            guard let context = CGContext(data: buffer.baseAddress, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: pw * 4, space: p3, bitmapInfo: layout.rawValue) else { return false }
             context.interpolationQuality = .high
-            let scale = max(CGFloat(w) / CGFloat(photo.width), CGFloat(h) / CGFloat(photo.height))
+            let scale = max(CGFloat(pw) / CGFloat(photo.width), CGFloat(ph) / CGFloat(photo.height))
             let size = CGSize(width: CGFloat(photo.width) * scale, height: CGFloat(photo.height) * scale)
-            context.draw(photo, in: CGRect(x: (CGFloat(w) - size.width) / 2, y: (CGFloat(h) - size.height) / 2, width: size.width, height: size.height))
+            context.draw(photo, in: CGRect(x: (CGFloat(pw) - size.width) / 2, y: (CGFloat(ph) - size.height) / 2, width: size.width, height: size.height))
             return true
         }
         guard drawn else { return nil }
-        var washed = PhotoWash.apply(pixels, width: w, height: h, spec: spec)
+        let laid = WallpaperCurve.lay(pixels, spec.curve, width: w, height: h)
+        var washed = WallpaperCurve.shine(PhotoWash.apply(laid, width: w, height: h, spec: spec), spec, width: w, height: h)
         if dims { for i in washed.indices where i & 3 != 3 { washed[i] = UInt8(Int(washed[i]) * 55 / 100) } }
         return image(washed, width: w, height: h)
     }
