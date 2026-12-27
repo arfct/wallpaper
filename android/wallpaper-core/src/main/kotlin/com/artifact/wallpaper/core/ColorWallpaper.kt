@@ -33,7 +33,8 @@ object ColorWallpaper {
      * automatic darker shade ([darker]) when null. A chosen [second] can
      * have a [mid] color, which the gradient passes through [bias] of the
      * way down ([color]). With a [wash] it is drawn over the kept photo as
-     * that wash says ([PhotoWash]), not in place of it.
+     * that wash says ([PhotoWash]), not in place of it. A [texture] is lit by
+     * the color or gradient ([WallpaperTexture]); a photo has none.
      */
     data class Spec(
         val first: Oklch,
@@ -42,6 +43,7 @@ object ColorWallpaper {
         val wash: PhotoWash.Wash? = null,
         val mid: Oklch? = null,
         val bias: Double = 0.5,
+        val texture: WallpaperTexture.Texture? = null,
     ) {
         val bottom: Oklch get() = second ?: darker(first)
 
@@ -397,17 +399,21 @@ object ColorWallpaper {
         return (1.0 - up).coerceIn(0.0, 1.0)
     }
 
+    /** The pixels to a dp taken for a picture [w] by [h] of a screen no one has described: a phone's 400 dp across, or a display's 720 down. */
+    fun unit(w: Int, h: Int): Double = if (w > h) h / 720.0 else w / 400.0
+
     /** Steps of the gradient computed in OKLCH; between them it is linear in P3's channels, well under one 8-bit step. */
     const val STEPS = 1024
 
     /**
      * The picture, [w] by [h], as Display P3 pixels: four bytes each, red,
      * green, blue and 255, as a bitmap's memory holds them. [seed] fixes
-     * the noise.
+     * the noise. [unit] is the picture's pixels to a dp of the screen it is
+     * a picture of, which sizes a texture.
      */
-    fun render(spec: Spec, w: Int, h: Int, seed: Long = 1L): ByteArray {
+    fun render(spec: Spec, w: Int, h: Int, seed: Long = 1L, unit: Double = unit(w, h)): ByteArray {
         val out = ByteArray(w * h * 4)
-        if (!spec.gradient) {
+        if (!spec.gradient && spec.texture == null) {
             val c = p3(spec.first)
             val r = (c[0] * 255).roundToInt().toByte(); val g = (c[1] * 255).roundToInt().toByte(); val b = (c[2] * 255).roundToInt().toByte()
             var p = 0
@@ -424,6 +430,8 @@ object ColorWallpaper {
         var state = seed xor 0x5DEECE66DL
         if (state == 0L) state = 1L
         val noise = NOISE.toFloat()
+        val painter = spec.texture?.let { WallpaperTexture.Painter(spec, it, w, unit, 255f) }
+        val color = FloatArray(3)
         var p = 0
         for (y in 0 until h) {
             val fromBottom = h - (y + 0.5)
@@ -431,11 +439,13 @@ object ColorWallpaper {
                 val t = (1.0 - (fromBottom - sags[x]) / h).coerceIn(0.0, 1.0) * STEPS
                 val i = t.toInt().coerceAtMost(STEPS - 1)
                 val f = (t - i).toFloat()
+                for (k in 0..2) color[k] = lut[i * 3 + k] + (lut[(i + 1) * 3 + k] - lut[i * 3 + k]) * f
+                painter?.paint(color, x, y, t / STEPS)
                 for (k in 0..2) {
                     // xorshift64: a fresh number for each channel, so the noise is a different color at every pixel.
                     state = state xor (state shl 13); state = state xor (state ushr 7); state = state xor (state shl 17)
                     val n = ((state ushr 40).toFloat() / (1 shl 24) - 0.5f) * noise
-                    val v = lut[i * 3 + k] + (lut[(i + 1) * 3 + k] - lut[i * 3 + k]) * f + n
+                    val v = color[k] + n
                     out[p++] = (v + 0.5f).toInt().coerceIn(0, 255).toByte()
                 }
                 out[p++] = -1
@@ -470,10 +480,10 @@ object ColorWallpaper {
      * 10-bit screen shows a gradient with no bands, and one that keeps
      * 8 bits still gets one step of noise to break them.
      */
-    fun renderDeep(spec: Spec, w: Int, h: Int, seed: Long = 1L): IntArray {
+    fun renderDeep(spec: Spec, w: Int, h: Int, seed: Long = 1L, unit: Double = unit(w, h)): IntArray {
         val out = IntArray(w * h)
         fun pack(r: Int, g: Int, b: Int) = r or (g shl 10) or (b shl 20) or (3 shl 30)
-        if (!spec.gradient) {
+        if (!spec.gradient && spec.texture == null) {
             val c = p3(spec.first)
             out.fill(pack((c[0] * 1023).roundToInt(), (c[1] * 1023).roundToInt(), (c[2] * 1023).roundToInt()))
             return out
@@ -488,6 +498,8 @@ object ColorWallpaper {
         var state = seed xor 0x5DEECE66DL
         if (state == 0L) state = 1L
         val noise = DEEP_NOISE.toFloat()
+        val painter = spec.texture?.let { WallpaperTexture.Painter(spec, it, w, unit, 1023f) }
+        val color = FloatArray(3)
         val channel = IntArray(3)
         for (y in 0 until h) {
             val fromBottom = h - (y + 0.5)
@@ -495,13 +507,15 @@ object ColorWallpaper {
                 val t = (1.0 - (fromBottom - sags[x]) / h).coerceIn(0.0, 1.0) * STEPS
                 val i = t.toInt().coerceAtMost(STEPS - 1)
                 val f = (t - i).toFloat()
+                for (k in 0..2) color[k] = lut[i * 3 + k] + (lut[(i + 1) * 3 + k] - lut[i * 3 + k]) * f
+                painter?.paint(color, x, y, t / STEPS)
                 for (k in 0..2) {
                     state = state xor (state shl 13); state = state xor (state ushr 7); state = state xor (state shl 17)
                     // Two even numbers from one draw's two halves: their sum is triangular.
                     val a = ((state ushr 40) and 0xFFFFFF).toFloat() / (1 shl 24)
                     val b = ((state ushr 16) and 0xFFFFFF).toFloat() / (1 shl 24)
                     val n = (a + b - 1f) * noise
-                    val v = lut[i * 3 + k] + (lut[(i + 1) * 3 + k] - lut[i * 3 + k]) * f + n
+                    val v = color[k] + n
                     channel[k] = (v + 0.5f).toInt().coerceIn(0, 1023)
                 }
                 out[y * w + x] = pack(channel[0], channel[1], channel[2])
@@ -516,24 +530,35 @@ object ColorWallpaper {
 
     /**
      * The spec as one line: `solid` or `gradient`, then the colors as
-     * L C H, then for a middle color `mid`, its L C H and its bias, then for a wash over the photo `wash`, its blend's key, its
-     * amount, and its saturation where it is not 1.
+     * L C H, then for a middle color `mid`, its L C H and its bias, then for a
+     * texture `texture`, its key, its depth and its size, then for a wash over
+     * the photo `wash`, its blend's key, its amount, and its saturation where
+     * it is not 1.
      */
     fun write(spec: Spec): String = buildString {
         append(if (spec.gradient) "gradient" else "solid")
         append(' ').append(lch(spec.first))
         spec.second?.let { append(' ').append(lch(it)) }
         spec.mid?.takeIf { spec.second != null }?.let { append(" mid ").append(lch(it)).append(' ').append("%.3f".format(java.util.Locale.ROOT, spec.bias)) }
+        spec.texture?.let { append(" texture ").append(it.kind.key).append(' ').append("%.3f %.3f".format(java.util.Locale.ROOT, it.depth, it.size)) }
         spec.wash?.let {
             append(" wash ").append(it.blend.key).append(' ').append("%.3f".format(java.util.Locale.ROOT, it.amount))
             if (it.saturation != 1.0) append(' ').append("%.3f".format(java.util.Locale.ROOT, it.saturation))
         }
     }
 
+    /** The spec a line keeps; null when it isn't one. A texture this version doesn't know is left out, and its colors kept. */
     fun read(text: String): Spec? = runCatching {
         val all = text.trim().split(Regex("\\s+"))
         val at = all.indexOf("wash")
-        val before = if (at < 0) all else all.subList(0, at)
+        val colored = if (at < 0) all else all.subList(0, at)
+        val textureAt = colored.indexOf("texture")
+        val before = if (textureAt < 0) colored else colored.subList(0, textureAt)
+        val texture = if (textureAt < 0) null else {
+            val parts = colored.drop(textureAt + 1).also { if (it.size != 3) return null }
+            val depth = parts[1].toDouble().coerceIn(0.0, 1.0); val size = parts[2].toDouble().coerceIn(WallpaperTexture.SIZE_MIN, WallpaperTexture.SIZE_MAX)
+            WallpaperTexture.Kind.entries.firstOrNull { it.key == parts[0] }?.let { WallpaperTexture.Texture(it, depth, size) }
+        }
         val midAt = before.indexOf("mid")
         val parts = if (midAt < 0) before else before.subList(0, midAt)
         val midNumbers = if (midAt < 0) null else before.drop(midAt + 1).map { it.toDouble() }.also { if (it.size != 4) return null }
@@ -550,7 +575,7 @@ object ColorWallpaper {
         if (numbers.size != 3 && numbers.size != 6) return null
         Spec(
             Oklch(numbers[0], numbers[1], numbers[2]), gradient, if (numbers.size == 6) Oklch(numbers[3], numbers[4], numbers[5]) else null, wash,
-            midNumbers?.let { Oklch(it[0], it[1], it[2]) }, midNumbers?.get(3)?.coerceIn(BIAS_MIN, BIAS_MAX) ?: 0.5,
+            midNumbers?.let { Oklch(it[0], it[1], it[2]) }, midNumbers?.get(3)?.coerceIn(BIAS_MIN, BIAS_MAX) ?: 0.5, texture,
         )
     }.getOrNull()
 

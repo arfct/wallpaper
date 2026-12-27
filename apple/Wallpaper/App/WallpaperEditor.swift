@@ -49,6 +49,7 @@ final class WallpaperEditorModel {
     var look: ColorWallpaper.Spec {
         var look = spec
         look.wash = photo == nil ? nil : wash
+        if photo != nil { look.texture = nil }
         return look
     }
 
@@ -130,6 +131,25 @@ final class WallpaperEditorModel {
         choose(.bottom)
     }
 
+    /// The texture's kind; another keeps the depth and size there are.
+    var texture: WallpaperTexture.Kind? {
+        get { spec.texture?.kind }
+        set {
+            guard let newValue else { spec.texture = nil; return }
+            if spec.texture == nil { spec.texture = .init(newValue) } else { spec.texture?.kind = newValue }
+        }
+    }
+
+    var depth: Double {
+        get { spec.texture?.depth ?? 0 }
+        set { spec.texture?.depth = newValue }
+    }
+
+    var size: Double {
+        get { spec.texture?.size ?? 1 }
+        set { spec.texture?.size = newValue }
+    }
+
     var blend: PhotoWash.Blend {
         get { wash.blend }
         set {
@@ -193,6 +213,27 @@ struct WallpaperEditor: View {
                     }
                     .pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
+                if model.photo == nil {
+                    GridRow {
+                        Text("Texture")
+                        Picker("Texture", selection: $model.texture) {
+                            Text("None").tag(WallpaperTexture.Kind?.none)
+                            Divider()
+                            ForEach(WallpaperTexture.Kind.allCases, id: \.self) { Text($0.label).tag(Optional($0)) }
+                        }
+                        .labelsHidden().fixedSize()
+                    }
+                    if model.texture != nil {
+                        GridRow {
+                            Text("Depth")
+                            slider("Depth", $model.depth, in: 0...1)
+                        }
+                        GridRow {
+                            Text("Size")
+                            slider("Size", $model.size, in: WallpaperTexture.sizeRange)
+                        }
+                    }
+                }
                 GridRow {
                     Text("Photo")
                     HStack {
@@ -208,10 +249,7 @@ struct WallpaperEditor: View {
                                 ForEach(offered, id: \.self) { Text($0.label) }
                             }
                             .labelsHidden().fixedSize()
-                            Slider(value: $model.strength, in: 0...1) { Text("Strength") }
-                                .labelsHidden().frame(width: 200)
-                            Text(model.strength, format: .percent.precision(.fractionLength(0)))
-                                .monospacedDigit().foregroundStyle(.secondary).lineLimit(1).frame(width: 44, alignment: .trailing)
+                            slider("Strength", $model.strength, in: 0...1)
                         }
                     }
                 }
@@ -263,6 +301,14 @@ struct WallpaperEditor: View {
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                 model.load(try Data(contentsOf: url))
             } catch { model.problem = error.localizedDescription }
+        }
+    }
+
+    private func slider(_ name: String, _ value: Binding<Double>, in range: ClosedRange<Double>) -> some View {
+        HStack(spacing: 12) {
+            Slider(value: value, in: range) { Text(name) }.labelsHidden().frame(width: 200)
+            Text(value.wrappedValue, format: .percent.precision(.fractionLength(0)))
+                .monospacedDigit().foregroundStyle(.secondary).lineLimit(1).frame(width: 44, alignment: .trailing)
         }
     }
 

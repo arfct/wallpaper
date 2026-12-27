@@ -14,6 +14,17 @@ enum WallpaperPicture {
         return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4, space: p3, bitmapInfo: layout, provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 
+    /// The pixels that size a texture: a display is 720 across its short side whatever its points, so a small picture of it has the same pattern.
+    static func unit(_ w: Int, _ h: Int) -> Double { Double(min(w, h)) / 720 }
+
+    /// One byte a pixel, 0 to 255, as a layer's mask.
+    static func mask(_ alpha: [UInt8], width: Int, height: Int) -> CGImage? {
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue),
+              let data = context.data else { return nil }
+        alpha.withUnsafeBytes { data.copyMemory(from: $0.baseAddress!, byteCount: width * height) }
+        return context.makeImage()
+    }
+
     /// A photo file's picture, turned upright. Twice `side`, so a photo of another shape than the display still covers it.
     static func photo(_ data: Data, covering side: Int) -> CGImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
@@ -26,7 +37,7 @@ enum WallpaperPicture {
 
     /// The wallpaper at `width` by `height`: the colors, or the photo, scaled to cover and centered, washed with them.
     static func draw(_ spec: ColorWallpaper.Spec, photo: CGImage?, width w: Int, height h: Int) -> CGImage? {
-        guard let photo else { return image(ColorWallpaper.render(spec, width: w, height: h), width: w, height: h) }
+        guard let photo else { return image(ColorWallpaper.render(spec, width: w, height: h, unit: unit(w, h)), width: w, height: h) }
         var pixels = [UInt8](repeating: 255, count: w * h * 4)
         let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
             guard let context = CGContext(data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: p3, bitmapInfo: layout.rawValue) else { return false }
