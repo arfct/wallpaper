@@ -5,7 +5,20 @@
  * after Android's live wallpaper (`OwnWallpaperService.kt`).
  */
 import { NOISE, P3_TO_SRGB, type Spec, STEPS, unitFor } from './core/color';
-import { KINDS, type Kind, LIGHT_STEPS, light, RAKE, SIDE, start, tileWidth } from './core/texture';
+import { AXES, bendOf, lay, needs, PHOTO_LIT, PHOTO_SHADE } from './core/curve';
+import {
+  GLOW,
+  KINDS,
+  type Kind,
+  LIGHT_STEPS,
+  light,
+  RAKE,
+  SETTLE,
+  SIDE,
+  start,
+  tileWidth,
+  WRAP,
+} from './core/texture';
 import { BLENDS, type Blend, LEVELS, LUMA, lookup, stretch } from './core/wash';
 import { cover } from './pixels';
 import type { Job, TileBytes } from './worker';
@@ -36,6 +49,15 @@ uniform vec2 photoSize;
 uniform vec2 stretched;
 uniform float place;
 uniform float depth;
+uniform int axis;
+uniform float eye;
+uniform float bow;
+uniform float level;
+uniform float way;
+uniform float radius;
+uniform float zoom;
+uniform bool lit;
+uniform float reflected;
 uniform float amount;
 uniform float saturation;
 uniform float noise;
@@ -58,6 +80,16 @@ vec3 encode(vec3 v) { return mix(v * 12.92, 1.055 * pow(v, vec3(1.0 / 2.4)) - 0.
 
 vec3 along(float t) { return texture(colors, vec2((t * ${STEPS}.0 + 0.5) / ${STEPS + 1}.0, 0.5)).rgb; }
 
+float glow(float along, float across) {
+  vec2 d = vec2((along - ${GLOW.middle}) / ${GLOW.along}, across / ${GLOW.across});
+  float near = max(1.0 - dot(d, d), 0.0);
+  return near * near;
+}
+
+float boxes(vec2 n, float q) {
+  return 1.0 - (1.0 - glow(-n.y * sign(q), n.x) * abs(q)) * (1.0 - glow(-n.x, n.y) * ${GLOW.side});
+}
+
 vec3 softLight(vec3 b, vec3 s) {
   vec3 d = mix(((16.0 * b - 12.0) * b + 4.0) * b, sqrt(b), step(0.25, b));
   return mix(b - (1.0 - 2.0 * s) * b * (1.0 - b), b + (2.0 * s - 1.0) * (d - b), step(0.5, s));
@@ -77,28 +109,73 @@ vec3 washed(vec3 b, float t) {
   return s;
 }
 
+/** How far along the sheet a line p along the bend meets it, how much wider it is there, and its lean: meets in curve.ts. */
+vec3 meets(float p) {
+  float a = way * p * eye;
+  float turn = asin(clamp((p / radius + a * level) / sqrt(1.0 + a * a), -1.0, 1.0)) - atan(a);
+  return vec3(radius * turn, 1.0 + way * radius * (level - cos(turn)) * bow, way * sin(turn));
+}
+
+/** A pixel's place on the sheet, from its middle, and its lean there: sheet in curve.ts. */
+vec2 spot(vec2 off, out vec2 lean) {
+  vec2 p = off / (size / 2.0);
+  lean = vec2(0.0);
+  if (axis < 0) return off;
+  if (axis == 2) {
+    vec2 s = p * p;
+    float r = max(sqrt(max(s.x + s.y - s.x * s.y, 0.0)), 1e-3);
+    vec3 m = meets(min(r, 1.0));
+    lean = m.z / r * p * sqrt(1.0 - s.yx / 2.0);
+    return off * m.x / r;
+  }
+  if (axis == 3) {
+    vec3 u = meets(p.x);
+    vec3 v = meets(p.y);
+    vec2 l = vec2(u.z, v.z);
+    lean = l * sqrt(max(1.0 - l.yx * l.yx, 0.0)) / sqrt(max(1.0 - l.x * l.x * l.y * l.y, 1e-6));
+    return vec2(u.x, v.x) * size / 2.0;
+  }
+  vec3 m = meets(axis == 0 ? p.y : p.x);
+  lean = axis == 0 ? vec2(0.0, m.z) : vec2(m.z, 0.0);
+  return axis == 0 ? vec2(off.x * m.y, m.x * size.y / 2.0) : vec2(m.x * size.x / 2.0, off.y * m.y);
+}
+
 void main() {
   vec2 xy = vec2(gl_FragCoord.x, size.y - gl_FragCoord.y);
   float r = 2.0 * size.x;
   float dx = xy.x - size.x / 2.0;
   float sag = r - sqrt(r * r - dx * dx);
   float t = clamp(1.0 - (size.y - xy.y - sag) / size.y, 0.0, 1.0);
+  vec2 bent;
+  vec2 on = size / 2.0 + spot(xy - size / 2.0, bent);
   vec3 c;
   if (blend >= 0) {
     float scale = max(size.x / photoSize.x, size.y / photoSize.y);
-    vec3 b = texture(photo, 0.5 + (xy - size / 2.0) / (photoSize * scale)).rgb;
+    vec3 b = texture(photo, 0.5 + (on - size / 2.0) / (photoSize * scale * zoom)).rgb;
     c = mix(b, washed(b, t), amount);
     c = mix(vec3(dot(LUMA, c)), c, saturation);
   } else {
     c = along(t);
   }
-  if (textured) {
-    vec3 m = (texture(tile, (xy + start) / tileSize).rgb * 255.0 - 128.0) / 127.0;
+  if (lit) {
+    vec3 m = textured ? (texture(tile, (on + start) / tileSize).rgb * 255.0 - 128.0) / 127.0 * depth : vec3(0.0);
+    m.xy -= bent * dot(m.xy, bent) / (1.0 + sqrt(max(1.0 - dot(bent, bent), 0.0)));
+    vec2 calm = m.xy * smoothstep(${SETTLE[0].toFixed(2)}, ${SETTLE[1].toFixed(2)}, length(m.xy)) + bent;
+    m.xy += bent;
     float q = clamp((t - place) / ${RAKE}, -1.0, 1.0);
     float ux = -dx / r;
-    float face = clamp((m.x * (ux * q + ${SIDE.toFixed(2)}) - m.y * sqrt(1.0 - ux * ux) * q + m.z) * depth, -1.0, 1.0);
+    float face = clamp((m.x * (ux * q + ${SIDE.toFixed(2)}) - m.y * sqrt(1.0 - ux * ux) * q + m.z), -1.0, 1.0);
+    if (blend >= 0) {
+      c = face > 0.0 ? c + (1.0 - c) * ${PHOTO_LIT} * face : c * (1.0 + ${PHOTO_SHADE} * face);
+    } else {
+    if (reflected > 0.0) {
+      t = clamp(t + reflected * ${WRAP} * m.y, 0.0, 1.0);
+      c = along(t);
+    }
     vec2 at = vec2((t * ${LIGHT_STEPS}.0 + 0.5) / ${LIGHT_STEPS + 1}.0, face < 0.0 ? 0.75 : 0.25);
     c = mix(c, texture(lights, at).rgb, abs(face));
+    c = mix(c, texture(lights, vec2(at.x, 0.25)).rgb, boxes(calm, q) * reflected * 0.9);
+    }
   }
   if (!wide) c = encode(clamp(toSrgb * decode(clamp(c, 0.0, 1.0)), 0.0, 1.0));
   vec3 n = vec3(hash(xy), hash(xy + vec2(71.3, 53.9)), hash(xy + vec2(29.3, 61.1))) - 0.5;
@@ -228,6 +305,14 @@ export class Renderer {
         mipped ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR,
       );
     });
+    // Where the sheet turns away its pattern closes up one way only.
+    const sharp = gl.getExtension('EXT_texture_filter_anisotropic');
+    if (sharp) {
+      for (const name of ['tile', 'photo'] as const) {
+        this.bind(name);
+        gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 16);
+      }
+    }
     gl.uniform1i(this.at.wide, this.wide ? 1 : 0);
     gl.uniformMatrix3fv(this.at.toSrgb, true, P3_TO_SRGB as number[]);
     this.made = {};
@@ -256,7 +341,7 @@ export class Renderer {
     }
     gl.viewport(0, 0, w, h);
 
-    const { first, gradient, second, mid, bias, texture } = spec;
+    const { first, gradient, second, mid, bias, texture, curve, reflect } = spec;
     const wash = photo && spec.wash;
     const colors = JSON.stringify([first, gradient, second, mid, bias]);
     const blend = wash?.blend ?? 'tint';
@@ -277,6 +362,8 @@ export class Renderer {
       gl.uniform2f(at.tileSize, width, height);
       gl.uniform2f(at.start, ...start(texture.kind, width, height, w, h));
       gl.uniform1f(at.depth, texture.depth);
+    }
+    if (texture || curve || reflect) {
       if (made.lights !== colors) {
         made.lights = colors;
         const { place, lit, shade } = light(spec);
@@ -289,6 +376,16 @@ export class Renderer {
       gl.uniform1f(at.place, this.place);
     }
     gl.uniform1i(at.textured, texture && this.hasTile ? 1 : 0);
+    gl.uniform1i(at.lit, (texture && this.hasTile) || curve || reflect ? 1 : 0);
+    gl.uniform1f(at.reflected, reflect ?? 0);
+    const bend = bendOf(curve);
+    gl.uniform1i(at.axis, bend ? AXES.indexOf(bend.axis) : -1);
+    gl.uniform1f(at.eye, bend?.eye ?? 0);
+    gl.uniform1f(at.bow, bend?.bow ?? 0);
+    gl.uniform1f(at.level, bend?.level ?? 1);
+    gl.uniform1f(at.way, bend?.way ?? 1);
+    gl.uniform1f(at.radius, bend?.radius ?? 1);
+    gl.uniform1f(at.zoom, bend?.zoom ?? 1);
 
     if (photo && made.photo !== photo) {
       made.photo = photo;
@@ -311,10 +408,10 @@ export class Renderer {
     if (photo && blend === 'duotone') {
       // The lightness is stretched over the part of the photo that shows.
       const [sw, sh] = w > h ? [256, Math.ceil((256 * h) / w)] : [Math.ceil((256 * w) / h), 256];
-      const shape = `${sw} ${sh}`;
+      const shape = `${sw} ${sh} ${curve?.axis} ${curve?.amount}`;
       if (made.stretch !== shape) {
         made.stretch = shape;
-        this.stretched = stretch(cover(photo.bitmap, sw, sh));
+        this.stretched = stretch(lay(cover(photo.bitmap, ...needs(curve, sw, sh)), curve, sw, sh));
       }
       gl.uniform2f(at.stretched, this.stretched.low, this.stretched.span);
     }
@@ -322,7 +419,7 @@ export class Renderer {
     gl.uniform1i(at.blend, photo ? BLEND_KEYS.indexOf(wash?.blend ?? 'none') : -1);
     gl.uniform1f(at.amount, wash?.amount ?? 0);
     gl.uniform1f(at.saturation, wash?.saturation ?? 1);
-    gl.uniform1f(at.noise, photo || gradient || texture ? NOISE / 255 : 0);
+    gl.uniform1f(at.noise, photo || gradient || texture || curve || reflect ? NOISE / 255 : 0);
     gl.uniform2f(at.size, w, h);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }

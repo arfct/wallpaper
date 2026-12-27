@@ -17,8 +17,9 @@ import {
   type Spec,
   top,
 } from './core/color';
+import type { Curve } from './core/curve';
 import { random } from './core/palettes';
-import type { Kind, Texture } from './core/texture';
+import { KINDS, type Kind, type Texture } from './core/texture';
 import { BLENDS, type Blend, type Wash } from './core/wash';
 import type { Photo } from './renderer';
 
@@ -50,7 +51,7 @@ export class Editor {
 
   /** The colors with the wash, when there is a photo to wash. */
   get look(): Spec {
-    return this.photo ? { ...this.spec, wash: this.wash } : this.spec;
+    return this.photo ? { ...this.spec, reflect: undefined, wash: this.wash } : this.spec;
   }
 
   get type(): Type {
@@ -149,11 +150,28 @@ export class Editor {
   addTexture() {
     this.remove();
     this.spec = { ...this.spec, texture: this.lastTexture };
+    this.reflect = KINDS[this.lastTexture.kind].shine;
   }
 
   changeTexture(change: { kind?: Kind; depth?: number; size?: number }) {
-    if (this.spec.texture)
-      this.spec = { ...this.spec, texture: { ...this.spec.texture, ...change } };
+    if (!this.spec.texture) return;
+    this.spec = { ...this.spec, texture: { ...this.spec.texture, ...change } };
+    // Glass and metal shine, and cloth doesn't.
+    if (change.kind) this.reflect = KINDS[change.kind].shine;
+  }
+
+  /** Bends the sheet along `axis`, by as much as it was, or lays it flat. */
+  bend(axis?: Curve['axis']) {
+    const amount = this.spec.curve?.amount ?? 0.5;
+    this.spec = { ...this.spec, curve: axis && { axis, amount } };
+  }
+
+  set reflect(reflect: number) {
+    this.spec = { ...this.spec, reflect };
+  }
+
+  set curve(amount: number) {
+    if (this.spec.curve) this.spec = { ...this.spec, curve: { ...this.spec.curve, amount } };
   }
 
   set blend(next: Blend) {
@@ -174,7 +192,7 @@ export class Editor {
   /** Takes off the photo or the texture. */
   remove() {
     this.lastTexture = this.spec.texture ?? this.lastTexture;
-    this.spec = { ...this.spec, texture: undefined };
+    this.spec = { ...this.spec, texture: undefined, reflect: undefined };
     this.photo?.bitmap.close();
     this.photo = undefined;
     this.wash = whole();

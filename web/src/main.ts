@@ -1,4 +1,5 @@
 import { css, field, type Oklch, pickColor, type Spec, STRIP_C, STRIP_L } from './core/color';
+import { type Curve, needs } from './core/curve';
 import { read, write } from './core/line';
 import { KIND_KEYS, type Kind } from './core/texture';
 import { BLENDS, type Blend, OFFERED } from './core/wash';
@@ -17,6 +18,7 @@ const picker = $('#field');
 const hue = $<HTMLInputElement>('#hue');
 const type = $<HTMLSelectElement>('#type');
 const kind = $<HTMLSelectElement>('#kind');
+const axis = $<HTMLSelectElement>('#axis');
 const blend = $<HTMLSelectElement>('#blend');
 const screen = $<HTMLSelectElement>('#screen');
 const file = $<HTMLInputElement>('#file');
@@ -142,6 +144,14 @@ function show() {
   slider('#strength', photo && wash.amount);
   slider('#depth', texture?.depth);
   slider('#size', texture?.size);
+  const { curve } = spec;
+  axis.value = curve?.axis ?? '';
+  slider('#curve', curve?.amount);
+  slider('#reflect', photo ? undefined : (spec.reflect ?? 0));
+  $('#curve input').setAttribute(
+    'aria-valuetext',
+    `${percent(Math.abs(curve?.amount ?? 0))} ${(curve?.amount ?? 0) < 0 ? 'concave' : 'convex'}`,
+  );
 
   redraw();
   clearTimeout(saving);
@@ -330,6 +340,10 @@ kind.addEventListener(
   'change',
   change(() => editor.changeTexture({ kind: kind.value as Kind })),
 );
+axis.addEventListener(
+  'change',
+  change(() => editor.bend((axis.value || undefined) as Curve['axis'] | undefined)),
+);
 blend.addEventListener(
   'change',
   change(() => {
@@ -348,6 +362,12 @@ slide('#strength', (amount) => {
   editor.strength = amount;
 });
 slide('#depth', (depth) => editor.changeTexture({ depth }));
+slide('#reflect', (amount) => {
+  editor.reflect = amount;
+});
+slide('#curve', (amount) => {
+  editor.curve = amount;
+});
 slide('#size', (size) => editor.changeTexture({ size }));
 
 // The picture
@@ -365,7 +385,7 @@ const chosen = () => {
 function make(): Promise<Blob> {
   const { w, h } = chosen();
   const { look: spec, photo } = editor;
-  const job: Job = { spec, w, h, photo: photo && cover(photo.bitmap, w, h) };
+  const job: Job = { spec, w, h, photo: photo && cover(photo.bitmap, ...needs(spec.curve, w, h)) };
   const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
   return new Promise<Blob>((done, failed) => {
     worker.onmessage = ({ data }: MessageEvent<Blob>) => done(data);
