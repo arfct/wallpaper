@@ -381,16 +381,18 @@ function seeded(w: number, scale: number): Surface {
         const r = Math.sqrt(u * u + v * v);
         const fall = Math.sqrt((u / wide) ** 2 + (v / tall) ** 2);
         if (fall === 0) return;
-        // The air inside bends light outward, so each side of a bubble shows what is past that side:
-        // a little through its middle, and nearly all of it at the rim, which turns light back like a mirror.
+        // The rim turns light back like a mirror, wider on a large bubble. It gathers light from all round, so it is never quite dark.
         const deep = ((1 - r) * r) / fall;
-        const rim = 1 - smooth(deep, 0.25, 0.85);
+        const rim = 1 - smooth(deep, 0.25, 0.85 + 0.06 * wide);
         const cover = clamp(deep * scale + 0.5);
-        const bent = (cover * (0.12 * r * (1 - rim) + 0.5 * rim)) / fall;
-        aim.x[i] += (bent * u) / wide;
-        aim.y[i] += (bent * v) / tall;
-        // The rim gathers light from all round, so it is never quite dark.
-        row.sheen[i] += cover * rim * 0.7;
+        const edge = (cover * rim * 0.6) / fall;
+        // The air inside bends light outward like a lens, so each side of a bubble shows what is past that
+        // side, more of it further from the middle. A long one bends as a round one would, so it turns
+        // from end to end too. Past that is a dim band, whose light stays in the glass.
+        const inside = cover * (1 - rim);
+        aim.x[i] += 0.75 * inside * u + (edge * u) / wide;
+        aim.y[i] += 0.75 * inside * v + (edge * v) / tall;
+        row.sheen[i] += cover * rim * 0.6 + inside * (0.04 - 0.16 * smooth(r, 0.2, 0.9));
       });
     }
     return row;

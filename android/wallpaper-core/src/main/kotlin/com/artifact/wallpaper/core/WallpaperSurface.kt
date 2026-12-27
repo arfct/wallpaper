@@ -339,16 +339,18 @@ internal object WallpaperSurface {
                     val r = sqrt(u * u + v * v)
                     val a = u / bubble.wide; val b = v / bubble.tall; val fall = sqrt(a * a + b * b)
                     if (fall > 0) {
-                        // The air inside bends light outward, so each side of a bubble shows what is past that side:
-                        // a little through its middle, and nearly all of it at the rim, which turns light back like a mirror.
+                        // The rim turns light back like a mirror, wider on a large bubble. It gathers light from all round, so it is never quite dark.
                         val deep = (1 - r) * r / fall
-                        val rim = 1 - smooth(deep, 0.25, 0.85)
+                        val rim = 1 - smooth(deep, 0.25, 0.85 + 0.06 * bubble.wide)
                         val cover = (deep * scale + 0.5).coerceIn(0.0, 1.0)
-                        val bent = cover * (0.12 * r * (1 - rim) + 0.5 * rim) / fall
-                        aim.x[i] += bent * a
-                        aim.y[i] += bent * b
-                        // The rim gathers light from all round, so it is never quite dark.
-                        row.sheen[i] += cover * rim * 0.7
+                        val edge = cover * rim * 0.6 / fall
+                        // The air inside bends light outward like a lens, so each side of a bubble shows what is past that
+                        // side, more of it further from the middle. A long one bends as a round one would, so it turns
+                        // from end to end too. Past that is a dim band, whose light stays in the glass.
+                        val inside = cover * (1 - rim)
+                        aim.x[i] += 0.75 * inside * u + edge * a
+                        aim.y[i] += 0.75 * inside * v + edge * b
+                        row.sheen[i] += cover * rim * 0.6 + inside * (0.04 - 0.16 * smooth(r, 0.2, 0.9))
                     }
                 }
             }

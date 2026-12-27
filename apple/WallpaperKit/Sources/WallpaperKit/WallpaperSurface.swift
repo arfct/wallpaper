@@ -368,15 +368,17 @@ enum WallpaperSurface {
                     let (a, b) = (u / bubble.wide, v / bubble.tall)
                     let fall = (a * a + b * b).squareRoot()
                     guard fall > 0 else { return }
-                    // The air inside bends light outward, so each side of a bubble shows what is past that side:
-                    // a little through its middle, and nearly all of it at the rim, which turns light back like a mirror.
+                    // The rim turns light back like a mirror, wider on a large bubble. It gathers light from all round, so it is never quite dark.
                     let deep = (1 - r) * r / fall
-                    let rim = 1 - smooth(deep, 0.25, 0.85)
+                    let rim = 1 - smooth(deep, 0.25, 0.85 + 0.06 * bubble.wide)
                     let cover = min(max(deep * scale + 0.5, 0), 1)
-                    let bent = cover * (0.12 * r * (1 - rim) + 0.5 * rim) / fall
-                    aim[i] += SIMD2(bent * a, bent * b)
-                    // The rim gathers light from all round, so it is never quite dark.
-                    row.sheen[i] += cover * rim * 0.7
+                    let edge = cover * rim * 0.6 / fall
+                    // The air inside bends light outward like a lens, so each side of a bubble shows what is past that
+                    // side, more of it further from the middle. A long one bends as a round one would, so it turns
+                    // from end to end too. Past that is a dim band, whose light stays in the glass.
+                    let inside = cover * (1 - rim)
+                    aim[i] += SIMD2(0.75 * inside * u + edge * a, 0.75 * inside * v + edge * b)
+                    row.sheen[i] += cover * rim * 0.6 + inside * (0.04 - 0.16 * smooth(r, 0.2, 0.9))
                 }
             }
             row.aim = aim
