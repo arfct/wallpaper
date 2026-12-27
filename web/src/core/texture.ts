@@ -17,16 +17,16 @@ import {
 } from './color';
 import { drawTile } from './surface';
 
-/** Each surface by the key a wallpaper is kept with: its tile's size in points, and the fall that leans as far as 0.7 of the most a normal can, and how far down the tile the screen's middle is: Damask's is the middle of a figure. */
+/** Each surface by the key a wallpaper is kept with: its tile's size in points, and the fall that leans as far as 0.7 of the most a normal can, and how far down the tile the screen's middle is: Damask's is the middle of a figure. `shine` is the Lightbox it starts with. */
 export const KINDS = {
-  damask: { across: 190, down: 285, slope: 1, middle: 0.75 },
-  linen: { across: 125, down: 125, slope: 1, middle: 0.5 },
-  herringbone: { across: 80, down: 80, slope: 0.75, middle: 0.5 },
-  reeded: { across: 72, down: 24, slope: 1.05, middle: 0.5 },
-  seeded: { across: 240, down: 240, slope: 0.8, middle: 0.5 },
-  plaster: { across: 300, down: 300, slope: 0.24, middle: 0.5 },
-  hammered: { across: 300, down: 300, slope: 0.95, middle: 0.5 },
-  mosaic: { across: 256, down: 256, slope: 1, middle: 0.5 },
+  damask: { across: 190, down: 285, slope: 1, middle: 0.75, shine: 0.2 },
+  linen: { across: 125, down: 125, slope: 1, middle: 0.5, shine: 0 },
+  herringbone: { across: 80, down: 80, slope: 0.75, middle: 0.5, shine: 0.1 },
+  reeded: { across: 72, down: 24, slope: 1.05, middle: 0.5, shine: 0.8 },
+  seeded: { across: 240, down: 240, slope: 0.8, middle: 0.5, shine: 0.4 },
+  plaster: { across: 300, down: 300, slope: 0.24, middle: 0.5, shine: 0 },
+  hammered: { across: 300, down: 300, slope: 0.95, middle: 0.5, shine: 0.9 },
+  mosaic: { across: 256, down: 256, slope: 1, middle: 0.5, shine: 0.4 },
 } as const;
 
 export type Kind = keyof typeof KINDS;
@@ -142,6 +142,14 @@ const boxes = (nx: number, ny: number, q: number) =>
     1,
   );
 
+/** A slope without its slight waviness, which would ripple the edge of a panel the whole sheet reflects, and show where the tile repeats. */
+const settled = (nx: number, ny: number) => {
+  const s = clamp((Math.sqrt(nx * nx + ny * ny) - SETTLE[0]) / (SETTLE[1] - SETTLE[0]));
+  return s * s * (3 - 2 * s);
+};
+/** The leans between which a slope goes from none to all of itself in the lightboxes. */
+export const SETTLE = [0.04, 0.2] as const;
+
 const FLAT: Tile = { w: 1, h: 1, values: new Float32Array(3) };
 
 /** Turns the gradient's color `v`, 0 to 255, by how `spec`'s texture and curve face the light at a pixel `t` of the way down. */
@@ -159,8 +167,12 @@ export function painter(spec: Spec, w: number, h: number, unit: number) {
     const n = (((y + sy) % th) * tw + ((x + sx) % tw)) * 3;
     const ux = leans[x];
     const q = clamp((t - place) / RAKE, -1, 1);
-    const nx = values[n] * depth + edgeX * ((2 * (x + 0.5)) / w - 1);
-    const ny = values[n + 1] * depth + edgeY * ((2 * (y + 0.5)) / h - 1);
+    const mx = values[n] * depth;
+    const my = values[n + 1] * depth;
+    const bentX = edgeX * ((2 * (x + 0.5)) / w - 1);
+    const bentY = edgeY * ((2 * (y + 0.5)) / h - 1);
+    const nx = mx + bentX;
+    const ny = my + bentY;
     const lean = nx * (ux * q + SIDE) - ny * Math.sqrt(1 - ux * ux) * q;
     const face = clamp(lean + values[n + 2] * depth, -1, 1);
     if (reflect > 0) {
@@ -182,7 +194,8 @@ export function painter(spec: Spec, w: number, h: number, unit: number) {
       v[k] += ((from + (to[i * 3 + 3 + k] - from) * f) * 255 - v[k]) * share;
     }
     if (reflect > 0) {
-      const box = boxes(nx, ny, q) * reflect * 0.9;
+      const own = settled(mx, my);
+      const box = boxes(mx * own + bentX, my * own + bentY, q) * reflect * 0.9;
       for (let k = 0; k < 3; k++) {
         const from = lit[i * 3 + k];
         v[k] += ((from + (lit[i * 3 + 3 + k] - from) * f) * 255 - v[k]) * box;

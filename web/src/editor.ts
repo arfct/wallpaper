@@ -17,7 +17,7 @@ import {
   type Spec,
   top,
 } from './core/color';
-import type { Curve, Kind, Texture } from './core/texture';
+import { type Curve, KINDS, type Kind, type Texture } from './core/texture';
 import { BLENDS, type Blend, type Wash } from './core/wash';
 import type { Photo } from './renderer';
 
@@ -144,11 +144,14 @@ export class Editor {
   addTexture() {
     this.remove();
     this.spec = { ...this.spec, texture: this.lastTexture };
+    this.reflect = KINDS[this.lastTexture.kind].shine;
   }
 
   changeTexture(change: { kind?: Kind; depth?: number; size?: number }) {
-    if (this.spec.texture)
-      this.spec = { ...this.spec, texture: { ...this.spec.texture, ...change } };
+    if (!this.spec.texture) return;
+    this.spec = { ...this.spec, texture: { ...this.spec.texture, ...change } };
+    // Glass and metal shine, and cloth doesn't.
+    if (change.kind) this.reflect = KINDS[change.kind].shine;
   }
 
   /** Bends the sheet along `axis`, by as much as it was, or lays it flat. */
@@ -183,7 +186,7 @@ export class Editor {
   /** Takes off the photo or the texture. */
   remove() {
     this.lastTexture = this.spec.texture ?? this.lastTexture;
-    this.spec = { ...this.spec, texture: undefined };
+    this.spec = { ...this.spec, texture: undefined, reflect: undefined };
     this.photo?.bitmap.close();
     this.photo = undefined;
     this.wash = whole();

@@ -12,6 +12,7 @@ import {
   LIGHT_STEPS,
   light,
   RAKE,
+  SETTLE,
   SIDE,
   start,
   tileWidth,
@@ -117,7 +118,9 @@ void main() {
   }
   if (lit) {
     vec3 m = textured ? (texture(tile, (xy + start) / tileSize).rgb * 255.0 - 128.0) / 127.0 * depth : vec3(0.0);
-    m.xy += edges * (2.0 * xy / size - 1.0);
+    vec2 bent = edges * (2.0 * xy / size - 1.0);
+    vec2 calm = m.xy * smoothstep(${SETTLE[0].toFixed(2)}, ${SETTLE[1].toFixed(2)}, length(m.xy)) + bent;
+    m.xy += bent;
     float q = clamp((t - place) / ${RAKE}, -1.0, 1.0);
     float ux = -dx / r;
     float face = clamp((m.x * (ux * q + ${SIDE.toFixed(2)}) - m.y * sqrt(1.0 - ux * ux) * q + m.z), -1.0, 1.0);
@@ -127,7 +130,7 @@ void main() {
     }
     vec2 at = vec2((t * ${LIGHT_STEPS}.0 + 0.5) / ${LIGHT_STEPS + 1}.0, face < 0.0 ? 0.75 : 0.25);
     c = mix(c, texture(lights, at).rgb, abs(face));
-    c = mix(c, texture(lights, vec2(at.x, 0.25)).rgb, boxes(m.xy, q) * reflected * 0.9);
+    c = mix(c, texture(lights, vec2(at.x, 0.25)).rgb, boxes(calm, q) * reflected * 0.9);
   }
   if (!wide) c = encode(clamp(toSrgb * decode(clamp(c, 0.0, 1.0)), 0.0, 1.0));
   vec3 n = vec3(hash(xy), hash(xy + vec2(71.3, 53.9)), hash(xy + vec2(29.3, 61.1))) - 0.5;
