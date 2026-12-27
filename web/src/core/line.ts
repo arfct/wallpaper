@@ -1,7 +1,8 @@
 /**
  * A wallpaper as one line, the one Android and the Apple apps keep: `solid` or
  * `gradient`, the colors as L C H, then `mid` with its L C H and bias, then
- * `texture` with its key, depth and size, then `wash` with its blend, amount,
+ * `texture` with its key, depth and size, then `curve` with its axis and amount
+ * (only here so far), then `wash` with its blend, amount,
  * and saturation where it is not 1.
  */
 import { BIAS_MAX, BIAS_MIN, clamp, type Oklch, type Spec } from './color';
@@ -20,6 +21,8 @@ export function write(spec: Spec): string {
     const { kind, depth, size } = spec.texture;
     parts.push('texture', kind, depth.toFixed(3), size.toFixed(3));
   }
+  if (spec.curve) parts.push('curve', spec.curve.axis, spec.curve.amount.toFixed(3));
+  if (spec.reflect) parts.push('reflect', spec.reflect.toFixed(3));
   if (spec.wash) {
     const { blend, amount, saturation } = spec.wash;
     parts.push('wash', blend, amount.toFixed(3));
@@ -42,7 +45,9 @@ function numbers(words: string[]): number[] | undefined {
 /** The spec a line keeps; undefined when it isn't one. A texture this version doesn't know is left out, and its colors kept. */
 export function read(line: string): Spec | undefined {
   const [colored, washed] = split(line.split(/\s+/).filter(Boolean), 'wash');
-  const [before, textured] = split(colored, 'texture');
+  const [bent, reflected] = split(colored, 'reflect');
+  const [surfaced, curved] = split(bent, 'curve');
+  const [before, textured] = split(surfaced, 'texture');
   const [[kind, ...rest], mid] = split(before, 'mid');
   if (kind !== 'gradient' && kind !== 'solid') return undefined;
   const colors = numbers(rest);
@@ -57,6 +62,18 @@ export function read(line: string): Spec | undefined {
     if (isKind(key)) {
       spec.texture = { kind: key, depth: clamp(depth), size: clamp(size, SIZE_MIN, SIZE_MAX) };
     }
+  }
+  if (reflected) {
+    const [amount] = numbers(reflected) ?? [];
+    if (reflected.length !== 1 || amount === undefined) return undefined;
+    spec.reflect = clamp(amount);
+  }
+  if (curved) {
+    const [axis, ...values] = curved;
+    const [amount] = numbers(values) ?? [];
+    if (values.length !== 1 || amount === undefined) return undefined;
+    if (axis !== 'vertical' && axis !== 'horizontal') return undefined;
+    spec.curve = { axis, amount: clamp(amount, -1, 1) };
   }
   if (mid) {
     const values = numbers(mid);

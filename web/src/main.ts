@@ -1,6 +1,6 @@
 import { css, field, type Oklch, pickColor, type Spec, STRIP_C, STRIP_L } from './core/color';
 import { read, write } from './core/line';
-import { KIND_KEYS, type Kind } from './core/texture';
+import { type Curve, KIND_KEYS, type Kind } from './core/texture';
 import { BLENDS, type Blend, OFFERED } from './core/wash';
 import { Editor, type Stop, type Type } from './editor';
 import { cover, put } from './pixels';
@@ -17,6 +17,7 @@ const picker = $('#field');
 const hue = $<HTMLInputElement>('#hue');
 const type = $<HTMLSelectElement>('#type');
 const kind = $<HTMLSelectElement>('#kind');
+const axis = $<HTMLSelectElement>('#axis');
 const blend = $<HTMLSelectElement>('#blend');
 const screen = $<HTMLSelectElement>('#screen');
 const file = $<HTMLInputElement>('#file');
@@ -142,6 +143,15 @@ function show() {
   slider('#strength', photo && wash.amount);
   slider('#depth', texture?.depth);
   slider('#size', texture?.size);
+  const curve = photo ? undefined : spec.curve;
+  $('#axis-menu').hidden = Boolean(photo);
+  axis.value = curve?.axis ?? '';
+  slider('#curve', curve?.amount);
+  slider('#reflect', photo ? undefined : (spec.reflect ?? 0));
+  $('#curve input').setAttribute(
+    'aria-valuetext',
+    `${percent(Math.abs(curve?.amount ?? 0))} ${(curve?.amount ?? 0) < 0 ? 'concave' : 'convex'}`,
+  );
 
   redraw();
   clearTimeout(saving);
@@ -326,6 +336,10 @@ kind.addEventListener(
   'change',
   change(() => editor.changeTexture({ kind: kind.value as Kind })),
 );
+axis.addEventListener(
+  'change',
+  change(() => editor.bend((axis.value || undefined) as Curve['axis'] | undefined)),
+);
 blend.addEventListener(
   'change',
   change(() => {
@@ -344,6 +358,12 @@ slide('#strength', (amount) => {
   editor.strength = amount;
 });
 slide('#depth', (depth) => editor.changeTexture({ depth }));
+slide('#reflect', (amount) => {
+  editor.reflect = amount;
+});
+slide('#curve', (amount) => {
+  editor.curve = amount;
+});
 slide('#size', (size) => editor.changeTexture({ size }));
 
 // The picture

@@ -5,7 +5,18 @@
  * after Android's live wallpaper (`OwnWallpaperService.kt`).
  */
 import { NOISE, P3_TO_SRGB, type Spec, STEPS, unitFor } from './core/color';
-import { KINDS, type Kind, LIGHT_STEPS, light, RAKE, SIDE, start, tileWidth } from './core/texture';
+import {
+  edges,
+  KINDS,
+  type Kind,
+  LIGHT_STEPS,
+  light,
+  RAKE,
+  SIDE,
+  start,
+  tileWidth,
+  WRAP,
+} from './core/texture';
 import { BLENDS, type Blend, LEVELS, LUMA, lookup, stretch } from './core/wash';
 import { cover } from './pixels';
 import type { Job, TileBytes } from './worker';
@@ -36,6 +47,9 @@ uniform vec2 photoSize;
 uniform vec2 stretched;
 uniform float place;
 uniform float depth;
+uniform vec2 edges;
+uniform bool lit;
+uniform float reflected;
 uniform float amount;
 uniform float saturation;
 uniform float noise;
@@ -57,6 +71,15 @@ vec3 decode(vec3 v) { return mix(v / 12.92, pow((v + 0.055) / 1.055, vec3(2.4)),
 vec3 encode(vec3 v) { return mix(v * 12.92, 1.055 * pow(v, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, v)); }
 
 vec3 along(float t) { return texture(colors, vec2((t * ${STEPS}.0 + 0.5) / ${STEPS + 1}.0, 0.5)).rgb; }
+
+float band(float v, float from, float to) {
+  return smoothstep(from - 0.06, from + 0.06, v) * (1.0 - smoothstep(to - 0.06, to + 0.06, v));
+}
+
+float boxes(vec2 n, float q) {
+  float over = band(-n.y * sign(q), 0.28, 0.62) * band(n.x, -0.5, 0.5) * abs(q);
+  return min(over + band(-n.x, 0.36, 0.62) * band(n.y, -0.5, 0.5) * 0.6, 1.0);
+}
 
 vec3 softLight(vec3 b, vec3 s) {
   vec3 d = mix(((16.0 * b - 12.0) * b + 4.0) * b, sqrt(b), step(0.25, b));
@@ -92,13 +115,19 @@ void main() {
   } else {
     c = along(t);
   }
-  if (textured) {
-    vec3 m = (texture(tile, (xy + start) / tileSize).rgb * 255.0 - 128.0) / 127.0;
+  if (lit) {
+    vec3 m = textured ? (texture(tile, (xy + start) / tileSize).rgb * 255.0 - 128.0) / 127.0 * depth : vec3(0.0);
+    m.xy += edges * (2.0 * xy / size - 1.0);
     float q = clamp((t - place) / ${RAKE}, -1.0, 1.0);
     float ux = -dx / r;
-    float face = clamp((m.x * (ux * q + ${SIDE.toFixed(2)}) - m.y * sqrt(1.0 - ux * ux) * q + m.z) * depth, -1.0, 1.0);
+    float face = clamp((m.x * (ux * q + ${SIDE.toFixed(2)}) - m.y * sqrt(1.0 - ux * ux) * q + m.z), -1.0, 1.0);
+    if (reflected > 0.0) {
+      t = clamp(t + reflected * ${WRAP} * m.y, 0.0, 1.0);
+      c = along(t);
+    }
     vec2 at = vec2((t * ${LIGHT_STEPS}.0 + 0.5) / ${LIGHT_STEPS + 1}.0, face < 0.0 ? 0.75 : 0.25);
     c = mix(c, texture(lights, at).rgb, abs(face));
+    c = mix(c, texture(lights, vec2(at.x, 0.25)).rgb, boxes(m.xy, q) * reflected * 0.9);
   }
   if (!wide) c = encode(clamp(toSrgb * decode(clamp(c, 0.0, 1.0)), 0.0, 1.0));
   vec3 n = vec3(hash(xy), hash(xy + vec2(71.3, 53.9)), hash(xy + vec2(29.3, 61.1))) - 0.5;
@@ -256,7 +285,7 @@ export class Renderer {
     }
     gl.viewport(0, 0, w, h);
 
-    const { first, gradient, second, mid, bias, texture } = spec;
+    const { first, gradient, second, mid, bias, texture, curve, reflect } = spec;
     const wash = photo && spec.wash;
     const colors = JSON.stringify([first, gradient, second, mid, bias]);
     const blend = wash?.blend ?? 'tint';
@@ -277,6 +306,8 @@ export class Renderer {
       gl.uniform2f(at.tileSize, width, height);
       gl.uniform2f(at.start, ...start(texture.kind, width, height, w, h));
       gl.uniform1f(at.depth, texture.depth);
+    }
+    if (texture || curve || reflect) {
       if (made.lights !== colors) {
         made.lights = colors;
         const { place, lit, shade } = light(spec);
@@ -289,6 +320,9 @@ export class Renderer {
       gl.uniform1f(at.place, this.place);
     }
     gl.uniform1i(at.textured, texture && this.hasTile ? 1 : 0);
+    gl.uniform1i(at.lit, (texture && this.hasTile) || curve || reflect ? 1 : 0);
+    gl.uniform1f(at.reflected, reflect ?? 0);
+    gl.uniform2f(at.edges, ...edges(curve));
 
     if (photo && made.photo !== photo) {
       made.photo = photo;
@@ -322,7 +356,7 @@ export class Renderer {
     gl.uniform1i(at.blend, photo ? BLEND_KEYS.indexOf(wash?.blend ?? 'none') : -1);
     gl.uniform1f(at.amount, wash?.amount ?? 0);
     gl.uniform1f(at.saturation, wash?.saturation ?? 1);
-    gl.uniform1f(at.noise, photo || gradient || texture ? NOISE / 255 : 0);
+    gl.uniform1f(at.noise, photo || gradient || texture || curve || reflect ? NOISE / 255 : 0);
     gl.uniform2f(at.size, w, h);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }

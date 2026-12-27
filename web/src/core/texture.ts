@@ -3,7 +3,18 @@
  * gradient itself lights. A port of Android's `WallpaperTexture.kt`, which
  * explains the light and each choice. `surface.ts` draws each surface.
  */
-import { clamp, colorAt, fromLab, lab, type Oklch, type Spec, type Triple, table } from './color';
+import {
+  clamp,
+  colorAt,
+  fromLab,
+  lab,
+  type Oklch,
+  ramp,
+  type Spec,
+  STEPS,
+  type Triple,
+  table,
+} from './color';
 import { drawTile } from './surface';
 
 /** Each surface by the key a wallpaper is kept with: its tile's size in points, and the fall that leans as far as 0.7 of the most a normal can, and how far down the tile the screen's middle is: Damask's is the middle of a figure. */
@@ -103,19 +114,64 @@ function toward(a: Oklch, b: Oklch): Oklch {
   return fromLab(lab(a).map((v, k) => v + (to[k] - v) * PULL) as Triple);
 }
 
-/** Turns the gradient's color `v`, 0 to 255, by how `texture` faces the light at a pixel `t` of the way down. */
-export function painter(spec: Spec, texture: Texture, w: number, h: number, unit: number) {
-  const { w: tw, h: th, values } = tile(texture.kind, tileWidth(texture, unit));
-  const [sx, sy] = start(texture.kind, tw, th, w, h);
+/** The sheet the whole wallpaper is on, bent `vertical`ly, from its top to its bottom, or `horizontal`ly, from side to side. `amount` is -1, hollow, to 1, bulging. */
+export interface Curve {
+  axis: 'vertical' | 'horizontal';
+  amount: number;
+}
+
+/** How far the sheet leans across and down at its right and bottom edges. A cylinder's lean grows evenly from its middle. */
+export const edges = (curve?: Curve): [number, number] =>
+  curve?.axis === 'horizontal' ? [curve.amount, 0] : [0, curve?.amount ?? 0];
+
+/** How far down the gradient a slope all the way over reflects from. */
+export const WRAP = 0.45;
+/** How much of a slope's place is within `from` to `to`, its edges soft. */
+const band = (v: number, from: number, to: number) => {
+  const step = (e: number) => {
+    const s = clamp((v - e) / 0.12 + 0.5);
+    return s * s * (3 - 2 * s);
+  };
+  return step(from) * (1 - step(to));
+};
+/** The lightboxes a slope reflects: a wide one where the light is, `q` above or below, and a tall one at the left. */
+const boxes = (nx: number, ny: number, q: number) =>
+  Math.min(
+    band(ny * -Math.sign(q), 0.28, 0.62) * band(nx, -0.5, 0.5) * Math.abs(q) +
+      band(-nx, 0.36, 0.62) * band(ny, -0.5, 0.5) * 0.6,
+    1,
+  );
+
+const FLAT: Tile = { w: 1, h: 1, values: new Float32Array(3) };
+
+/** Turns the gradient's color `v`, 0 to 255, by how `spec`'s texture and curve face the light at a pixel `t` of the way down. */
+export function painter(spec: Spec, w: number, h: number, unit: number) {
+  const { texture } = spec;
+  const { w: tw, h: th, values } = texture ? tile(texture.kind, tileWidth(texture, unit)) : FLAT;
+  const [sx, sy] = texture ? start(texture.kind, tw, th, w, h) : [0, 0];
   const { place, lit, shade } = light(spec);
-  const depth = clamp(texture.depth);
+  const depth = clamp(texture?.depth ?? 0);
+  const [edgeX, edgeY] = edges(spec.curve);
+  const reflect = clamp(spec.reflect ?? 0);
+  const colors = ramp(spec);
   const leans = Float64Array.from({ length: w }, (_, x) => (w / 2 - (x + 0.5)) / (2 * w));
   return (v: Triple, x: number, y: number, t: number): void => {
     const n = (((y + sy) % th) * tw + ((x + sx) % tw)) * 3;
     const ux = leans[x];
     const q = clamp((t - place) / RAKE, -1, 1);
-    const lean = values[n] * (ux * q + SIDE) - values[n + 1] * Math.sqrt(1 - ux * ux) * q;
-    const face = clamp((lean + values[n + 2]) * depth, -1, 1);
+    const nx = values[n] * depth + edgeX * ((2 * (x + 0.5)) / w - 1);
+    const ny = values[n + 1] * depth + edgeY * ((2 * (y + 0.5)) / h - 1);
+    const lean = nx * (ux * q + SIDE) - ny * Math.sqrt(1 - ux * ux) * q;
+    const face = clamp(lean + values[n + 2] * depth, -1, 1);
+    if (reflect > 0) {
+      t = clamp(t + reflect * WRAP * ny);
+      const s = t * STEPS;
+      const i = Math.min(s | 0, STEPS - 1);
+      for (let k = 0; k < 3; k++) {
+        const from = colors[i * 3 + k];
+        v[k] = (from + (colors[i * 3 + 3 + k] - from) * (s - i)) * 255;
+      }
+    }
     const to = face < 0 ? shade : lit;
     const share = Math.abs(face);
     const s = t * LIGHT_STEPS;
@@ -124,6 +180,13 @@ export function painter(spec: Spec, texture: Texture, w: number, h: number, unit
     for (let k = 0; k < 3; k++) {
       const from = to[i * 3 + k];
       v[k] += ((from + (to[i * 3 + 3 + k] - from) * f) * 255 - v[k]) * share;
+    }
+    if (reflect > 0) {
+      const box = boxes(nx, ny, q) * reflect * 0.9;
+      for (let k = 0; k < 3; k++) {
+        const from = lit[i * 3 + k];
+        v[k] += ((from + (lit[i * 3 + 3 + k] - from) * f) * 255 - v[k]) * box;
+      }
     }
   };
 }

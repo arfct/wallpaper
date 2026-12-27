@@ -6,7 +6,7 @@
  * of the Swift. `golden.json` holds all three to the same pictures.
  */
 import { around } from './euclid';
-import { painter, type Texture } from './texture';
+import { type Curve, painter, type Texture } from './texture';
 import type { Wash } from './wash';
 
 /** Lightness 0 to 1, chroma 0 to about 0.37, hue in degrees. */
@@ -30,6 +30,9 @@ export interface Spec {
   mid?: Oklch;
   bias: number;
   texture?: Texture;
+  curve?: Curve;
+  /** How much the surface reflects the gradient as a room around it with two lightboxes, 0 to 1. */
+  reflect?: number;
   wash?: Wash;
 }
 
@@ -436,7 +439,7 @@ export function render(
   unit = unitFor(w, h),
 ): Uint8ClampedArray<ArrayBuffer> {
   const out = new Uint8ClampedArray(w * h * 4);
-  const paint = spec.texture && painter(spec, spec.texture, w, h, unit);
+  const paint = spec.texture || spec.curve || spec.reflect ? painter(spec, w, h, unit) : undefined;
   if (!spec.gradient && !paint) {
     const [r, g, b] = p3(spec.first).map((v) => Math.round(v * 255));
     // One 32-bit write a pixel, in the order the bytes lie in.

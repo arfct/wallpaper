@@ -17,7 +17,7 @@ import {
   type Spec,
   top,
 } from './core/color';
-import type { Kind, Texture } from './core/texture';
+import type { Curve, Kind, Texture } from './core/texture';
 import { BLENDS, type Blend, type Wash } from './core/wash';
 import type { Photo } from './renderer';
 
@@ -49,7 +49,9 @@ export class Editor {
 
   /** The colors with the wash, when there is a photo to wash. */
   get look(): Spec {
-    return this.photo ? { ...this.spec, wash: this.wash } : this.spec;
+    return this.photo
+      ? { ...this.spec, curve: undefined, reflect: undefined, wash: this.wash }
+      : this.spec;
   }
 
   get type(): Type {
@@ -147,6 +149,20 @@ export class Editor {
   changeTexture(change: { kind?: Kind; depth?: number; size?: number }) {
     if (this.spec.texture)
       this.spec = { ...this.spec, texture: { ...this.spec.texture, ...change } };
+  }
+
+  /** Bends the sheet along `axis`, by as much as it was, or lays it flat. */
+  bend(axis?: Curve['axis']) {
+    const amount = this.spec.curve?.amount ?? 0.5;
+    this.spec = { ...this.spec, curve: axis && { axis, amount } };
+  }
+
+  set reflect(reflect: number) {
+    this.spec = { ...this.spec, reflect };
+  }
+
+  set curve(amount: number) {
+    if (this.spec.curve) this.spec = { ...this.spec, curve: { ...this.spec.curve, amount } };
   }
 
   set blend(next: Blend) {
