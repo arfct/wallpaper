@@ -118,21 +118,25 @@ function toward(a: Oklch, b: Oklch): Oklch {
 
 /** How far down the gradient a slope all the way over reflects from. */
 export const WRAP = 0.45;
-/** How much of a slope's place is within `from` to `to`, its edges soft. */
-const band = (v: number, from: number, to: number) => {
+/** How soft a lightbox's edge is on a texture's own slopes, and on the sheet's slow bend, where a short one would show as a stripe. */
+export const SOFT = [0.12, 0.6] as const;
+/** How much of a slope's place is within `from` to `to`, its edges `soft`. The far edge moves out as they soften. */
+const band = (v: number, from: number, to: number, soft: number) => {
   const step = (e: number) => {
-    const s = clamp((v - e) / 0.12 + 0.5);
+    const s = clamp((v - e) / soft + 0.5);
     return s * s * (3 - 2 * s);
   };
-  return step(from) * (1 - step(to));
+  return step(from) * (1 - step(to + soft - SOFT[0]));
 };
-/** The lightboxes a slope reflects: a wide one where the light is, `q` above or below, and a tall one at the left. */
-const boxes = (nx: number, ny: number, q: number) =>
-  Math.min(
-    band(ny * -Math.sign(q), 0.28, 0.62) * band(nx, -0.5, 0.5) * Math.abs(q) +
-      band(-nx, 0.36, 0.62) * band(ny, -0.5, 0.5) * 0.6,
+/** The lightboxes a slope reflects: a wide one where the light is, `q` above or below, and a tall one at the left. `bent` is how much of the slope is the sheet's bend. */
+const boxes = (nx: number, ny: number, q: number, bent: number) => {
+  const soft = SOFT[0] + (SOFT[1] - SOFT[0]) * bent;
+  return Math.min(
+    band(ny * -Math.sign(q), 0.28, 0.62, soft) * band(Math.abs(nx), -1, 0.5, soft) * Math.abs(q) +
+      band(-nx, 0.36, 0.62, soft) * band(Math.abs(ny), -1, 0.5, soft) * 0.6,
     1,
   );
+};
 
 /** A slope without its slight waviness, which would ripple the edge of a panel the whole sheet reflects, and show where the tile repeats. */
 const settled = (nx: number, ny: number) => {
@@ -202,7 +206,9 @@ export function painter(spec: Spec, w: number, h: number, unit: number) {
     }
     if (reflect > 0) {
       const own = settled(mx, my);
-      const box = boxes(mx * own + bentX, my * own + bentY, q) * reflect * 0.9;
+      const sheetLean = Math.abs(bentX + bentY);
+      const share = sheetLean / (sheetLean + own * Math.hypot(mx, my) + 1e-6);
+      const box = boxes(mx * own + bentX, my * own + bentY, q, share) * reflect * 0.9;
       for (let k = 0; k < 3; k++) {
         const from = lit[i * 3 + k];
         v[k] += ((from + (lit[i * 3 + 3 + k] - from) * f) * 255 - v[k]) * box;
