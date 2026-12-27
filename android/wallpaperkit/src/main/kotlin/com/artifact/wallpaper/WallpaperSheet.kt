@@ -185,8 +185,10 @@ private fun pickerFor(color: Oklch, hue: Double): Picker = ColorWallpaper.pick(c
  * The sheet has no handle and opens whole. In a short window the preview
  * and the picker are shorter, so nothing needs scrolling to.
  *
- * A color can have a texture it lights ([WallpaperTexture]), from the
- * header's texture menu, with sliders for its depth and size.
+ * A texture the colors light ([WallpaperTexture]) is the other choice in
+ * the photo's menu, and takes a photo's place. While there is one, the
+ * header has a menu of them where a photo has its blends, and sliders for
+ * its depth and size are under the picker.
  *
  * It is up while [WallpaperEditor.start] is set. [container] is the sheet
  * it stands in, for an app with a sheet of its own.
@@ -202,6 +204,12 @@ fun WallpaperSheet(
     var spec by remember { mutableStateOf(start.copy(wash = null)) }
     val photoMode = editor.photoMode
     val photo = editor.photo
+    // The texture, or the last one there was, which Texture brings back: Damask at first.
+    var lastTexture by remember { mutableStateOf(start.texture ?: WallpaperTexture.Texture(WallpaperTexture.Kind.Damask)) }
+    val texture = spec.texture ?: lastTexture
+    LaunchedEffect(spec.texture) { spec.texture?.let { lastTexture = it } }
+    // A photo takes the texture's place.
+    LaunchedEffect(photoMode) { if (photoMode) spec = spec.copy(texture = null) }
     // How the colors lie over the photo; each blend's strength is kept as it is left. A photo kept bare
     // (no wash, or None) opens as the first blend at no strength, so it looks as it was; a new one gets the blend at its own.
     var wash by remember {
@@ -259,15 +267,17 @@ fun WallpaperSheet(
             Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(top = 20.dp, bottom = 16.dp)) {
                 // The menus at the left, and Cancel and Apply at the right.
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    PhotoMenu(editor, photoMode && photo != null)
+                    ImageMenu(editor, photoMode && photo != null, spec.texture != null, { editor.removePhoto(); spec = spec.copy(texture = spec.texture ?: texture) }) {
+                        if (photoMode) editor.removePhoto() else spec = spec.copy(texture = null)
+                    }
                     AnimatedVisibility(photoMode && photo != null, Modifier.padding(start = 4.dp), enter = fadeIn(), exit = fadeOut()) {
                         BlendMenu(wash.blend) { blend ->
                             strengths[wash.blend] = wash.amount
                             wash = PhotoWash.Wash(blend, strengths[blend] ?: blend.amount)
                         }
                     }
-                    AnimatedVisibility(!photoMode, Modifier.padding(start = 4.dp), enter = fadeIn(), exit = fadeOut()) {
-                        TextureMenu(spec.texture?.kind) { kind -> spec = spec.copy(texture = kind?.let { spec.texture?.copy(kind = it) ?: WallpaperTexture.Texture(it) }) }
+                    AnimatedVisibility(!photoMode && spec.texture != null, Modifier.padding(start = 4.dp), enter = fadeIn(), exit = fadeOut()) {
+                        TextureMenu(texture.kind) { kind -> spec = spec.copy(texture = texture.copy(kind = kind)) }
                     }
                     Spacer(Modifier.width(4.dp))
                     EffectsMenu()
@@ -297,9 +307,6 @@ fun WallpaperSheet(
                     }
                 }
                 AnimatedVisibility(!photoMode && spec.texture != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                    // Kept while the rows close after the texture is gone.
-                    var last by remember { mutableStateOf(spec.texture ?: WallpaperTexture.Texture(WallpaperTexture.Kind.Damask)) }
-                    val texture = (spec.texture ?: last).also { last = it }
                     Column(Modifier.padding(top = 16.dp)) {
                         SliderRow("Depth", texture.depth, 0.0..1.0, "texture-depth") { v -> spec = spec.copy(texture = spec.texture?.copy(depth = v)) }
                         SliderRow("Size", texture.size, WallpaperTexture.SIZE_MIN..WallpaperTexture.SIZE_MAX, "texture-size") { v -> spec = spec.copy(texture = spec.texture?.copy(size = v)) }
@@ -331,16 +338,17 @@ private fun PlainSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.(
     ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), scrimColor = Color.Transparent, dragHandle = null, content = content)
 
 /**
- * The sheet's photo button: a menu of where a photo comes from (Choose
- * File, Choose Photo, Camera), and Remove while the sheet is on a photo
- * ([photo]), which it is tinted for.
+ * The sheet's image button: a menu of what the colors can lie on, a photo
+ * from one of its sources (Choose File, Choose Photo, Camera) or a
+ * texture, each in the other's place, and Remove while there is a
+ * [photo] or a [texture].
  */
 @Composable
-private fun PhotoMenu(editor: WallpaperEditor, photo: Boolean) {
+private fun ImageMenu(editor: WallpaperEditor, photo: Boolean, texture: Boolean, onTexture: () -> Unit, onRemove: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     Box {
-        SheetButton(R.drawable.wallpaper_ic_photo_library, "Photo", "wallpaper-photo", on = open) { open = true }
+        SheetButton(R.drawable.wallpaper_ic_photo_library, "Photo or texture", "wallpaper-photo", on = open) { open = true }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, shape = RoundedCornerShape(16.dp)) {
             listOf(WallpaperSource.Files to R.drawable.wallpaper_ic_folder, WallpaperSource.Photos to R.drawable.wallpaper_ic_photo, WallpaperSource.Camera to R.drawable.wallpaper_ic_camera).filter { it.first != WallpaperSource.Camera || OwnWallpaper.host.files != null }.forEach { (source, icon) ->
                 DropdownMenuItem(
@@ -350,10 +358,17 @@ private fun PhotoMenu(editor: WallpaperEditor, photo: Boolean) {
                     modifier = Modifier.testTag("photo-${source.name.lowercase()}"),
                 )
             }
-            if (photo) DropdownMenuItem(
+            DropdownMenuItem(
+                text = { Text("Texture") },
+                leadingIcon = { Icon(painterResource(R.drawable.wallpaper_ic_texture), contentDescription = null) },
+                trailingIcon = { if (texture) Icon(painterResource(R.drawable.wallpaper_ic_check), contentDescription = null) },
+                onClick = { open = false; onTexture() },
+                modifier = Modifier.testTag("photo-texture").semantics { selected = texture },
+            )
+            if (photo || texture) DropdownMenuItem(
                 text = { Text("Remove", color = colors.error) },
                 leadingIcon = { Icon(painterResource(R.drawable.wallpaper_ic_delete), contentDescription = null, tint = colors.error) },
-                onClick = { open = false; editor.removePhoto() },
+                onClick = { open = false; onRemove() },
                 modifier = Modifier.testTag("photo-remove"),
             )
         }
@@ -414,19 +429,19 @@ private fun BlendMenu(selected: PhotoWash.Blend, onChoose: (PhotoWash.Blend) -> 
     }
 }
 
-/** The surface the colors light: a menu of [WallpaperTexture.Kind], and None. The one in use is checked, and keeps its depth and size when another is chosen. */
+/** The surface the colors light, while there is one: a menu of [WallpaperTexture.Kind], the one in use checked. Another keeps its depth and size. */
 @Composable
-private fun TextureMenu(selected: WallpaperTexture.Kind?, onChoose: (WallpaperTexture.Kind?) -> Unit) {
+private fun TextureMenu(selected: WallpaperTexture.Kind, onChoose: (WallpaperTexture.Kind) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        SheetButton(R.drawable.wallpaper_ic_texture, "Texture: ${selected?.label ?: "None"}", "wallpaper-texture", on = open) { open = true }
+        SheetButton(R.drawable.wallpaper_ic_texture, "Texture: ${selected.label}", "wallpaper-texture", on = open) { open = true }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, shape = RoundedCornerShape(16.dp)) {
-            (listOf(null) + WallpaperTexture.Kind.entries).forEach { kind ->
+            WallpaperTexture.Kind.entries.forEach { kind ->
                 DropdownMenuItem(
-                    text = { Text(kind?.label ?: "None") },
+                    text = { Text(kind.label) },
                     trailingIcon = { if (kind == selected) Icon(painterResource(R.drawable.wallpaper_ic_check), contentDescription = null) },
                     onClick = { open = false; onChoose(kind) },
-                    modifier = Modifier.testTag("texture-${kind?.key ?: "none"}").semantics { this.selected = kind == selected },
+                    modifier = Modifier.testTag("texture-${kind.key}").semantics { this.selected = kind == selected },
                 )
             }
         }

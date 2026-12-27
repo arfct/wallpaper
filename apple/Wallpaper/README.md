@@ -1,6 +1,6 @@
 # Quicksilver Wallpaper
 
-A standalone Mac app (bundle id `com.artifact.quicksilver.wallpaper`) that adds a row of Quicksilver wallpapers to System Settings › Wallpaper: Custom, and the presets Ink, Paper, Clay, Ocean, Fern and Berry. Each has Motion and Duration rows in the pane, and Custom has its colors there too. The app's window sets the Custom tile: the colors, a photo and its blend, and the motion (Still, Drift or Hue) with its duration. Right-click the Custom tile and choose Customize… to open it. The app has no Dock icon. Quicksilver isn't needed.
+A standalone Mac app (bundle id `com.artifact.quicksilver.wallpaper`) that adds a row of Quicksilver wallpapers to System Settings › Wallpaper: Custom, and the presets Ink, Paper, Clay, Ocean, Fern and Berry. Each has Motion and Duration rows in the pane, and Custom has its colors there too. The app's window sets the Custom tile: the colors, a photo and its blend or a texture in its place, and the motion (Still, Drift or Hue) with its duration. Right-click the Custom tile and choose Customize… to open it. The app has no Dock icon. Quicksilver isn't needed.
 
 - `App/` is the window. Its editor began as a copy of Quicksilver's `WallpaperWindow.swift`.
 - `Extension/` is a `com.apple.wallpaper` extension, which WallpaperAgent runs whether or not the app is open.

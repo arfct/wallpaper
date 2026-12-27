@@ -49,7 +49,6 @@ final class WallpaperEditorModel {
     var look: ColorWallpaper.Spec {
         var look = spec
         look.wash = photo == nil ? nil : wash
-        if photo != nil { look.texture = nil }
         return look
     }
 
@@ -131,13 +130,24 @@ final class WallpaperEditorModel {
         choose(.bottom)
     }
 
+    /// The last texture there was, which Texture brings back.
+    private var lastTexture = WallpaperTexture.Texture(.damask)
+
     /// The texture's kind; another keeps the depth and size there are.
-    var texture: WallpaperTexture.Kind? {
-        get { spec.texture?.kind }
-        set {
-            guard let newValue else { spec.texture = nil; return }
-            if spec.texture == nil { spec.texture = .init(newValue) } else { spec.texture?.kind = newValue }
-        }
+    var texture: WallpaperTexture.Kind {
+        get { (spec.texture ?? lastTexture).kind }
+        set { spec.texture?.kind = newValue }
+    }
+
+    /// Puts a texture in the photo's place.
+    func addTexture() {
+        if photo != nil { removePhoto() }
+        if spec.texture == nil { spec.texture = lastTexture }
+    }
+
+    func removeTexture() {
+        if let texture = spec.texture { lastTexture = texture }
+        spec.texture = nil
     }
 
     var depth: Double {
@@ -169,6 +179,7 @@ final class WallpaperEditorModel {
             return
         }
         problem = nil
+        removeTexture()
         // A photo chosen here gets the blend at its own strength; the kept one keeps the strength it had.
         photo = data
         small = image
@@ -213,32 +224,36 @@ struct WallpaperEditor: View {
                     }
                     .pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
-                if model.photo == nil {
-                    GridRow {
-                        Text("Texture")
-                        Picker("Texture", selection: $model.texture) {
-                            Text("None").tag(WallpaperTexture.Kind?.none)
-                            Divider()
-                            ForEach(WallpaperTexture.Kind.allCases, id: \.self) { Text($0.label).tag(Optional($0)) }
+                GridRow {
+                    Text("Image")
+                    HStack {
+                        Menu(model.photo != nil ? "Photo" : model.spec.texture != nil ? "Texture" : "None") {
+                            Button("Choose Photo…") { choosing = true }
+                            Button("Texture") { model.addTexture() }
                         }
-                        .labelsHidden().fixedSize()
-                    }
-                    if model.texture != nil {
-                        GridRow {
-                            Text("Depth")
-                            slider("Depth", $model.depth, in: 0...1)
-                        }
-                        GridRow {
-                            Text("Size")
-                            slider("Size", $model.size, in: WallpaperTexture.sizeRange)
+                        .fixedSize()
+                        if model.photo != nil {
+                            Button("Remove") { model.removePhoto() }
+                        } else if model.spec.texture != nil {
+                            Button("Remove") { model.removeTexture() }
                         }
                     }
                 }
-                GridRow {
-                    Text("Photo")
-                    HStack {
-                        Button(model.photo == nil ? "Choose…" : "Change…") { choosing = true }
-                        if model.photo != nil { Button("Remove") { model.removePhoto() } }
+                if model.spec.texture != nil {
+                    GridRow {
+                        Text("Texture")
+                        Picker("Texture", selection: $model.texture) {
+                            ForEach(WallpaperTexture.Kind.allCases, id: \.self) { Text($0.label) }
+                        }
+                        .labelsHidden().fixedSize()
+                    }
+                    GridRow {
+                        Text("Depth")
+                        slider("Depth", $model.depth, in: 0...1)
+                    }
+                    GridRow {
+                        Text("Size")
+                        slider("Size", $model.size, in: WallpaperTexture.sizeRange)
                     }
                 }
                 if model.photo != nil {
