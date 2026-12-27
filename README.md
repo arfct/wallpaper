@@ -1,27 +1,37 @@
 # Artifact Wallpaper
 
-Wallpapers made of color, gradients, textures they light, and washed photos, for Android, iPhone, iPad and the Mac.
+Wallpapers made of color, gradients, textures they light, and washed photos, for Android, iPhone, iPad, the Mac and the web.
 
 - `android/wallpaper-core`: the colors, washes and motion, in plain Kotlin.
 - `android/wallpaperkit`: the live wallpaper, what it keeps, and the sheet that edits it.
 - `android/app`: the standalone Android app, `com.artifact.wallpaper`.
 - `apple/WallpaperKit`: the Swift port of the colors, textures and washes.
 - `apple/Wallpaper`: the Mac app and its wallpaper extension, and the iPhone and iPad app ([README](apple/Wallpaper/README.md)).
+- `web`: wallpaper.fyi, with a TypeScript port of the same drawing in `web/src/core`.
 - `tools/textures.py`: takes Damask's outlines, Linen's threads and Mosaic's shades from their pictures, and writes them into both kits.
 - `docs/plans`: why it is as it is.
 
-The Kotlin and the Swift draw the same picture. `android/wallpaper-core/src/test/resources/golden.json` holds both to it; after changing the drawing, write it again with `WALLPAPER_FIXTURE_WRITE=1 ./gradlew :wallpaper-core:test`.
+The Kotlin, the Swift and the TypeScript draw the same picture. `android/wallpaper-core/src/test/resources/golden.json` holds all three to it; after changing the drawing, write it again with `WALLPAPER_FIXTURE_WRITE=1 ./gradlew :wallpaper-core:test`.
 
 ## Build
 
     cd android && ./gradlew :app:assembleDebug :wallpaper-core:test
     cd apple/WallpaperKit && swift test
+    cd web && npm ci && npm test && npm run build
 
 Android needs JDK 21 and the SDK's platform 37.
 
+## Web
+
+`npm run dev` in `web` serves the page. A shader draws the wallpaper on the page (`renderer.ts`); the downloaded picture is drawn by `src/core`, which the fixture checks. A change to the drawing is made in both. Photos stay in the browser: nothing is uploaded.
+
+The page's address holds the colors and texture as the line the apps keep, with underscores for spaces.
+
+The "Deploy web" workflow, run by hand from `main`, publishes to the Cloudflare Worker `wallpaper-fyi`.
+
 ## Textures
 
-Every texture is drawn from shapes by `WallpaperSurface`, in the Kotlin and the Swift. To add one, draw it in both, add it to both `WallpaperTexture.Kind`s, then write the fixture again. A texture's key is kept with the wallpaper, so it can't be renamed later.
+Every texture is drawn from shapes by `WallpaperSurface`, in the Kotlin and the Swift, and by `web/src/core/surface.ts`. To add one, draw it in all three, add it to both `WallpaperTexture.Kind`s and the web's `KINDS`, then write the fixture again. A texture's key is kept with the wallpaper, so it can't be renamed later.
 
 ## Embedding
 

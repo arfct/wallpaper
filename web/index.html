@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Artifact Wallpaper</title>
+    <meta name="description" content="Make a wallpaper from a color, a gradient, a texture or a photo, and download it at your screen's size." />
+    <meta name="color-scheme" content="light dark" />
+    <meta property="og:title" content="Artifact Wallpaper" />
+    <meta property="og:description" content="Make a wallpaper from a color, a gradient, a texture or a photo, and download it at your screen's size." />
+    <meta property="og:image" content="https://wallpaper.fyi/og.jpg" />
+    <meta property="og:url" content="https://wallpaper.fyi/" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/png" href="./icon-96.png" />
+    <link rel="apple-touch-icon" href="./icon-180.png" />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <h1 class="unseen">Artifact Wallpaper</h1>
+    <canvas id="backdrop"></canvas>
+    <button id="toggle" type="button" aria-controls="panel" aria-expanded="true">
+      <span class="unseen">Controls</span>
+    </button>
+    <main id="panel">
+      <div class="row">
+        <button id="photo" class="round" type="button" title="Choose Photo…" aria-label="Choose Photo…">
+          <svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h560q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Zm0-80h560v-560H200v560Zm0 0v-560 560Zm80-80h400q12 0 18-11t-2-21L586-459q-6-8-16-8t-16 8L450-320l-74-99q-6-8-16-8t-16 8l-80 107q-8 10-2 21t18 11Z" /></svg>
+        </button>
+        <button id="texture" class="round" type="button" title="Add Texture" aria-label="Add Texture">
+          <svg viewBox="0 0 960 960" aria-hidden="true"><path d="M176,840Q157,836 140.5,819.5Q124,803 120,784L784,120Q805,125 820,140.5Q835,156 841,176L176,840ZM120,588L120,476L476,120L588,120L120,588ZM120,280L120,200Q120,167 143.5,143.5Q167,120 200,120L280,120L120,280ZM680,840L840,680L840,760Q840,793 816.5,816.5Q793,840 760,840L680,840ZM372,840L840,372L840,484L484,840L372,840Z" /></svg>
+        </button>
+        <label class="menu" id="kind-menu" hidden>
+          <span class="unseen">Texture</span><select id="kind"></select>
+        </label>
+        <label class="menu" id="blend-menu" hidden>
+          <span class="unseen">Blend</span><select id="blend"></select>
+        </label>
+        <button id="remove" class="round" type="button" title="Remove" aria-label="Remove" hidden>
+          <svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M280-120q-33 0-56.5-23.5T200-200v-520q-17 0-28.5-11.5T160-760q0-17 11.5-28.5T200-800h160q0-17 11.5-28.5T400-840h160q17 0 28.5 11.5T600-800h160q17 0 28.5 11.5T800-760q0 17-11.5 28.5T760-720v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520ZM400-280q17 0 28.5-11.5T440-320v-280q0-17-11.5-28.5T400-640q-17 0-28.5 11.5T360-600v280q0 17 11.5 28.5T400-280Zm160 0q17 0 28.5-11.5T600-320v-280q0-17-11.5-28.5T560-640q-17 0-28.5 11.5T520-600v280q0 17 11.5 28.5T560-280ZM280-720v520-520Z" /></svg>
+        </button>
+        <input id="file" type="file" accept="image/*" hidden />
+      </div>
+      <div class="picker">
+        <div class="shape">
+          <div id="preview">
+            <canvas></canvas>
+            <button id="top" class="stop" type="button"><i class="dot"></i></button>
+            <button id="bottom" class="stop" type="button" aria-label="Bottom color"><i class="dot"></i></button>
+            <button id="middle" type="button"><i class="dot"></i></button>
+          </div>
+          <label class="menu">
+            <span class="unseen">Bottom color</span>
+            <select id="type">
+              <option value="solid">Solid</option>
+              <option value="auto">Auto</option>
+              <option value="custom">Custom</option>
+            </select>
+          </label>
+        </div>
+        <div class="color">
+          <div id="field" role="slider" tabindex="0" aria-label="Brightness" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <canvas width="96" height="72"></canvas>
+            <i class="dot"></i>
+          </div>
+          <input id="hue" type="range" min="0" max="360" step="any" aria-label="Hue" />
+        </div>
+      </div>
+      <label class="slider" id="strength" hidden>
+        <span>Strength</span><input type="range" min="0" max="1" step="0.01" /><output></output>
+      </label>
+      <label class="slider" id="depth" hidden>
+        <span>Depth</span><input type="range" min="0" max="1" step="0.01" /><output></output>
+      </label>
+      <label class="slider" id="size" hidden>
+        <span>Size</span><input type="range" min="0.5" max="2" step="0.01" /><output></output>
+      </label>
+      <p id="problem" role="alert" hidden></p>
+      <div class="row">
+        <label class="menu grow"><span class="unseen">Picture size</span><select id="screen"></select></label>
+        <button id="download" type="button">Download</button>
+      </div>
+    </main>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
