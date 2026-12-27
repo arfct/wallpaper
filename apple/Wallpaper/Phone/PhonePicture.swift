@@ -39,7 +39,7 @@ enum PhonePicture {
     }
 }
 
-/// The action the shortcut starts with. `tools/shortcut.py` names it by this type's name, so renaming it breaks shortcuts already added.
+/// The action the shortcut starts with. The shortcut names it by this type's name, so renaming it breaks the shared one and those already added.
 struct MakeWallpaper: AppIntent {
     static let title: LocalizedStringResource = "Make Wallpaper"
     static let description = IntentDescription("Returns the wallpaper last made in Artifact Wallpaper as a picture sized for this display.")
@@ -50,15 +50,13 @@ struct MakeWallpaper: AppIntent {
     }
 }
 
-/// The shortcut in the app's bundle, which hands `MakeWallpaper`'s picture to the action that sets it.
+/// The shortcut that hands `MakeWallpaper`'s picture to the action that sets it.
 enum WallpaperShortcut {
-    private static let name = "Artifact Wallpaper"
-    static let file = Bundle.main.url(forResource: name, withExtension: "shortcut")!
+    /// What the shared shortcut is called, which is how it is run.
+    private static let name = "Set Wallpaper"
 
-    /// The same shortcut shared from iCloud (Share > Copy iCloud Link in Shortcuts), which opens Shortcuts at its Add
-    /// Shortcut screen. Nil until there is one: then the file is shared, because Shortcuts opens no other link and
-    /// Safari only downloads the file.
-    static let link: URL? = nil
+    /// The shortcut shared from iCloud, which opens Shortcuts at its Add Shortcut screen. Shortcuts opens no other link there.
+    static let link = URL(string: "https://www.icloud.com/shortcuts/f0364cae85f84ca2a47dd94f25babab9")!
 
     enum Outcome: String { case set, failed }
 

@@ -8,7 +8,6 @@ Wallpapers made of color, gradients, textures they light, and washed photos, for
 - `apple/WallpaperKit`: the Swift port of the colors, textures and washes.
 - `apple/Wallpaper`: the Mac app and its wallpaper extension, and the iPhone and iPad app ([README](apple/Wallpaper/README.md)).
 - `tools/textures.py`: takes Damask's outlines, Linen's threads and Mosaic's shades from their pictures, and writes them into both kits.
-- `tools/shortcut.py`: builds and signs the shortcut the iPhone app carries.
 - `docs/plans`: why it is as it is.
 
 The Kotlin and the Swift draw the same picture. `android/wallpaper-core/src/test/resources/golden.json` holds both to it; after changing the drawing, write it again with `WALLPAPER_FIXTURE_WRITE=1 ./gradlew :wallpaper-core:test`.

@@ -34,7 +34,7 @@ final class PhoneEditorTests: XCTestCase {
 
         app.buttons["More"].tap()
         app.buttons["Set Up Shortcut"].tap()
-        XCTAssert(app.buttons["Add Shortcut"].waitForExistence(timeout: 3))
+        XCTAssert(app.links["Add Shortcut"].waitForExistence(timeout: 3))
         shoot(app, "5 setup")
     }
 
