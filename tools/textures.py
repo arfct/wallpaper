@@ -6,7 +6,8 @@
 
     uv run tools/textures.py [--sheet sheet.png]
 
-Each texture is one tile, first drawn as a height, then kept as the normals of
+Damask and Mosaic are taken from the pictures in `tools/sources`, and the rest
+are drawn. Each texture is one tile, first made as a height, then kept as the normals of
 that surface. A kept tile is raw DEFLATE of: width and height as big-endian
 16-bit numbers, then three planes of width x height bytes:
 
@@ -21,7 +22,7 @@ import zlib
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image
 from scipy import ndimage
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -52,132 +53,51 @@ def pack(height, sheen, slope, step=4):
     return np.stack([np.clip(128 + step * np.rint(127 * v / step), 1, 255) for v in (nx * k, ny * k, np.clip(sheen, -1, 1))]).astype(np.uint8)
 
 
-# --- damask -----------------------------------------------------------------
+# --- taken from pictures ----------------------------------------------------
 
 
-class Ink:
-    """A mask drawn 3 times over size in units of the tile's width, mirrored left to right and half-dropped."""
-
-    SS = 3
-
-    def __init__(self, w, h):
-        self.w, self.h = w, h
-        self.image = Image.new("L", (w * self.SS, h * self.SS), 0)
-        self.draw = ImageDraw.Draw(self.image)
-
-    def shape(self, points, fill=255):
-        """`points` with x from the motif's middle and y up from its center, tile widths."""
-        s = self.w * self.SS
-        rise = self.h / self.w
-        for mirror in (1, -1):
-            for cx, cy in ((0.5, rise / 2), (0.0, 0.0)):
-                for ox in (-1, 0, 1):
-                    for oy in (-rise, 0, rise):
-                        p = [((cx + ox + mirror * x) * s, (cy + oy - y) * s) for x, y in points]
-                        self.draw.polygon(p, fill=fill)
-
-    def mask(self):
-        a = np.asarray(self.image, float) / 255
-        k = self.SS
-        return a.reshape(self.h, k, self.w, k).mean((1, 3))
-
-
-def bezier(p, n=40):
-    t = np.linspace(0, 1, n)[:, None]
-    a, b, c, d = (np.array(q, float) for q in p)
-    return (1 - t) ** 3 * a + 3 * t * (1 - t) ** 2 * b + 3 * t * t * (1 - t) * c + t**3 * d
-
-
-def ribbon(spine, width):
-    """The outline of `spine` with `width(t)` to each side."""
-    d = np.gradient(spine, axis=0)
-    n = np.stack([-d[:, 1], d[:, 0]], 1) / np.maximum(np.hypot(*d.T), 1e-9)[:, None]
-    w = np.array([width(t) for t in np.linspace(0, 1, len(spine))])[:, None]
-    return [tuple(q) for q in np.concatenate([spine + n * w, (spine - n * w)[::-1]])]
-
-
-def leaf(ink, at, angle, length, width, curl=0.0, vein=True, gap=0.0):
-    """A pointed leaf from `at` toward `angle` (degrees, 90 up), its tip turned by `curl`, with `gap` cleared around it."""
-    a, b = np.radians(angle), np.radians(angle + curl)
-    p0 = np.array(at, float)
-    p1 = p0 + length * 0.4 * np.array([np.cos(a), np.sin(a)])
-    p3 = p1 + length * 0.6 * np.array([np.cos(b), np.sin(b)])
-    p2 = p1 + (p3 - p1) * 0.45
-    spine = bezier((p0, p1, p2, p3))
-    if gap:
-        ink.shape(ribbon(spine, lambda t: gap + (width * np.sin(np.pi * t**0.72) ** 0.85 if 0 < t < 1 else 0)), 0)
-    ink.shape(ribbon(spine, lambda t: width * np.sin(np.pi * t**0.72) ** 0.85 if 0 < t < 1 else 0))
-    if vein:
-        ink.shape(ribbon(spine[4:-9], lambda t: 0.0042 * (1 - t) + 0.001), 0)
-
-
-def frond(ink, curve, leaves, size, side, stem=0.008, spread=52, taper=0.55):
-    """A stem along `curve` with `leaves` leaflets along its `side` (1 left of the way it runs, -1 right, 0 both)."""
-    spine = bezier(curve, 80)
-    d = np.gradient(spine, axis=0)
-    for i in range(leaves):
-        t = (i + 0.6) / leaves
-        k = int(t * 79)
-        way = np.degrees(np.arctan2(d[k, 1], d[k, 0]))
-        long = size * (1 - taper * abs(2 * t - 0.8) ** 1.5)
-        for s in (1, -1) if side == 0 else (side,):
-            leaf(ink, spine[k], way + s * spread, long, long * 0.27, -s * 38)
-    ink.shape(ribbon(spine, lambda t: stem * (1.25 - 0.8 * t)))
-    end = np.degrees(np.arctan2(d[-1, 1], d[-1, 0]))
-    leaf(ink, spine[-1], end, size * 0.8, size * 0.2)
-
-
-def disc(ink, x, y, r, fill=255):
-    ink.shape([(x + r * np.cos(a), y + r * np.sin(a)) for a in np.linspace(0, 2 * np.pi, 40)], fill)
+SOURCES = Path(__file__).resolve().parent / "sources"
 
 
 def damask():
-    w, h = 640, 960
-    ink = Ink(w, h)
-    # The ogee: two garlands that part around each motif and meet between them.
-    rise = 1.5
-    ys = np.linspace(-rise / 2, rise / 2, 200)
-    ogee = lambda y: 0.25 + 0.205 * np.cos(2 * np.pi * y / rise)
-    line = np.stack([ogee(ys), ys], 1)
-    ink.shape(ribbon(line, lambda t: 0.0085))
-    for y in np.linspace(-rise / 2, rise / 2, 15)[:-1] + 0.03:
-        way = np.degrees(np.arctan2(1, -0.205 * 2 * np.pi / rise * np.sin(2 * np.pi * y / rise)))
-        leaf(ink, (ogee(y), y), way + 40, 0.082, 0.019, -30)
-        leaf(ink, (ogee(y), y + 0.035), way - 40, 0.082, 0.019, 30)
-    # The palmette: broad leaves that turn out at the tips, narrow ones between, and a bud of nested petals.
-    for angle, long, wide, curl in ((81, 0.33, 0.017, -6), (59, 0.30, 0.017, -20), (37, 0.265, 0.016, -34)):
-        leaf(ink, (0.02, 0.03), angle, long, wide, curl, vein=False)
-    leaf(ink, (0, 0.04), 90, 0.43, 0.050, gap=0.007)
-    for angle, long, wide, curl in ((69, 0.36, 0.046, -38), (47, 0.33, 0.046, -52), (24, 0.29, 0.042, -66), (2, 0.22, 0.034, -78)):
-        leaf(ink, (0.024, 0.02), angle, long, wide, curl, gap=0.007)
-    for wide, foot, top, fill in ((0.098, -0.092, 0.222, 0), (0.090, -0.085, 0.212, 255), (0.066, -0.066, 0.165, 0), (0.058, -0.060, 0.155, 255), (0.035, -0.042, 0.100, 0), (0.027, -0.036, 0.088, 255)):
-        side = [(wide * np.sin(np.pi * t**0.72) ** 0.9 if 0 < t < 1 else 0, foot + (top - foot) * t) for t in np.linspace(0, 1, 40)]
-        ink.shape(side, fill)
-    # The acanthus scrolls under it, and the small ones over it.
-    frond(ink, ((0.0, -0.36), (0.12, -0.42), (0.30, -0.28), (0.245, -0.09)), 8, 0.125, -1, stem=0.013)
-    leaf(ink, (0.004, -0.335), 18, 0.215, 0.030, 78)
-    leaf(ink, (0.004, -0.275), 38, 0.150, 0.026, 74)
-    leaf(ink, (0.004, -0.205), 52, 0.085, 0.017, 60)
-    disc(ink, 0.178, -0.105, 0.012)
-    # The stem's foot: a trefoil and a drop.
-    ink.shape(ribbon(np.array([(0.0, y) for y in np.linspace(-0.52, -0.06, 20)]), lambda t: 0.010))
-    leaf(ink, (0, -0.40), -90, 0.19, 0.034)
-    leaf(ink, (0.006, -0.40), -52, 0.15, 0.027, 45)
-    leaf(ink, (0.006, -0.37), -20, 0.12, 0.022, 50)
-    disc(ink, 0, -0.61, 0.013)
-    # The crown.
-    disc(ink, 0, 0.485, 0.014)
-    leaf(ink, (0.006, 0.50), 42, 0.085, 0.017, 45)
-    leaf(ink, (0, 0.505), 90, 0.11, 0.021)
-    mask = blur(ink.mask(), 0.8)
-    inside = ndimage.distance_transform_edt(np.tile(mask, (3, 3)) > 0.5)[h : 2 * h, w : 2 * w]
-    # Raised like brocade: a round shoulder to a level top.
-    height = blur(9.0 * (1 - np.exp(-inside / 5.0)), 1.3)
-    # Satin over a ribbed ground, whose cords run across.
-    y, _ = np.mgrid[0:h, 0:w]
-    cords = np.cos(2 * np.pi * y / 6)
-    height += (1 - mask) * cords * 0.28
-    return pack(height, 0.62 * mask - 0.16, 1.0)
+    """`sources/damask.jpeg`: a black figure on a gray ground, under a vignette. Its pattern repeats every 200 by 300
+    pixels, and again half a repeat across and down."""
+    w, h, scale = 200, 300, 3
+    gray = np.asarray(Image.open(SOURCES / "damask.jpeg").convert("L"), float)
+    # The ground's own brightness around each pixel, which takes the vignette out.
+    ground = ndimage.zoom(ndimage.gaussian_filter(ndimage.percentile_filter(gray[::2, ::2], 85, size=(75, 50)), 20), 2, order=1)
+    use = ground > 14
+    use[:12] = use[-12:] = False
+    use[:, :12] = use[:, -12:] = False
+    y, x = np.nonzero(use)
+    light = np.clip(gray / np.maximum(ground, 4), 0, 1.6)[y, x]
+    # Every copy of the pattern, averaged: 34 or more for each pixel, so the JPEG's noise goes and the edges stay.
+    total, count = np.zeros((h, w)), np.zeros((h, w))
+    for dy, dx in ((0, 0), (h // 2, w // 2)):
+        at = (y + dy) % h, (x + dx) % w
+        np.add.at(total, at, light)
+        np.add.at(count, at, 1)
+    figure = 1 - smooth(ndimage.zoom(total / count, scale, order=3, mode="grid-wrap", grid_mode=True), 0.22, 0.62)
+    w, h = w * scale, h * scale
+    inside = ndimage.distance_transform_edt(np.tile(figure, (3, 3)) > 0.5)[h : 2 * h, w : 2 * w]
+    # Raised like flock: a round shoulder to a level top, its pile darker than the satin ground, as in the picture.
+    height = blur(5.0 * (1 - np.exp(-inside / 3.0)) + figure, 1.0)
+    return pack(height, 0.16 - 0.76 * figure, 1.0)
+
+
+def mosaic():
+    """`sources/mosaic.png`: squares of 3 pixels in even random grays, with a dark line of 1 between."""
+    cells, size = 64, 8
+    gray = np.asarray(Image.open(SOURCES / "mosaic.png").convert("L"), float)
+    n = len(gray) // 4
+    squares = np.median(gray.reshape(n, 4, n, 4)[:, :3, :, :3], (1, 3))[:cells, :cells]
+    lightness = lambda v: np.cbrt(((v / 255 + 0.055) / 1.055) ** 2.4)
+    middle = lightness(squares).mean()
+    y, x = np.mgrid[0 : cells * size, 0 : cells * size] % size
+    square = ((x < 6) & (y < 6)).astype(float)
+    shade = np.where(square > 0, np.kron(lightness(squares), np.ones((size, size))), lightness(7.0))
+    # At a depth of 0.6 the squares differ about as much as the picture's do.
+    return pack(blur(square, 0.6) * 0.9, (shade - middle) / 0.1, 1.0)
 
 
 # --- cloth and wall ---------------------------------------------------------
@@ -272,7 +192,7 @@ def hammered():
     return pack(blur(height, 2.6), np.zeros((n, n)), 0.95, step=2)
 
 
-TEXTURES = {"damask": damask, "linen": linen, "herringbone": herringbone, "fluted": fluted, "plaster": plaster, "hammered": hammered}
+TEXTURES = {"damask": damask, "linen": linen, "herringbone": herringbone, "fluted": fluted, "plaster": plaster, "hammered": hammered, "mosaic": mosaic}
 
 
 def main():
@@ -294,7 +214,8 @@ def main():
         tile = np.clip(120 + 95 * s, 0, 255).astype(np.uint8)
         lit.append(np.tile(tile, (-(-960 // h), -(-960 // w)))[:960, :960])
     if args.sheet:
-        rows = [np.concatenate(lit[i : i + 3], 1) for i in (0, 3)]
+        lit += [np.zeros((960, 960), np.uint8)] * (-len(lit) % 4)
+        rows = [np.concatenate(lit[i : i + 4], 1) for i in range(0, len(lit), 4)]
         Image.fromarray(np.concatenate(rows, 0)).save(args.sheet)
 
 

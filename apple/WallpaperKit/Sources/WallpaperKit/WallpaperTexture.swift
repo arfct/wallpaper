@@ -9,7 +9,7 @@ import Foundation
 public enum WallpaperTexture {
     /// A surface. The raw value is the key a wallpaper is kept with.
     public enum Kind: String, CaseIterable, Sendable {
-        case damask, linen, herringbone, fluted, plaster, hammered
+        case damask, linen, herringbone, fluted, plaster, hammered, mosaic
 
         public var label: String { rawValue.capitalized }
 
@@ -21,6 +21,7 @@ public enum WallpaperTexture {
             case .herringbone: 80
             case .fluted: 72
             case .plaster, .hammered: 300
+            case .mosaic: 256
             }
         }
     }

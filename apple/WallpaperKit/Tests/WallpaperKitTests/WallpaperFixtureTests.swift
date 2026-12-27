@@ -38,7 +38,7 @@ struct WallpaperFixtureTests {
 
     @Test func drawsWhatAndroidDraws() throws {
         let golden = Self.golden
-        #expect(golden.pictures.count == 40)
+        #expect(golden.pictures.count == 43)
         for picture in golden.pictures {
             let spec = try #require(ColorWallpaper.read(picture.line))
             let drawn = spec.wash == nil

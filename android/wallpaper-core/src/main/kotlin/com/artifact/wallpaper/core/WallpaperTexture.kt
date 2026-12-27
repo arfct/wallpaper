@@ -39,6 +39,7 @@ object WallpaperTexture {
         Fluted("fluted", "Fluted", 72.0),
         Plaster("plaster", "Plaster", 300.0),
         Hammered("hammered", "Hammered", 300.0),
+        Mosaic("mosaic", "Mosaic", 256.0),
     }
 
     const val SIZE_MIN = 0.5
