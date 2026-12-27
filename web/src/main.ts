@@ -171,6 +171,10 @@ const change = (make: () => void) => () => {
 
 // The colors
 
+$('#random').addEventListener(
+  'click',
+  change(() => editor.randomize()),
+);
 type.addEventListener(
   'change',
   change(() => {
