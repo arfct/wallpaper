@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import WallpaperKit
 
 /// The sizes a finger needs more of than a pointer.
@@ -18,7 +19,9 @@ enum Touch {
 /// and the menu of the one there is: a photo's blends or the textures.
 struct ImageMenus: View {
     @Bindable var model: WallpaperEditorModel
-    @Binding var choosing: Bool
+    @Binding var choosingFile: Bool
+    /// The photo library's picker, where there is one.
+    var choosingPhoto: Binding<Bool>?
 
     var body: some View {
         imageMenu
@@ -27,8 +30,9 @@ struct ImageMenus: View {
 
     private var imageMenu: some View {
         IconMenu("Photo or Texture", symbol: "photo.on.rectangle") {
-            Button("Choose Photo…", systemImage: "photo") { choosing = true }
-            Button("Texture", systemImage: "checkerboard.rectangle") { model.addTexture() }
+            Button("Choose File…", systemImage: "folder") { choosingFile = true }
+            if let choosingPhoto { Button("Choose Photo…", systemImage: "photo") { choosingPhoto.wrappedValue = true } }
+            Button("Add Texture", systemImage: "checkerboard.rectangle") { model.addTexture() }
             if model.photo != nil {
                 Button("Remove", systemImage: "trash", role: .destructive) { model.removePhoto() }
             } else if model.spec.texture != nil {
@@ -306,6 +310,20 @@ extension LayerPreview: UIViewRepresentable {
     func updateUIView(_ view: Host, context: Context) { view.show(self) }
 }
 #endif
+
+extension View {
+    /// Files' picker for a picture, which `model` then loads.
+    func pictureImporter(isPresented: Binding<Bool>, model: WallpaperEditorModel) -> some View {
+        fileImporter(isPresented: isPresented, allowedContentTypes: [.image]) { result in
+            do {
+                let url = try result.get()
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                model.load(try Data(contentsOf: url))
+            } catch { model.problem = error.localizedDescription }
+        }
+    }
+}
 
 /// Saturation across and brightness down for one hue, as Okhsv lays it out.
 struct ColorField: View {

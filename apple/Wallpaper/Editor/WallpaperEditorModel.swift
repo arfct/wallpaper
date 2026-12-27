@@ -39,7 +39,7 @@ final class WallpaperEditorModel {
         self.spec = spec
         pick = ColorWallpaper.pick(spec.first, hue: spec.first.h)
         wash = kept.wash.flatMap { $0.blend == .none ? nil : $0 } ?? PhotoWash.Wash(.tint, amount: kept.photo == nil ? nil : 0, saturation: kept.wash?.saturation ?? 1)
-        if let data = kept.photo { load(data) }
+        if let data = kept.photo { show(data) }
         photoVersion = 0
     }
 
@@ -201,24 +201,32 @@ final class WallpaperEditorModel {
         set { wash.amount = newValue }
     }
 
+    /// Puts a photo chosen here in the texture's place, or another photo's: it starts as Duotone, whole.
     func load(_ data: Data) {
+        guard show(data) else { return }
+        strengths = [:]
+        wash = PhotoWash.Wash(.duotone, amount: 1)
+    }
+
+    @discardableResult
+    private func show(_ data: Data) -> Bool {
         guard let image = WallpaperPicture.photo(data, covering: 480) else {
             problem = "That file isn't a picture Artifact Wallpaper can read."
-            return
+            return false
         }
         problem = nil
         removeTexture()
-        // A photo chosen here gets the blend at its own strength; the kept one keeps the strength it had.
         photo = data
         small = image
         photoVersion += 1
+        return true
     }
 
     func removePhoto() {
         photo = nil
         small = nil
         photoVersion += 1
-        wash = PhotoWash.Wash(.tint)
+        wash = PhotoWash.Wash(.duotone, amount: 1)
         strengths = [:]
     }
 }

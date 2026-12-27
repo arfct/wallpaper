@@ -38,7 +38,7 @@ struct WallpaperFixtureTests {
 
     @Test func drawsWhatAndroidDraws() throws {
         let golden = Self.golden
-        #expect(golden.pictures.count == 43)
+        #expect(golden.pictures.count == 46)
         for picture in golden.pictures {
             let spec = try #require(ColorWallpaper.read(picture.line))
             let drawn = spec.wash == nil
@@ -80,13 +80,31 @@ struct WallpaperFixtureTests {
     }
 
     /// Both platforms ship the files `tools/textures.py` wrote.
-    @Test func theTilesAreAndroids() throws {
+    @Test func theShapesAreAndroids() throws {
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<5 { root.deleteLastPathComponent() }
-        for kind in WallpaperTexture.Kind.allCases {
-            let mine = root.appendingPathComponent("apple/WallpaperKit/Sources/WallpaperKit/Textures/\(kind.rawValue)")
-            let androids = root.appendingPathComponent("android/wallpaper-core/src/main/resources/com/artifact/wallpaper/core/textures/\(kind.rawValue)")
+        for name in ["damask", "mosaic"] {
+            let mine = root.appendingPathComponent("apple/WallpaperKit/Sources/WallpaperKit/Textures/\(name)")
+            let androids = root.appendingPathComponent("android/wallpaper-core/src/main/resources/com/artifact/wallpaper/core/textures/\(name)")
             #expect(try Data(contentsOf: mine) == Data(contentsOf: androids))
+        }
+    }
+
+    /// A texture twice the size is the same shapes with twice the pixels: averaged down, it is the smaller one.
+    @Test func aLargerTextureIsTheSameShapes() {
+        for kind in WallpaperTexture.Kind.allCases {
+            let small = WallpaperTexture.tile(.init(kind), unit: 3), large = WallpaperTexture.tile(.init(kind), unit: 6)
+            #expect(large.w == small.w * 2 && large.h == small.h * 2)
+            var off: Float = 0
+            for y in 0..<small.h {
+                for x in 0..<small.w {
+                    let i = 2 * y * large.w + 2 * x
+                    let mean = (large.values[i] + large.values[i + 1] + large.values[i + large.w] + large.values[i + large.w + 1]) / 4
+                    let d = mean - small.values[y * small.w + x]
+                    off += abs(d.x) + abs(d.y) + abs(d.z)
+                }
+            }
+            #expect(off / Float(small.w * small.h * 3) < 0.05, "\(kind)")
         }
     }
 

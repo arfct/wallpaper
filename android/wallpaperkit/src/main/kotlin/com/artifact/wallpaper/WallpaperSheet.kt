@@ -217,11 +217,14 @@ fun WallpaperSheet(
     // A photo takes the texture's place.
     LaunchedEffect(photoMode) { if (photoMode) spec = spec.copy(texture = null) }
     // How the colors lie over the photo; each blend's strength is kept as it is left. A photo kept bare
-    // (no wash, or None) opens as the first blend at no strength, so it looks as it was; a new one gets the blend at its own.
+    // (no wash, or None) opens as the first blend at no strength, so it looks as it was.
     var wash by remember {
         val kept = start.wash?.takeIf { it.blend != PhotoWash.Blend.None }
-        mutableStateOf(kept ?: PhotoWash.Wash(BLENDS[0], if (photoMode && photo != null) 0.0 else BLENDS[0].amount))
+        mutableStateOf(kept ?: if (photoMode && photo != null) PhotoWash.Wash(BLENDS[0], 0.0) else PhotoWash.Wash(PhotoWash.Blend.Duotone))
     }
+    // Each photo picked starts as Duotone, whole.
+    val picks = remember { editor.picks }
+    LaunchedEffect(editor.picks) { if (editor.picks != picks) wash = PhotoWash.Wash(PhotoWash.Blend.Duotone) }
     val strengths = remember { mutableMapOf<PhotoWash.Blend, Double>().also { m -> start.wash?.let { m[it.blend] = it.amount } } }
     // A saturation kept from before the slider went stays as it was; the colors chosen are the way to change it now.
     val saturation = remember { start.wash?.saturation ?: 1.0 }
@@ -369,7 +372,7 @@ private fun ImageMenu(editor: WallpaperEditor, photo: Boolean, texture: Boolean,
                 )
             }
             DropdownMenuItem(
-                text = { Text("Texture") },
+                text = { Text("Add Texture") },
                 leadingIcon = { Icon(painterResource(R.drawable.wallpaper_ic_texture), contentDescription = null) },
                 trailingIcon = { if (texture) Icon(painterResource(R.drawable.wallpaper_ic_check), contentDescription = null) },
                 onClick = { open = false; onTexture() },

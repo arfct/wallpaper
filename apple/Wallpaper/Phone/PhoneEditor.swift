@@ -5,15 +5,18 @@ import WallpaperKit
 
 /// The wallpaper across the display with the editor's sheet over it, in the
 /// order of Android's: the menus, the preview and the picker, the sliders.
-/// A tap on the wallpaper puts the sheet away.
+/// A tap on the wallpaper puts the sheet away, as a swipe down on it does.
 struct PhoneEditor: View {
     @State var model: WallpaperEditorModel
     @State private var open = true
-    @State private var choosing = false
+    @State private var choosingFile = false
+    @State private var choosingPhoto = false
     @State private var item: PhotosPickerItem?
     @State private var settingUp = false
     @State private var notice: String?
     @State private var working = false
+    /// The controls' own height, which the sheet takes.
+    @State private var height: CGFloat = 400
     /// Whether the shortcut has run to its end once, so is known to be there.
     @AppStorage("shortcutWorks") private var shortcutWorks = false
     @Environment(\.displayScale) private var scale
@@ -26,26 +29,28 @@ struct PhoneEditor: View {
         GeometryReader { area in
             let full = CGSize(width: area.size.width + area.safeAreaInsets.leading + area.safeAreaInsets.trailing,
                               height: area.size.height + area.safeAreaInsets.top + area.safeAreaInsets.bottom)
-            ZStack(alignment: .bottom) {
-                Button { withAnimation(.snappy) { open.toggle() } } label: { backdrop.ignoresSafeArea() }
+            ZStack(alignment: .top) {
+                Button { open.toggle() } label: { backdrop.ignoresSafeArea() }
                     .buttonStyle(.plain)
                     .accessibilityLabel(open ? "Hide controls" : "Show controls")
-                VStack(spacing: 12) {
-                    if let notice {
-                        Text(notice).font(.callout).multilineTextAlignment(.center)
-                            .padding(.horizontal, 18).padding(.vertical, 12)
-                            .glassEffect(.regular, in: .rect(cornerRadius: 22))
-                            .transition(.opacity)
-                    }
-                    if open {
-                        sheet(full, in: area.size)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-                    }
+                if let notice {
+                    Text(notice).font(.callout).multilineTextAlignment(.center)
+                        .padding(.horizontal, 18).padding(.vertical, 12)
+                        .glassEffect(.regular, in: .rect(cornerRadius: 22))
+                        .padding(16)
+                        .frame(maxWidth: 480)
+                        .transition(.opacity)
                 }
-                .padding(8)
-                .frame(maxWidth: .infinity)
             }
+            .frame(maxWidth: .infinity)
             .onChange(of: full, initial: true) { PhonePicture.display = PhonePicture.upright(CGSize(width: full.width * scale, height: full.height * scale)) }
+            .sheet(isPresented: $open) {
+                controls(full, in: area.size)
+                    .presentationDetents([.height(height)])
+                    .presentationDragIndicator(.visible)
+                    .presentationBackgroundInteraction(.enabled)
+                    .presentationCompactAdaptation(.sheet)
+            }
         }
         .persistentSystemOverlays(open ? .automatic : .hidden)
         .task(id: model.version) { await model.save() }
@@ -54,18 +59,6 @@ struct PhoneEditor: View {
             try? await Task.sleep(for: .seconds(8))
             if !Task.isCancelled { withAnimation { notice = nil } }
         }
-        .photosPicker(isPresented: $choosing, selection: $item, matching: .images)
-        .onChange(of: item) { _, next in
-            guard let next else { return }
-            item = nil
-            Task {
-                do {
-                    guard let data = try await next.loadTransferable(type: Data.self) else { return }
-                    model.load(data)
-                } catch { model.problem = error.localizedDescription }
-            }
-        }
-        .sheet(isPresented: $settingUp) { ShortcutSetup { settingUp = false; set() } }
         .onOpenURL { url in
             guard let outcome = WallpaperShortcut.outcome(url) else { return }
             if outcome == .set { shortcutWorks = true } else { Self.log.error("shortcut: \(url.query() ?? "no reason", privacy: .public)") }
@@ -84,13 +77,13 @@ struct PhoneEditor: View {
         .onChange(of: model.saved, initial: true) { shown = LayerPreview(kept: model.kept, version: model.version) }
     }
 
-    private func sheet(_ full: CGSize, in area: CGSize) -> some View {
+    private func controls(_ full: CGSize, in area: CGSize) -> some View {
         // Shorter on a phone on its side, so the menus and two sliders fit too.
-        let height = min(max(area.height - 240, 110), 200)
-        let preview = CGSize(width: max(height * full.width / full.height, 104), height: height)
+        let tall = min(max(area.height - 240, 110), 200)
+        let preview = CGSize(width: max(tall * full.width / full.height, 104), height: tall)
         return VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 2) {
-                ImageMenus(model: model, choosing: $choosing)
+                ImageMenus(model: model, choosingFile: $choosingFile, choosingPhoto: $choosingPhoto)
                 Spacer(minLength: 8)
                 IconMenu("More", symbol: "ellipsis") {
                     Button("Save to Photos", systemImage: "square.and.arrow.down") { save() }
@@ -111,15 +104,30 @@ struct PhoneEditor: View {
                     HueStrip(model: model)
                 }
             }
-            .frame(height: height + Self.gap + HueStrip.height)
+            .frame(height: tall + Self.gap + HueStrip.height)
             EditorSliders(model: model)
             if let problem = model.problem {
                 Text(problem).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(16)
-        .frame(width: min(area.width - 16, full.width > full.height ? 600 : 460))
-        .glassEffect(.regular, in: .rect(cornerRadius: 34))
+        .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 12)
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        .frame(maxHeight: .infinity, alignment: .top)
+        // On the sheet, because what is under a sheet can't put up another.
+        .pictureImporter(isPresented: $choosingFile, model: model)
+        .photosPicker(isPresented: $choosingPhoto, selection: $item, matching: .images)
+        .onChange(of: item) { _, next in
+            guard let next else { return }
+            item = nil
+            Task {
+                do {
+                    guard let data = try await next.loadTransferable(type: Data.self) else { return }
+                    model.load(data)
+                } catch { model.problem = error.localizedDescription }
+            }
+        }
+        .sheet(isPresented: $settingUp) { ShortcutSetup { settingUp = false; set() } }
     }
 
     private func tell(_ text: String) { withAnimation { notice = text } }
@@ -158,8 +166,13 @@ private struct ShortcutSetup: View {
         NavigationStack {
             List {
                 Section {
-                    Text("Tap Add Shortcut, choose Shortcuts in the share sheet, then tap Add Shortcut again.")
-                    ShareLink(item: WallpaperShortcut.file) { Label("Add Shortcut", systemImage: "square.2.layers.3d") }
+                    if let link = WallpaperShortcut.link {
+                        Text("Tap Add Shortcut, then tap Add Shortcut again in Shortcuts.")
+                        Link(destination: link) { Label("Add Shortcut", systemImage: "square.2.layers.3d") }
+                    } else {
+                        Text("Tap Add Shortcut, choose Shortcuts in the share sheet, then tap Add Shortcut again.")
+                        ShareLink(item: WallpaperShortcut.file) { Label("Add Shortcut", systemImage: "square.2.layers.3d") }
+                    }
                 } header: {
                     Text("iOS doesn't let an app set the wallpaper. A shortcut can, so Artifact Wallpaper comes with one.")
                         .font(.body).foregroundStyle(.primary).textCase(nil).padding(.bottom, 12)

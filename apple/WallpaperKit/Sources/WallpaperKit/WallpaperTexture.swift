@@ -4,12 +4,11 @@ import Foundation
 /// gradient itself lights.
 ///
 /// A port of Android's `WallpaperTexture.kt`, which explains the light and
-/// each choice. The tiles are the same files, both written by
-/// `tools/textures.py`.
+/// each choice. `WallpaperSurface` draws each surface.
 public enum WallpaperTexture {
     /// A surface. The raw value is the key a wallpaper is kept with.
     public enum Kind: String, CaseIterable, Sendable {
-        case damask, linen, herringbone, fluted, plaster, hammered, mosaic
+        case damask, linen, herringbone, reeded, seeded, plaster, hammered, mosaic
 
         public var label: String { rawValue.capitalized }
 
@@ -19,9 +18,32 @@ public enum WallpaperTexture {
             case .damask: 190
             case .linen: 150
             case .herringbone: 80
-            case .fluted: 72
+            case .reeded: 72
+            case .seeded: 240
             case .plaster, .hammered: 300
             case .mosaic: 256
+            }
+        }
+
+        /// Its tile's height in points at a size of 1.
+        var down: Double {
+            switch self {
+            case .damask: 285
+            case .reeded: 24
+            default: across
+            }
+        }
+
+        /// The fall that leans as far as 0.7 of the most a normal can.
+        var slope: Double {
+            switch self {
+            case .damask, .mosaic: 1
+            case .linen: 0.62
+            case .herringbone: 0.75
+            case .reeded: 1.05
+            case .seeded: 0.8
+            case .plaster: 0.24
+            case .hammered: 0.95
             }
         }
     }
@@ -49,17 +71,6 @@ public enum WallpaperTexture {
         let values: [SIMD3<Float>]
     }
 
-    private static func kept(_ kind: Kind) -> Tile {
-        guard let file = Bundle.module.url(forResource: kind.rawValue, withExtension: nil, subdirectory: "Textures"),
-              let data = try? (Data(contentsOf: file) as NSData).decompressed(using: .zlib) else { fatalError("no texture \(kind.rawValue)") }
-        let bytes = [UInt8](data as Data)
-        let w = Int(bytes[0]) << 8 | Int(bytes[1])
-        let h = Int(bytes[2]) << 8 | Int(bytes[3])
-        let n = w * h
-        func value(_ i: Int) -> Float { (Float(bytes[4 + i]) - 128) / 127 }
-        return Tile(w: w, h: h, values: (0..<n).map { SIMD3(value($0), value(n + $0), value(2 * n + $0)) })
-    }
-
     /// The last tile made, since a drag of the colors asks for the same one.
     private final class Last: @unchecked Sendable {
         private let lock = NSLock()
@@ -84,43 +95,7 @@ public enum WallpaperTexture {
     static func tile(_ texture: Texture, unit: Double) -> Tile {
         let size = min(max(texture.size, sizeRange.lowerBound), sizeRange.upperBound)
         let w = max(Int((texture.kind.across * size * unit).rounded()), 1)
-        return last.tile(texture.kind, width: w) {
-            let from = kept(texture.kind)
-            return scaled(from, w, max(Int((Double(w) * Double(from.h) / Double(from.w)).rounded()), 1))
-        }
-    }
-
-    /// `from` scaled to `w` by `h`, wrapping at its edges: linear between
-    /// its pixels when larger, their weighted mean when smaller.
-    private static func scaled(_ from: Tile, _ w: Int, _ h: Int) -> Tile {
-        let across = weights(from.w, w)
-        let down = weights(from.h, h)
-        var rows = [SIMD3<Float>](repeating: .zero, count: w * from.h)
-        for y in 0..<from.h {
-            for x in 0..<w {
-                var sum = SIMD3<Float>.zero
-                for (at, weight) in across[x] { sum += from.values[y * from.w + at] * weight }
-                rows[y * w + x] = sum
-            }
-        }
-        var out = [SIMD3<Float>](repeating: .zero, count: w * h)
-        for y in 0..<h {
-            for (at, weight) in down[y] {
-                for x in 0..<w { out[y * w + x] += rows[at * w + x] * weight }
-            }
-        }
-        return Tile(w: w, h: h, values: out)
-    }
-
-    private static func weights(_ from: Int, _ to: Int) -> [[(Int, Float)]] {
-        let step = Double(from) / Double(to)
-        let reach = max(step, 1)
-        return (0..<to).map { i in
-            let middle = (Double(i) + 0.5) * step - 0.5
-            let raw = (Int((middle - reach).rounded(.up))...Int((middle + reach).rounded(.down))).map { ($0, 1 - abs(Double($0) - middle) / reach) }
-            let sum = raw.reduce(0) { $0 + $1.1 }
-            return raw.map { (($0.0 % from + from) % from, Float($0.1 / sum)) }
-        }
+        return last.tile(texture.kind, width: w) { WallpaperSurface.tile(texture.kind, width: w) }
     }
 
     /// Steps down the gradient in a `Light`'s table.

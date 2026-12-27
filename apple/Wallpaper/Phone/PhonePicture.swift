@@ -55,6 +55,11 @@ enum WallpaperShortcut {
     private static let name = "Artifact Wallpaper"
     static let file = Bundle.main.url(forResource: name, withExtension: "shortcut")!
 
+    /// The same shortcut shared from iCloud (Share > Copy iCloud Link in Shortcuts), which opens Shortcuts at its Add
+    /// Shortcut screen. Nil until there is one: then the file is shared, because Shortcuts opens no other link and
+    /// Safari only downloads the file.
+    static let link: URL? = nil
+
     enum Outcome: String { case set, failed }
 
     /// Runs it in Shortcuts, which then opens `artifactwallpaper://set` or `artifactwallpaper://failed`.

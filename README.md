@@ -7,7 +7,7 @@ Wallpapers made of color, gradients, textures they light, and washed photos, for
 - `android/app`: the standalone Android app, `com.artifact.wallpaper`.
 - `apple/WallpaperKit`: the Swift port of the colors, textures and washes.
 - `apple/Wallpaper`: the Mac app and its wallpaper extension, and the iPhone app ([README](apple/Wallpaper/README.md)).
-- `tools/textures.py`: draws the textures, and writes the same tiles into both kits.
+- `tools/textures.py`: takes Damask's outlines and Mosaic's shades from their pictures, and writes them into both kits.
 - `tools/shortcut.py`: builds and signs the shortcut the iPhone app carries.
 - `docs/plans`: why it is as it is.
 
@@ -22,7 +22,7 @@ Android needs JDK 21 and the SDK's platform 37.
 
 ## Textures
 
-`uv run tools/textures.py --sheet sheet.png` draws every texture's tile again and a picture of them all. To add one, draw it there and add it to `WallpaperTexture.Kind` in the Kotlin and the Swift, then write the fixture again. A texture's key is kept with the wallpaper, so it can't be renamed later.
+Every texture is drawn from shapes by `WallpaperSurface`, in the Kotlin and the Swift. To add one, draw it in both, add it to both `WallpaperTexture.Kind`s, then write the fixture again. A texture's key is kept with the wallpaper, so it can't be renamed later.
 
 ## Embedding
 

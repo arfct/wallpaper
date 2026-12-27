@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 import WallpaperKit
 
 /// The editor: the wallpaper in the display's shape with its colors as dots
@@ -19,7 +18,7 @@ struct WallpaperEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 4) {
-                ImageMenus(model: model, choosing: $choosing)
+                ImageMenus(model: model, choosingFile: $choosing)
                 motionMenu
             }
             HStack(spacing: 16) {
@@ -54,14 +53,7 @@ struct WallpaperEditor: View {
         .padding(20)
         .fixedSize()
         .task(id: model.version) { await model.save() }
-        .fileImporter(isPresented: $choosing, allowedContentTypes: [.image]) { result in
-            do {
-                let url = try result.get()
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                model.load(try Data(contentsOf: url))
-            } catch { model.problem = error.localizedDescription }
-        }
+        .pictureImporter(isPresented: $choosing, model: model)
     }
 
     private var motionMenu: some View {

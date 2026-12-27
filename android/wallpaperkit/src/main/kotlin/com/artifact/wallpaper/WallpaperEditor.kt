@@ -49,6 +49,10 @@ class WallpaperEditor(private val context: Context) {
     var photo by mutableStateOf<Bitmap?>(null)
         private set
 
+    /** Counts the photos picked on the sheet. */
+    var picks by mutableStateOf(0)
+        private set
+
     /** Whether [photo] was picked on the sheet, so Apply keeps it. */
     private var photoNew = false
 
@@ -112,7 +116,7 @@ class WallpaperEditor(private val context: Context) {
             Thread {
                 val read = OwnWallpaper.read(context, uri)
                 log { "sheet photo ${read?.let { "${it.width}x${it.height}" } ?: "not read"}" }
-                if (read != null) main.post { if (start != null) { photo = read; photoNew = true; photoMode = true } }
+                if (read != null) main.post { if (start != null) { photo = read; photoNew = true; photoMode = true; picks++ } }
             }.start()
             return
         }

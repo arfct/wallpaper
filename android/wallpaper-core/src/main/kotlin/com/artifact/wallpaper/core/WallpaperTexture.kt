@@ -1,14 +1,9 @@
 package com.artifact.wallpaper.core
 
 import com.artifact.wallpaper.core.ColorWallpaper.Oklch
-import java.io.DataInputStream
-import java.util.zip.Inflater
-import java.util.zip.InflaterInputStream
 import kotlin.math.abs
 import kotlin.math.atan2
-import kotlin.math.ceil
 import kotlin.math.cos
-import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -18,8 +13,8 @@ import kotlin.math.sqrt
  * The wallpaper's texture: a surface, such as damask or plaster, that the
  * gradient itself lights.
  *
- * A texture is one tile of normals, drawn by `tools/textures.py` and
- * repeated over the screen. The light is the gradient's lightest color,
+ * A texture is one tile of normals, drawn from shapes at the screen's own
+ * pixels ([WallpaperSurface]) and repeated over it. The light is the gradient's lightest color,
  * where it is on the screen ([Light]), a little to the left. A slope that
  * faces it turns toward that color and lighter; one that faces away turns
  * toward the gradient's darkest color and darker. Under a gradient whose
@@ -31,15 +26,20 @@ import kotlin.math.sqrt
  * tables and a tile, and moving the gradient moves the light.
  */
 object WallpaperTexture {
-    /** A surface. [key] is what a wallpaper is kept with, and [across] its tile's width in dp at a size of 1. */
-    enum class Kind(val key: String, val label: String, val across: Double) {
-        Damask("damask", "Damask", 190.0),
-        Linen("linen", "Linen", 150.0),
-        Herringbone("herringbone", "Herringbone", 80.0),
-        Fluted("fluted", "Fluted", 72.0),
-        Plaster("plaster", "Plaster", 300.0),
-        Hammered("hammered", "Hammered", 300.0),
-        Mosaic("mosaic", "Mosaic", 256.0),
+    /**
+     * A surface. [key] is what a wallpaper is kept with, [across] and [down]
+     * its tile's size in dp at a size of 1, and [slope] the fall that leans
+     * as far as 0.7 of the most a normal can.
+     */
+    enum class Kind(val key: String, val label: String, val across: Double, val down: Double, val slope: Double) {
+        Damask("damask", "Damask", 190.0, 285.0, 1.0),
+        Linen("linen", "Linen", 150.0, 150.0, 0.62),
+        Herringbone("herringbone", "Herringbone", 80.0, 80.0, 0.75),
+        Reeded("reeded", "Reeded", 72.0, 24.0, 1.05),
+        Seeded("seeded", "Seeded", 240.0, 240.0, 0.8),
+        Plaster("plaster", "Plaster", 300.0, 300.0, 0.24),
+        Hammered("hammered", "Hammered", 300.0, 300.0, 0.95),
+        Mosaic("mosaic", "Mosaic", 256.0, 256.0, 1.0),
     }
 
     const val SIZE_MIN = 0.5
@@ -55,15 +55,6 @@ object WallpaperTexture {
      */
     class Tile(val w: Int, val h: Int, val values: FloatArray)
 
-    private fun kept(kind: Kind): Tile {
-        val stream = checkNotNull(WallpaperTexture::class.java.getResourceAsStream("/com/artifact/wallpaper/core/textures/${kind.key}")) { "no texture ${kind.key}" }
-        return DataInputStream(InflaterInputStream(stream, Inflater(true))).use { input ->
-            val w = input.readUnsignedShort(); val h = input.readUnsignedShort()
-            val bytes = ByteArray(w * h * 3).also(input::readFully)
-            Tile(w, h, FloatArray(w * h * 3) { i -> ((bytes[i % 3 * w * h + i / 3].toInt() and 0xFF) - 128) / 127f })
-        }
-    }
-
     private var last: Pair<Pair<Kind, Int>, Tile>? = null
 
     /** [texture]'s tile at [unit] pixels a dp: a whole number of pixels each way, so it repeats with no seam and is drawn unscaled. */
@@ -71,37 +62,7 @@ object WallpaperTexture {
     fun tile(texture: Texture, unit: Double): Tile {
         val w = (texture.kind.across * texture.size.coerceIn(SIZE_MIN, SIZE_MAX) * unit).roundToInt().coerceAtLeast(1)
         last?.let { (key, tile) -> if (key == texture.kind to w) return tile }
-        val from = kept(texture.kind)
-        val h = (w.toDouble() * from.h / from.w).roundToInt().coerceAtLeast(1)
-        return scaled(from, w, h).also { last = texture.kind to w to it }
-    }
-
-    /** [from] scaled to [w] by [h], wrapping at its edges: linear between its pixels when larger, their weighted mean when smaller. */
-    private fun scaled(from: Tile, w: Int, h: Int): Tile {
-        val across = weights(from.w, w); val down = weights(from.h, h)
-        val rows = FloatArray(w * from.h * 3)
-        for (y in 0 until from.h) for (x in 0 until w) {
-            val (at, weight) = across[x]
-            for (i in at.indices) for (k in 0..2) rows[(y * w + x) * 3 + k] += from.values[(y * from.w + at[i]) * 3 + k] * weight[i]
-        }
-        val out = FloatArray(w * h * 3)
-        for (y in 0 until h) {
-            val (at, weight) = down[y]
-            for (i in at.indices) { val row = at[i] * w * 3; for (j in 0 until w * 3) out[y * w * 3 + j] += rows[row + j] * weight[i] }
-        }
-        return Tile(w, h, out)
-    }
-
-    private fun weights(from: Int, to: Int): List<Pair<IntArray, FloatArray>> {
-        val step = from / to.toDouble()
-        val reach = step.coerceAtLeast(1.0)
-        return List(to) { i ->
-            val middle = (i + 0.5) * step - 0.5
-            val places = (ceil(middle - reach).toInt()..floor(middle + reach).toInt()).toList()
-            val raw = places.map { 1.0 - abs(it - middle) / reach }
-            val sum = raw.sum()
-            IntArray(places.size) { Math.floorMod(places[it], from) } to FloatArray(places.size) { (raw[it] / sum).toFloat() }
-        }
+        return WallpaperSurface.tile(texture.kind, w).also { last = texture.kind to w to it }
     }
 
     /** Steps down the gradient in a [Light]'s tables. */
