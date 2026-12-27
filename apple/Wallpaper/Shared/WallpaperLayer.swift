@@ -118,7 +118,7 @@ final class WallpaperLayer {
     private static func fade(_ layer: CALayer) {
         let fade = CATransition()
         fade.type = .fade
-        fade.duration = 0.6
+        fade.duration = 10
         layer.add(fade, forKey: "fade")
     }
 
