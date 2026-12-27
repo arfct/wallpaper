@@ -196,99 +196,48 @@ final class WallpaperEditorModel {
 }
 
 /// The editor: the wallpaper in the display's shape with its colors as dots
-/// on it, the picker for the dot chosen beside it, and what sets it below.
+/// on it and the picker for the dot chosen beside it, under the menus and
+/// over the sliders, as Android's sheet has them.
 struct WallpaperEditor: View {
     @State var model: WallpaperEditorModel
     let shape: CGFloat
     @State private var saved: WallpaperEditorModel.Version?
     @State private var choosing = false
 
+    /// The preview's and the field's.
     private static let height: CGFloat = 220
+    private static let gap: CGFloat = 10
     private var previewSize: CGSize { CGSize(width: min(max(Self.height * shape, 124), 520), height: Self.height) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 4) {
+                imageMenu
+                if model.photo != nil { blendMenu } else if model.spec.texture != nil { textureMenu }
+                motionMenu
+            }
             HStack(spacing: 16) {
-                WallpaperPreview(model: model, size: previewSize)
-                VStack(spacing: 10) {
+                VStack(spacing: Self.gap) {
+                    WallpaperPreview(model: model, size: previewSize)
+                    typeMenu
+                }
+                .frame(width: previewSize.width)
+                VStack(spacing: Self.gap) {
                     ColorField(model: model)
                     HueStrip(model: model)
                 }
-                .frame(width: 260, height: Self.height)
+                .frame(width: 260)
             }
-            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 12) {
-                GridRow {
-                    Text("Bottom color")
-                    Picker("Bottom color", selection: $model.second) {
-                        ForEach(WallpaperEditorModel.Second.allCases, id: \.self) { Text($0.rawValue) }
-                    }
-                    .pickerStyle(.segmented).labelsHidden().fixedSize()
-                }
-                GridRow {
-                    Text("Image")
-                    HStack {
-                        Menu(model.photo != nil ? "Photo" : model.spec.texture != nil ? "Texture" : "None") {
-                            Button("Choose Photo…") { choosing = true }
-                            Button("Texture") { model.addTexture() }
-                        }
-                        .fixedSize()
-                        if model.photo != nil {
-                            Button("Remove") { model.removePhoto() }
-                        } else if model.spec.texture != nil {
-                            Button("Remove") { model.removeTexture() }
-                        }
-                    }
-                }
+            .frame(height: Self.height + Self.gap + HueStrip.height)
+            if model.photo != nil {
+                slider("Strength", $model.strength, in: 0...1)
+            } else {
                 if model.spec.texture != nil {
-                    GridRow {
-                        Text("Texture")
-                        Picker("Texture", selection: $model.texture) {
-                            ForEach(WallpaperTexture.Kind.allCases, id: \.self) { Text($0.label) }
-                        }
-                        .labelsHidden().fixedSize()
-                    }
-                    GridRow {
-                        Text("Depth")
-                        slider("Depth", $model.depth, in: 0...1)
-                    }
-                    GridRow {
-                        Text("Size")
-                        slider("Size", $model.size, in: WallpaperTexture.sizeRange)
-                    }
+                    slider("Depth", $model.depth, in: 0...1)
+                    slider("Size", $model.size, in: WallpaperTexture.sizeRange)
                 }
-                if model.photo != nil {
-                    GridRow {
-                        Text("Blend")
-                        HStack(spacing: 12) {
-                            Picker("Blend", selection: $model.blend) {
-                                ForEach(offered, id: \.self) { Text($0.label) }
-                            }
-                            .labelsHidden().fixedSize()
-                            slider("Strength", $model.strength, in: 0...1)
-                        }
-                    }
-                }
-                GridRow {
-                    Text("Motion")
-                    Picker("Motion", selection: $model.motion) {
-                        ForEach(WallpaperStore.Motion.allCases, id: \.self) { Text($0.label) }
-                    }
-                    .pickerStyle(.segmented).labelsHidden().fixedSize()
-                    .disabled(model.photo != nil)
-                }
-                if model.photo != nil {
-                    GridRow {
-                        Color.clear.frame(width: 0, height: 0)
-                        Text("A photo stays still.").foregroundStyle(.secondary)
-                    }
-                } else if model.motion != .still {
-                    GridRow {
-                        Text("Duration")
-                        HStack(spacing: 12) {
-                            Slider(value: $model.seconds, in: WallpaperStore.secondsRange) { Text("Duration") }.labelsHidden().frame(width: 200)
-                            Text("\(Int(model.seconds.rounded())) seconds").monospacedDigit().foregroundStyle(.secondary)
-                        }
-                    }
+                if model.motion != .still {
+                    slider("Duration", $model.seconds, in: WallpaperStore.secondsRange, value: "\(Int(model.seconds.rounded())) s")
                 }
             }
             if let problem = model.problem {
@@ -319,11 +268,72 @@ struct WallpaperEditor: View {
         }
     }
 
-    private func slider(_ name: String, _ value: Binding<Double>, in range: ClosedRange<Double>) -> some View {
+    /// What the colors lie on, a photo or a texture, each in the other's place.
+    private var imageMenu: some View {
+        IconMenu("Photo or Texture", symbol: "photo.on.rectangle") {
+            Button("Choose Photo…", systemImage: "photo") { choosing = true }
+            Button("Texture", systemImage: "checkerboard.rectangle") { model.addTexture() }
+            if model.photo != nil {
+                Button("Remove", systemImage: "trash", role: .destructive) { model.removePhoto() }
+            } else if model.spec.texture != nil {
+                Button("Remove", systemImage: "trash", role: .destructive) { model.removeTexture() }
+            }
+        }
+    }
+
+    private var blendMenu: some View {
+        IconMenu("Blend: \(model.blend.label)", symbol: "square.3.layers.3d") {
+            Picker("Blend", selection: $model.blend) { ForEach(offered, id: \.self) { Text($0.label) } }
+                .pickerStyle(.inline).labelsHidden()
+        }
+    }
+
+    private var textureMenu: some View {
+        IconMenu("Texture: \(model.texture.label)", symbol: "checkerboard.rectangle") {
+            Picker("Texture", selection: $model.texture) { ForEach(WallpaperTexture.Kind.allCases, id: \.self) { Text($0.label) } }
+                .pickerStyle(.inline).labelsHidden()
+        }
+    }
+
+    private var motionMenu: some View {
+        IconMenu("Motion: \(model.motion.label)", symbol: "wand.and.stars") {
+            if model.photo != nil {
+                Text("A photo stays still.")
+            } else {
+                Picker("Motion", selection: $model.motion) { ForEach(WallpaperStore.Motion.allCases, id: \.self) { Text($0.label) } }
+                    .pickerStyle(.inline).labelsHidden()
+            }
+        }
+    }
+
+    /// The gradient's type under its preview: a capsule as tall as the hue strip beside it.
+    private var typeMenu: some View {
+        Menu {
+            Picker("Bottom color", selection: $model.second) { ForEach(WallpaperEditorModel.Second.allCases, id: \.self) { Text($0.rawValue) } }
+                .pickerStyle(.inline).labelsHidden()
+        } label: {
+            HStack {
+                Text(model.second.rawValue)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: HueStrip.height)
+            .background(.primary.opacity(0.08), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .accessibilityLabel("Bottom color")
+        .accessibilityValue(model.second.rawValue)
+    }
+
+    /// A slider under the picker, with its name at its left and its value, a percentage unless given, at its right.
+    private func slider(_ name: String, _ number: Binding<Double>, in range: ClosedRange<Double>, value: String? = nil) -> some View {
         HStack(spacing: 12) {
-            Slider(value: value, in: range) { Text(name) }.labelsHidden().frame(width: 200)
-            Text(value.wrappedValue, format: .percent.precision(.fractionLength(0)))
-                .monospacedDigit().foregroundStyle(.secondary).lineLimit(1).frame(width: 44, alignment: .trailing)
+            Text(name).frame(width: 72, alignment: .leading)
+            Slider(value: number, in: range) { Text(name) }.labelsHidden()
+            Text(value ?? number.wrappedValue.formatted(.percent.precision(.fractionLength(0))))
+                .monospacedDigit().foregroundStyle(.secondary).lineLimit(1).frame(width: 48, alignment: .trailing)
         }
     }
 
@@ -343,6 +353,28 @@ struct WallpaperEditor: View {
             try WallpaperStore.save(model.kept, photoChanged: version.photo != last.photo)
             saved = version
         } catch { model.problem = "The settings weren't saved. \(error.localizedDescription)" }
+    }
+}
+
+/// A round button with a symbol that opens a menu.
+private struct IconMenu<Items: View>: View {
+    let name: String
+    let symbol: String
+    let items: Items
+
+    init(_ name: String, symbol: String, @ViewBuilder items: () -> Items) {
+        self.name = name
+        self.symbol = symbol
+        self.items = items()
+    }
+
+    var body: some View {
+        Menu { items } label: {
+            Image(systemName: symbol).font(.system(size: 15)).frame(width: 32, height: 32).contentShape(Circle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .help(name)
+        .accessibilityLabel(name)
     }
 }
 
@@ -535,7 +567,7 @@ private struct ColorField: View {
 /// Every hue at one lightness and chroma, so none stands out.
 private struct HueStrip: View {
     let model: WallpaperEditorModel
-    private static let height: CGFloat = 24
+    static let height: CGFloat = 24
     private static let hues = (0...36).map { swiftUIColor(ColorWallpaper.Oklch(ColorWallpaper.stripL, ColorWallpaper.stripC, Double($0) * 10)) }
 
     var body: some View {

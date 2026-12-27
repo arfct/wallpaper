@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,7 +34,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -112,11 +112,11 @@ import kotlinx.coroutines.withContext
 private fun p3Color(color: Oklch): Color = ColorWallpaper.p3(color).let { Color(it[0].toFloat(), it[1].toFloat(), it[2].toFloat(), 1f, ColorSpaces.DisplayP3) }
 
 /** The most height the preview and the picker share, and the least a short window brings it to. */
-private val HERO = 216.dp
-private val HERO_LEAST = 124.dp
+private val HERO = 248.dp
+private val HERO_LEAST = 140.dp
 
 /** What the sheet has above and below the preview, with the bars of the screen: a window shorter than this and [HERO] has a shorter preview. */
-private val AROUND = 288.dp
+private val AROUND = 232.dp
 
 /** What a photo's strength adds below the picker. */
 private val PHOTO_ROWS = 68.dp
@@ -129,6 +129,9 @@ private val BLENDS = listOf(PhotoWash.Blend.Tint, PhotoWash.Blend.Duotone, Photo
 
 /** A thumb's width, and a strip's height. */
 private val THUMB = 28.dp
+
+/** Between the preview and its type, and the field and its hues, so the two rows line up. */
+private val PICKER_GAP = 10.dp
 
 /** The line round anything drawn in a chosen color, so white and black still have an edge on the sheet, light or dark. */
 @Composable
@@ -164,7 +167,8 @@ private fun pickerFor(color: Oklch, hue: Double): Picker = ColorWallpaper.pick(c
  * The preview is the wallpaper itself, drawn small in Display P3 with its
  * noise. The two colors are the two dots on it, the bottom one lettered S
  * or A while it follows the top; a tap on its top or bottom takes that
- * color to the picker beside it, and the bottom brings up its three ways.
+ * color to the picker beside it. The capsule under it chooses among the
+ * bottom's three ways ([TypeMenu]).
  * The picker is a field for one hue laid out as Okhsv, white at its top
  * left, the purest color at its top right and black along its bottom,
  * over a strip of hues, which moves the hue and keeps the thumb where it
@@ -287,18 +291,17 @@ fun WallpaperSheet(
                     SheetButton(R.drawable.wallpaper_ic_check, "Apply", "color-set", on = true, enabled = !photoMode || photo != null, strong = true) { editor.keep(look, photoMode) }
                 }
                 Row(Modifier.padding(top = 16.dp).height(hero), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Preview(look, bottom, middle, hero, photo.takeIf { photoMode }, photoMode, choosePhoto, ::showMiddle, ::bias, { show(spec.copy(mid = null, bias = 0.5), true) }) { show(spec, it) }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val preview = hero - THUMB - PICKER_GAP
+                    Column(Modifier.width(IntrinsicSize.Min), verticalArrangement = Arrangement.spacedBy(PICKER_GAP)) {
+                        Preview(look, bottom, middle, preview, photo.takeIf { photoMode }, photoMode, choosePhoto, ::showMiddle, ::bias, { show(spec.copy(mid = null, bias = 0.5), true) }) { show(spec, it) }
+                        TypeMenu(spec.mode, Modifier.fillMaxWidth().height(THUMB), ::second)
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(PICKER_GAP)) {
                         Field(picker.pick, Modifier.weight(1f).fillMaxWidth()) { color -> move(Picker(picker.pick.h, ColorWallpaper.pick(color, picker.pick.h))) }
                         HueStrip(picker) { hue ->
                             val at = ColorWallpaper.hsv(picker.pick.color, picker.pick.h)
                             move(Picker(hue, ColorWallpaper.pick(ColorWallpaper.okhsv(hue, at.s, at.v), hue)))
                         }
-                    }
-                }
-                AnimatedVisibility(bottom, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                    Row(Modifier.padding(top = 16.dp).fillMaxWidth().clip(CircleShape).background(colors.onSurface.copy(alpha = 0.08f)).padding(3.dp).selectableGroup()) {
-                        Second.entries.forEach { mode -> Segment(mode.label, spec.mode == mode, mode.tag, Modifier.weight(1f)) { second(mode) } }
                     }
                 }
                 AnimatedVisibility(photoMode, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
@@ -467,17 +470,35 @@ private fun SheetButton(icon: Int, label: String, tag: String, on: Boolean, enab
     }
 }
 
-/** One of the bottom color's three ways. */
+/**
+ * The gradient's type under its preview: a capsule as tall as the hue
+ * strip beside it, with a menu of the bottom color's three ways.
+ */
 @Composable
-private fun Segment(label: String, selected: Boolean, tag: String, modifier: Modifier, onClick: () -> Unit) {
+private fun TypeMenu(selected: Second, modifier: Modifier, onChoose: (Second) -> Unit) {
+    var open by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
-    Box(
-        modifier.clip(CircleShape).background(if (selected) colors.surface else Color.Transparent)
-            .selectable(selected, role = Role.RadioButton, onClick = onClick)
-            .heightIn(min = 34.dp).testTag(tag),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(label, color = if (selected) colors.onSurface else colors.onSurfaceVariant, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+    Box(modifier) {
+        Row(
+            Modifier.fillMaxSize().clip(CircleShape).background(colors.onSurface.copy(alpha = 0.08f))
+                .clickable(role = Role.DropdownList, onClickLabel = "Change the bottom color") { open = true }
+                .semantics { contentDescription = "Bottom color: ${selected.label}" }.testTag("color-type")
+                .padding(start = 10.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(selected.label, Modifier.weight(1f), color = colors.onSurface, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+            Icon(painterResource(R.drawable.wallpaper_ic_expand), contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, shape = RoundedCornerShape(16.dp)) {
+            Second.entries.forEach { mode ->
+                DropdownMenuItem(
+                    text = { Text(mode.label) },
+                    trailingIcon = { if (mode == selected) Icon(painterResource(R.drawable.wallpaper_ic_check), contentDescription = null) },
+                    onClick = { open = false; onChoose(mode) },
+                    modifier = Modifier.testTag(mode.tag).semantics { this.selected = mode == selected },
+                )
+            }
+        }
     }
 }
 
