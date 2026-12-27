@@ -6,7 +6,7 @@ import os
 
 // The private-API plumbing here follows Aerial's WallpaperExtension (MIT, LICENSE-Aerial).
 
-let logger = Logger(subsystem: "com.artifact.quicksilver.wallpaper", category: "wallpaper")
+let logger = Logger(subsystem: "com.artifact.wallpaper", category: "wallpaper")
 func debugLog(_ s: String) { logger.notice("\(s, privacy: .public)") }
 
 @main
@@ -264,7 +264,7 @@ enum Picker {
                                 contextMenu: tile == .custom ? .init(items: [.init(id: .init(id: "customize"), localizedTitle: "Customize…")]) : nil)
         }
         guard !items.isEmpty else { return nil }
-        let group = SettingsGroup(id: .init(id: "quicksilver"), items: items, localizedName: "Artifact Wallpaper", disposability: .none, sortOrder: -50,
+        let group = SettingsGroup(id: .init(id: "artifact"), items: items, localizedName: "Artifact Wallpaper", disposability: .none, sortOrder: -50,
                                   sortID: .init(id: "com.apple.wallpaper.aerials"), allChoiceID: nil, shouldHideItemLabels: false, contextMenu: nil, thumbnail: nil)
         let model = SettingsViewModel(groups: [group], refreshPolicy: .default, isModificationDisabled: false)
         guard let data = try? NSKeyedArchiver.archivedData(withRootObject: ShimViewModelsXPC(value: .init(desktop: model, screenSaver: model)), requiringSecureCoding: false),
