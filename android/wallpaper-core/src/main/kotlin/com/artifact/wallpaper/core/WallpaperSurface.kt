@@ -23,8 +23,19 @@ import kotlin.math.sqrt
  * same numbers, so a change to one is made to both.
  */
 internal object WallpaperSurface {
-    /** One row of a surface: for each pixel its [height] in dp and how much it catches the light itself, its [sheen]. */
-    class Row(val height: DoubleArray, val sheen: DoubleArray)
+    /**
+     * One row of a surface: for each pixel its [height] in dp and how much it
+     * catches the light itself, its [sheen]. A pixel takes its light from the
+     * way its slope faces. One that shows light from elsewhere, as glass bends
+     * it or metal throws it back, adds that way as its [aim].
+     */
+    class Row(val height: DoubleArray, val sheen: DoubleArray, val aim: Aim? = null)
+
+    /** The way each pixel's light comes from besides its slope's, across and down, each -1 to 1. */
+    class Aim(w: Int) {
+        val x = DoubleArray(w)
+        val y = DoubleArray(w)
+    }
 
     /** The pixels a dp that every surface is drawn at, at least; a smaller picture is their mean. */
     private const val LEAST = 2.5
@@ -51,8 +62,11 @@ internal object WallpaperSurface {
                     // Steeper than the scale bends over, not clipped, so an edge keeps its direction.
                     val bend = 1 / sqrt(1 + nx * nx + ny * ny)
                     val i = (y / k * w + x / k) * 3
-                    out[i] += (nx * bend).toFloat()
-                    out[i + 1] += (ny * bend).toFloat()
+                    val ax = nx * bend + (here.aim?.x?.get(x) ?: 0.0); val ay = ny * bend + (here.aim?.y?.get(x) ?: 0.0)
+                    // No pixel leans further than all the way.
+                    val most = max(sqrt(ax * ax + ay * ay), 1.0)
+                    out[i] += (ax / most).toFloat()
+                    out[i + 1] += (ay / most).toFloat()
                     out[i + 2] += here.sheen[x].coerceIn(-1.0, 1.0).toFloat()
                 }
                 above = here; here = below
@@ -315,22 +329,26 @@ internal object WallpaperSurface {
         val wave = Noise(46, 7, 7)
         return { y ->
             val knots = wave.row(y / down)
-            val row = Row(DoubleArray(w) { 0.9 * along(knots, (it + 0.5) / scale / across) }, DoubleArray(w))
+            val aim = Aim(w)
+            val row = Row(DoubleArray(w) { 0.9 * along(knots, (it + 0.5) / scale / across) }, DoubleArray(w), aim)
             for (bubble in bubbles) {
                 val v = apart(y, bubble.y, down) / bubble.tall
-                if (abs(v) >= 1.3) continue
-                near(bubble.x, bubble.wide * 1.3, w, scale) { i, right ->
+                if (abs(v) >= 1 + 1 / (bubble.tall * scale)) continue
+                near(bubble.x, bubble.wide + 1 / scale, w, scale) { i, right ->
                     val u = right / bubble.wide
                     val r = sqrt(u * u + v * v)
-                    if (r < 1.3) {
-                        // The glass is drawn in a little around the bubble, and the bubble is a shallow hollow in it.
-                        row.height[i] += 0.12 * bubble.wide * (1 - smooth(r, 0.95, 1.3)) - 0.3 * bubble.wide * sqrt(max(1 - r * r, 0.0))
-                        // A thin bright rim, brightest down the long sides, and the glass's own color inside it.
-                        val a = u / bubble.wide; val b = v / bubble.tall; val fall = sqrt(a * a + b * b)
-                        val deep = if (fall > 0) (1 - r) * r / fall else bubble.wide
+                    val a = u / bubble.wide; val b = v / bubble.tall; val fall = sqrt(a * a + b * b)
+                    if (fall > 0) {
+                        // The air inside bends light outward, so each side of a bubble shows what is past that side:
+                        // a little through its middle, and nearly all of it at the rim, which turns light back like a mirror.
+                        val deep = (1 - r) * r / fall
                         val rim = 1 - smooth(deep, 0.25, 0.85)
-                        val side = if (r > 0) abs(u) / r else 1.0
-                        row.sheen[i] += (deep * scale + 0.5).coerceIn(0.0, 1.0) * rim * (0.5 + 0.5 * side)
+                        val cover = (deep * scale + 0.5).coerceIn(0.0, 1.0)
+                        val bent = cover * (0.12 * r * (1 - rim) + 0.5 * rim) / fall
+                        aim.x[i] += bent * a
+                        aim.y[i] += bent * b
+                        // The rim gathers light from all round, so it is never quite dark.
+                        row.sheen[i] += cover * rim * 0.7
                     }
                 }
             }

@@ -10,10 +10,16 @@ import mosaicFile from '@textures/mosaic?raw';
 import { clamp } from './color';
 import { KINDS, type Kind, type Tile } from './texture';
 
-/** One row of a surface: each pixel's height in points, and how much it catches the light itself. */
+/**
+ * One row of a surface: each pixel's height in points, and how much it catches
+ * the light itself. A pixel takes its light from the way its slope faces. One
+ * that shows light from elsewhere, as glass bends it or metal throws it back,
+ * adds that way as its aim, across and down, each -1 to 1.
+ */
 interface Row {
   height: Float64Array;
   sheen: Float64Array;
+  aim?: { x: Float64Array; y: Float64Array };
 }
 
 /** A surface's rows, by their place down the tile in points. */
@@ -47,8 +53,12 @@ export function drawTile(kind: Kind, w: number): Tile {
       // Steeper than the scale bends over, not clipped, so an edge keeps its direction.
       const bend = mean / Math.sqrt(1 + nx * nx + ny * ny);
       const p = (line + Math.floor(x / k)) * 3;
-      values[p] += nx * bend;
-      values[p + 1] += ny * bend;
+      const ax = nx * bend + (here.aim?.x[x] ?? 0) * mean;
+      const ay = ny * bend + (here.aim?.y[x] ?? 0) * mean;
+      // No pixel leans further than all the way.
+      const most = Math.max(Math.sqrt(ax * ax + ay * ay) / mean, 1);
+      values[p] += ax / most;
+      values[p + 1] += ay / most;
       values[p + 2] += clamp(here.sheen[x], -1, 1) * mean;
     }
     above = here;
@@ -360,23 +370,27 @@ function seeded(w: number, scale: number): Surface {
   return (y) => {
     const knots = wave(y / down);
     const row = blank(w);
+    const aim = { x: new Float64Array(w), y: new Float64Array(w) };
+    row.aim = aim;
     for (let x = 0; x < w; x++) row.height[x] = 0.9 * along(knots, (x + 0.5) / scale / across);
     for (const { x, y: center, wide, tall } of bubbles) {
       const v = apart(y, center, down) / tall;
-      if (Math.abs(v) >= 1.3) continue;
-      near(x, wide * 1.3, w, scale, (i, right) => {
+      if (Math.abs(v) >= 1 + 1 / (tall * scale)) continue;
+      near(x, wide + 1 / scale, w, scale, (i, right) => {
         const u = right / wide;
         const r = Math.sqrt(u * u + v * v);
-        if (r >= 1.3) return;
-        // The glass is drawn in a little around the bubble, and the bubble is a shallow hollow in it.
-        row.height[i] +=
-          0.12 * wide * (1 - smooth(r, 0.95, 1.3)) - 0.3 * wide * Math.sqrt(Math.max(1 - r * r, 0));
-        // A thin bright rim, brightest down the long sides, and the glass's own color inside it.
         const fall = Math.sqrt((u / wide) ** 2 + (v / tall) ** 2);
-        const deep = fall > 0 ? ((1 - r) * r) / fall : wide;
+        if (fall === 0) return;
+        // The air inside bends light outward, so each side of a bubble shows what is past that side:
+        // a little through its middle, and nearly all of it at the rim, which turns light back like a mirror.
+        const deep = ((1 - r) * r) / fall;
         const rim = 1 - smooth(deep, 0.25, 0.85);
-        const side = r > 0 ? Math.abs(u) / r : 1;
-        row.sheen[i] += clamp(deep * scale + 0.5) * rim * (0.5 + 0.5 * side);
+        const cover = clamp(deep * scale + 0.5);
+        const bent = (cover * (0.12 * r * (1 - rim) + 0.5 * rim)) / fall;
+        aim.x[i] += (bent * u) / wide;
+        aim.y[i] += (bent * v) / tall;
+        // The rim gathers light from all round, so it is never quite dark.
+        row.sheen[i] += cover * rim * 0.7;
       });
     }
     return row;
