@@ -32,9 +32,6 @@ public enum WallpaperCurve {
     private static let far = 3.0
     /// The most pixels a photo is scaled up to for a bend.
     private static let photoArea = 16e6
-    /// How much a photo's own color goes toward white full in the light, and toward black full in the shade.
-    private static let photoLit = 0.3
-    private static let photoShade = 0.55
 
     /// How far along the sheet a line of the screen meets it, how much wider the sheet's own lines are there, and its lean.
     typealias Meeting = (along: Double, wide: Double, lean: Double)
@@ -83,8 +80,17 @@ public enum WallpaperCurve {
         var lean = SIMD2<Double>()
     }
 
-    /// Finds the `Spot` at a place on a picture. It remembers the last line, which every pixel of a row or column shares, so each row has a copy.
-    struct Sheet {
+    /// What finds the `Spot` at a place on a picture: a `Sheet`, or the glass over one.
+    protocol Seen: Sendable {
+        /// The spot at `x`, `y`, in pixels from the picture's corner.
+        mutating func spot(_ x: Double, _ y: Double) -> Spot
+    }
+
+    /// A pixel's most reads each way, where the pattern closes up.
+    fileprivate static let taps = 64.0
+
+    /// The sheet itself. It remembers the last line, which every pixel of a row or column shares, so each row has a copy.
+    struct Sheet: Seen {
         private static let pieces = 2048
         let bend: Bend
         private let w: Double
@@ -111,7 +117,6 @@ public enum WallpaperCurve {
             return met
         }
 
-        /// The spot at `x`, `y`, in pixels from the picture's corner.
         mutating func spot(_ x: Double, _ y: Double) -> Spot {
             switch bend.axis {
             case .vertical:
@@ -139,38 +144,6 @@ public enum WallpaperCurve {
                             lean: SIMD2(g.y * u * (1 - v * v / 2).squareRoot(), g.y * v * (1 - u * u / 2).squareRoot()))
             }
         }
-
-        /// A pixel's most reads each way, where the pattern closes up.
-        private static let taps = 64.0
-
-        /// Reads a picture at the screen's pixel `x`, `y`: the mean over the
-        /// part of the sheet that pixel holds. `middle` is the picture's place
-        /// at the sheet's middle, and `scale` its pixels to the sheet's.
-        /// `pixel` is given a column and row that may be past its edges.
-        @inline(__always)
-        mutating func read(_ x: Int, _ y: Int, middle: SIMD2<Double>, scale: Double, pixel: (Int, Int) -> SIMD3<Float>) -> SIMD3<Float> {
-            let (x, y) = (Double(x), Double(y))
-            func reads(_ a: Spot, _ b: Spot) -> Int {
-                let d = b.at - a.at
-                return Int(min(max(((d * d).sum().squareRoot() * scale - 0.01).rounded(.up), 1), Self.taps))
-            }
-            let across = reads(spot(x, y + 0.5), spot(x + 1, y + 0.5))
-            let down = reads(spot(x + 0.5, y), spot(x + 0.5, y + 1))
-            var sum = SIMD3<Float>()
-            for j in 0..<down {
-                for i in 0..<across {
-                    let on = spot(x + (Double(i) + 0.5) / Double(across), y + (Double(j) + 0.5) / Double(down))
-                    let p = middle + on.at * scale - 0.5
-                    let corner = p.rounded(.down)
-                    let f = SIMD2<Float>(p - corner)
-                    let (l, t) = (Int(corner.x), Int(corner.y))
-                    let top = pixel(l, t) * (1 - f.x) + pixel(l + 1, t) * f.x
-                    let bottom = pixel(l, t + 1) * (1 - f.x) + pixel(l + 1, t + 1) * f.x
-                    sum += top * (1 - f.y) + bottom * f.y
-                }
-            }
-            return sum / Float(across * down)
-        }
     }
 
     /// The pixels a photo is needed at, to show `curve` in a picture `w` by `h`.
@@ -183,48 +156,41 @@ public enum WallpaperCurve {
     /// A photo at the size it `needs`, laid on the sheet.
     public static func lay(_ photo: [UInt8], _ curve: Curve?, width w: Int, height h: Int) -> [UInt8] {
         guard let sheet = Sheet(curve, width: w, height: h) else { return photo }
+        return lay(photo, curve, width: w, height: h, on: sheet)
+    }
+
+    /// The photo as `seen` finds it. Past its edges it turns back.
+    static func lay(_ photo: [UInt8], _ curve: Curve?, width w: Int, height h: Int, on seen: some Seen) -> [UInt8] {
         let (pw, ph) = needs(curve, width: w, height: h)
         precondition(photo.count == pw * ph * 4)
         let middle = SIMD2(Double(pw), Double(ph)) / 2
-        let scale = Double(pw) / (Double(w) * sheet.bend.zoom)
+        let scale = Double(pw) / (Double(w) * (Bend(curve)?.zoom ?? 1))
         return photo.withUnsafeBufferPointer { photo in
             nonisolated(unsafe) let photo = photo
             return filled(w * h * 4, rows: h) { y, out in
-                var sheet = sheet
+                var seen = seen
                 for x in 0..<w {
-                    let v = sheet.read(x, y, middle: middle, scale: scale) { i, j in
-                        let p = (min(max(j, 0), ph - 1) * pw + min(max(i, 0), pw - 1)) * 4
+                    let v = seen.read(x, y, middle: middle, scale: scale) { i, j in
+                        let p = (inside(j, ph) * pw + inside(i, pw)) * 4
                         return SIMD3(Float(photo[p]), Float(photo[p + 1]), Float(photo[p + 2]))
                     }
-                    for k in 0..<3 { out[x * 4 + k] = byte(Double(v[k])) }
+                    for k in 0..<3 { out[x * 4 + k] = byte(v[k]) }
                     out[x * 4 + 3] = 255
                 }
             }
         }
     }
 
-    /// Lights a photo already on the sheet as its curve faces the gradient's light, in the photo's own colors.
-    public static func shine(_ px: [UInt8], _ spec: ColorWallpaper.Spec, width w: Int, height h: Int) -> [UInt8] {
-        guard let sheet = Sheet(spec.curve, width: w, height: h) else { return px }
-        let light = WallpaperTexture.Light(spec).place
-        let sags = ColorWallpaper.sags(width: w)
-        return filled(w * h * 4, rows: h) { y, out in
-            var sheet = sheet
-            for x in 0..<w {
-                let t = ColorWallpaper.clamp(1 - (Double(h) - (Double(y) + 0.5) - sags[x]) / Double(h))
-                let ux = (Double(w) / 2 - (Double(x) + 0.5)) / (2 * Double(w))
-                let lean = sheet.spot(Double(x) + 0.5, Double(y) + 0.5).lean
-                let face = Double(WallpaperTexture.face(SIMD3(lean.x, lean.y, 0), t, ux, light: light))
-                for k in 0..<3 {
-                    let v = Double(px[(y * w + x) * 4 + k])
-                    out[x * 4 + k] = byte(face > 0 ? v + (255 - v) * photoLit * face : v * (1 + photoShade * face))
-                }
-                out[x * 4 + 3] = 255
-            }
-        }
+    /// `i`, or, past an edge of a photo `size` across, the pixel it turns back to.
+    @inline(__always)
+    private static func inside(_ i: Int, _ size: Int) -> Int {
+        if i >= 0 && i < size { return i }
+        let turn = (i % (2 * size) + 2 * size) % (2 * size)
+        return turn < size ? turn : 2 * size - 1 - turn
     }
 
-    private static func byte(_ v: Double) -> UInt8 { UInt8(min(max(v.rounded(.toNearestOrEven), 0), 255)) }
+    @inline(__always)
+    static func byte(_ v: Float) -> UInt8 { UInt8(min(max(v.rounded(.toNearestOrEven), 0), 255)) }
 
     /// `count` numbers written a row at a time, on every core.
     static func filled<T: Sendable>(_ count: Int, rows: Int, _ row: @Sendable (Int, UnsafeMutablePointer<T>) -> Void) -> [T] {
@@ -234,5 +200,36 @@ public enum WallpaperCurve {
             DispatchQueue.concurrentPerform(iterations: rows) { y in row(y, base + y * across) }
             made = count
         }
+    }
+}
+
+extension WallpaperCurve.Seen {
+    /// Reads a picture at the screen's pixel `x`, `y`: the mean over the
+    /// part of the sheet that pixel holds. `middle` is the picture's place
+    /// at the sheet's middle, and `scale` its pixels to the sheet's.
+    /// `pixel` is given a column and row that may be past its edges.
+    @inline(__always)
+    mutating func read(_ x: Int, _ y: Int, middle: SIMD2<Double>, scale: Double, pixel: (Int, Int) -> SIMD3<Float>) -> SIMD3<Float> {
+        let (x, y) = (Double(x), Double(y))
+        func reads(_ a: WallpaperCurve.Spot, _ b: WallpaperCurve.Spot) -> Int {
+            let d = b.at - a.at
+            return Int(min(max(((d * d).sum().squareRoot() * scale - 0.01).rounded(.up), 1), WallpaperCurve.taps))
+        }
+        let across = reads(spot(x, y + 0.5), spot(x + 1, y + 0.5))
+        let down = reads(spot(x + 0.5, y), spot(x + 0.5, y + 1))
+        var sum = SIMD3<Float>()
+        for j in 0..<down {
+            for i in 0..<across {
+                let on = spot(x + (Double(i) + 0.5) / Double(across), y + (Double(j) + 0.5) / Double(down))
+                let p = middle + on.at * scale - 0.5
+                let corner = p.rounded(.down)
+                let f = SIMD2<Float>(p - corner)
+                let (l, t) = (Int(corner.x), Int(corner.y))
+                let top = pixel(l, t) * (1 - f.x) + pixel(l + 1, t) * f.x
+                let bottom = pixel(l, t + 1) * (1 - f.x) + pixel(l + 1, t + 1) * f.x
+                sum += top * (1 - f.y) + bottom * f.y
+            }
+        }
+        return sum / Float(across * down)
     }
 }

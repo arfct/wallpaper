@@ -42,7 +42,7 @@ struct WallpaperCurveTests {
                 let needs = WallpaperCurve.needs(spec.curve, width: w, height: h)
                 drawn = WallpaperCurve.lay(Self.photo(needs.width, needs.height), spec.curve, width: w, height: h)
                 drawn = PhotoWash.apply(drawn, width: w, height: h, spec: spec, seed: golden.seed)
-                drawn = WallpaperCurve.shine(drawn, spec, width: w, height: h)
+                drawn = WallpaperTexture.shine(drawn, spec, width: w, height: h, unit: golden.unit)
             }
             #expect(drawn.count == picture.rgba.count)
             let worst = zip(drawn, picture.rgba).map { abs(Int($0) - Int($1)) }.max()

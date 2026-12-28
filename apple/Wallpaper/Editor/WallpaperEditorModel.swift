@@ -254,29 +254,60 @@ final class WallpaperEditorModel {
         choose(.top)
     }
 
-    /// The last texture there was, which Texture brings back.
+    /// Turns the gradient over. Auto's becomes three chosen colors, since its own run from light to dark.
+    func swap() {
+        guard spec.gradient else { return }
+        var turned = spec.chosen
+        (turned.first, turned.second, turned.bias) = (spec.bottom, spec.top, 1 - turned.bias)
+        spec = turned
+        choose(stop)
+    }
+
+    /// What is on the colors, each added and taken off by itself, in the order of their rows.
+    enum Effect: String, CaseIterable { case curve = "Curve", photo = "Photo", texture = "Texture", highlight = "Highlight" }
+
+    func has(_ effect: Effect) -> Bool {
+        switch effect {
+        case .curve: spec.curve != nil
+        case .photo: photo != nil
+        case .texture: spec.texture != nil
+        case .highlight: spec.reflect != nil
+        }
+    }
+
+    /// Light shows on a slope, and a flat sheet has none.
+    var lights: Bool { spec.texture != nil || spec.curve != nil }
+
+    /// Adds any but a photo, which `load` does with one chosen.
+    func add(_ effect: Effect) {
+        guard !has(effect) else { return }
+        switch effect {
+        case .curve: axis = .vertical
+        case .photo: break
+        case .texture: spec.texture = lastTexture
+        // As much as suits the texture: glass and metal shine more than cloth.
+        case .highlight: spec.reflect = spec.texture.map(\.kind.shine).flatMap { $0 > 0 ? $0 : nil } ?? 0.5
+        }
+    }
+
+    func remove(_ effect: Effect) {
+        switch effect {
+        case .curve: axis = nil
+        case .photo: removePhoto()
+        case .texture:
+            if let texture = spec.texture { lastTexture = texture }
+            spec.texture = nil
+        case .highlight: spec.reflect = nil
+        }
+    }
+
+    /// The last texture there was, which adding one brings back.
     private var lastTexture = WallpaperTexture.Texture(.damask)
 
     /// The texture's kind; another keeps the depth and size there are.
     var texture: WallpaperTexture.Kind {
         get { (spec.texture ?? lastTexture).kind }
-        set {
-            spec.texture?.kind = newValue
-            spec.reflect = newValue.shine
-        }
-    }
-
-    /// Puts a texture in the photo's place.
-    func addTexture() {
-        if photo != nil { removePhoto() }
-        guard spec.texture == nil else { return }
-        spec.texture = lastTexture
-        spec.reflect = lastTexture.kind.shine
-    }
-
-    func removeTexture() {
-        if let texture = spec.texture { lastTexture = texture }
-        (spec.texture, spec.reflect) = (nil, nil)
+        set { spec.texture?.kind = newValue }
     }
 
     /// The way the sheet bends, by as much as it did; nil is flat.
@@ -318,7 +349,7 @@ final class WallpaperEditorModel {
         set { wash.amount = newValue }
     }
 
-    /// Puts a photo chosen here in the texture's place, or another photo's: it starts as Duotone, whole.
+    /// Puts a photo chosen here behind the texture, if there is one, in another photo's place: it starts as Duotone, whole.
     func load(_ data: Data) {
         guard show(data) else { return }
         strengths = [:]
@@ -333,7 +364,6 @@ final class WallpaperEditorModel {
         }
         problem = nil
         changePhoto {
-            removeTexture()
             photo = data
             small = image
         }
@@ -341,7 +371,7 @@ final class WallpaperEditorModel {
         return true
     }
 
-    func removePhoto() {
+    private func removePhoto() {
         changePhoto {
             photo = nil
             small = nil

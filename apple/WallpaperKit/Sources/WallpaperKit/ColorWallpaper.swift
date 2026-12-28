@@ -28,7 +28,7 @@ public enum ColorWallpaper {
     /// middle of (`Euclid.around`). A chosen `second` can have a `mid`
     /// color, which the gradient passes through `bias` of the way down. With
     /// a `wash` it is drawn over the kept photo, not in place of it. A
-    /// `texture` is lit by the color or gradient; a photo has none.
+    /// `texture` is lit by the color or gradient, and a photo is seen through it.
     public struct Spec: Equatable, Sendable {
         public var first: Oklch
         public var gradient: Bool
@@ -38,7 +38,7 @@ public enum ColorWallpaper {
         public var bias: Double
         public var texture: WallpaperTexture.Texture?
         public var curve: WallpaperCurve.Curve?
-        /// Lightbox: how much the surface reflects the gradient as a room around it with two soft lights, 0 to 1.
+        /// Highlight: how much the surface reflects the gradient as a room around it with two soft lights, 0 to 1.
         public var reflect: Double?
 
         public init(first: Oklch, gradient: Bool = false, second: Oklch? = nil, wash: PhotoWash.Wash? = nil, mid: Oklch? = nil, bias: Double = 0.5, texture: WallpaperTexture.Texture? = nil, curve: WallpaperCurve.Curve? = nil, reflect: Double? = nil) {
@@ -139,9 +139,21 @@ public enum ColorWallpaper {
         return Pick(l: clamp(color.l), vivid: vivid, h: vivid < 0.004 ? hue : color.h)
     }
 
-    /// The lightness and chroma the picker's strip of hues is drawn at: a chroma P3 holds at every hue there.
-    public static let stripL = 0.76
-    public static let stripC = 0.125
+    /// A lightness and a chroma that P3 holds at every hue.
+    private static let stripL = 0.76
+    private static let stripC = 0.125
+
+    /// The colors the picker's strip of hues is drawn in, from hue 0 round to
+    /// 360: each `vivid` of the way from one lightness and chroma for all of
+    /// them, 0, to its purest, 1. Close together, since the purest turn sharply
+    /// at P3's primaries.
+    public static func hues(_ vivid: Double) -> [Oklch] {
+        (0...180).map { i in
+            let h = Double(i) * 2
+            let cusp = cusp(h)
+            return Oklch(stripL + (cusp.l - stripL) * vivid, stripC + (cusp.c - stripC) * vivid, h)
+        }
+    }
 
     // MARK: The picker's field
 

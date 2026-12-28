@@ -41,9 +41,10 @@ enum WallpaperPicture {
         ] as CFDictionary)
     }
 
-    /// The wallpaper at `width` by `height`: the colors, or the photo, scaled to cover and centered, washed with them and, with `dims`, darkened.
+    /// The wallpaper at `width` by `height`: the colors, or the photo, scaled to cover and centered, seen through the texture, washed with the colors, lit and, with `dims`, darkened.
     static func draw(_ spec: ColorWallpaper.Spec, photo: CGImage?, dims: Bool = false, width w: Int, height h: Int) -> CGImage? {
-        guard let photo else { return image(ColorWallpaper.render(spec, width: w, height: h, unit: unit(w, h)), width: w, height: h) }
+        let unit = unit(w, h)
+        guard let photo else { return image(ColorWallpaper.render(spec, width: w, height: h, unit: unit), width: w, height: h) }
         // A bent photo is laid on its sheet from a larger one.
         let (pw, ph) = WallpaperCurve.needs(spec.curve, width: w, height: h)
         var pixels = [UInt8](repeating: 255, count: pw * ph * 4)
@@ -56,10 +57,10 @@ enum WallpaperPicture {
             return true
         }
         guard drawn else { return nil }
-        let laid = WallpaperCurve.lay(pixels, spec.curve, width: w, height: h)
-        var washed = WallpaperCurve.shine(PhotoWash.apply(laid, width: w, height: h, spec: spec), spec, width: w, height: h)
-        if dims { for i in washed.indices where i & 3 != 3 { washed[i] = UInt8(Int(washed[i]) * 55 / 100) } }
-        return image(washed, width: w, height: h)
+        let seen = WallpaperTexture.behind(pixels, spec, width: w, height: h, unit: unit)
+        var lit = WallpaperTexture.shine(PhotoWash.apply(seen, width: w, height: h, spec: spec), spec, width: w, height: h, unit: unit)
+        if dims { for i in lit.indices where i & 3 != 3 { lit[i] = UInt8(Int(lit[i]) * 55 / 100) } }
+        return image(lit, width: w, height: h)
     }
 
     static func write(_ image: CGImage, to file: URL) throws { try png(image).write(to: file, options: .atomic) }

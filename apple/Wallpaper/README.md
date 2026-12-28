@@ -1,6 +1,6 @@
 # Artifact Wallpaper
 
-A standalone Mac app (bundle id `com.artifact.wallpaper`) that adds a row of wallpapers to System Settings › Wallpaper: Custom, and the presets Ink, Paper, Clay, Ocean, Fern and Berry. Each has Motion and Duration rows in the pane, and Custom has its colors there too. The app's window sets the Custom tile: the colors, a photo and its blend or a texture in its place, the curve they bend with, the Lightbox, and the motion (Still, Drift or Hue) with its duration. Right-click the Custom tile and choose Customize… to open it. The app has no Dock icon. Quicksilver isn't needed.
+A standalone Mac app (bundle id `com.artifact.wallpaper`) that adds a row of wallpapers to System Settings › Wallpaper: Custom, and the presets Ink, Paper, Clay, Ocean, Fern and Berry. Each has Motion and Duration rows in the pane, and Custom has its colors there too. The app's window sets the Custom tile: the colors, a photo and its blend, a texture the photo is seen through, the curve they bend with, the Highlight, and the motion (Still, Drift or Hue) with its duration. Right-click the Custom tile and choose Customize… to open it. The app has no Dock icon. Quicksilver isn't needed.
 
 - `App/` is the window. Its editor began as a copy of Quicksilver's `WallpaperWindow.swift`.
 - `Editor/` is the editor's model and its parts, which the Mac and iPhone apps share.
@@ -10,7 +10,7 @@ A standalone Mac app (bundle id `com.artifact.wallpaper`) that adds a row of wal
 
 In Dark Mode each wallpaper is drawn darker, and changes with the system's appearance. The window's Light and Dark switch chooses the look to edit; for Dark, the moon menu has Automatic, Same as Light and Custom ([plan](../../docs/plans/2026-12-27-dark-mode.md)).
 
-The colors, surfaces and washes come from `../WallpaperKit`. A moving wallpaper with a Lightbox is masks over gradients the window server runs, which is near the still picture and not equal to it. A photo is always still, and so is everything while Reduce Motion is on.
+The colors, surfaces and washes come from `../WallpaperKit`. A moving wallpaper with a Highlight is masks over gradients the window server runs, which is near the still picture and not equal to it. A photo is always still, and so is everything while Reduce Motion is on.
 
 ## Run
 
