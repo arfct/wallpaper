@@ -7,6 +7,8 @@ struct PreviewTouch: View {
     let model: WallpaperEditorModel
     let effect: WallpaperEditorModel.Effect
     let size: CGSize
+    /// The size of the wallpaper, of which the preview shows the middle.
+    let picture: CGSize
 
     /// What a drag or pinch began from.
     private struct Start {
@@ -36,16 +38,20 @@ struct PreviewTouch: View {
                 .onChanged(pinched), isEnabled: effect == .texture || effect == .photo)
             .onChange(of: dragging) { if !dragging { drag = nil } }
             .onChange(of: pinching) { if !pinching { pinch = nil } }
-            .modifier(Spoken(model: model, effect: effect, size: size))
+            .modifier(Spoken(model: model, effect: effect, size: picture))
     }
 
-    /// Where the light is.
+    /// Where a point of the preview is on the wallpaper.
+    private func whole(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x + (picture.width - size.width) / 2, y: p.y + (picture.height - size.height) / 2) }
+
+    /// Where the light is, or the edge it is past.
     private var lamp: some View {
         Image(systemName: "sun.max.fill").font(.system(size: 15, weight: .medium)).foregroundStyle(.black)
             .frame(width: 30, height: 30)
             .background(.white, in: .circle)
             .overlay { Circle().strokeBorder(.black.opacity(0.3), lineWidth: 0.5) }
-            .position(x: model.lamp.x * size.width, y: model.lamp.y * size.height)
+            .position(x: min(max(model.lamp.x * picture.width - (picture.width - size.width) / 2, 0), size.width),
+                      y: min(max(model.lamp.y * picture.height - (picture.height - size.height) / 2, 0), size.height))
             .allowsHitTesting(false)
     }
 
@@ -80,9 +86,10 @@ struct PreviewTouch: View {
         case .curve:
             model.bend = drag.bend + (drag.sideways ? moved.width / size.width : -moved.height / size.height) * 2
         case .highlight:
-            model.lamp = SIMD2(value.location.x / size.width, value.location.y / size.height)
+            let at = whole(value.location)
+            model.lamp = SIMD2(at.x / picture.width, at.y / picture.height)
         case .photo:
-            model.move(photoFrom: drag.place, by: moved, in: size)
+            model.move(photoFrom: drag.place, by: moved, in: picture)
         }
     }
 
@@ -92,7 +99,7 @@ struct PreviewTouch: View {
         if effect == .texture {
             model.size = start.texture * value.magnification
         } else {
-            model.zoom(photoFrom: start.place, by: value.magnification, at: value.startLocation, in: size)
+            model.zoom(photoFrom: start.place, by: value.magnification, at: whole(value.startLocation), in: picture)
         }
     }
 }

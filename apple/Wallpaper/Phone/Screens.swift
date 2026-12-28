@@ -9,8 +9,10 @@ struct Screen: Equatable {
 
     var area: CGFloat { points.width * points.height }
 
+    var onItsSide: CGSize { CGSize(width: points.height, height: points.width) }
+
     /// Its size held as a window of `size` is.
-    func held(as size: CGSize) -> CGSize { size.width > size.height ? CGSize(width: points.height, height: points.width) : points }
+    func held(as size: CGSize) -> CGSize { size.width > size.height ? onItsSide : points }
 }
 
 /// The screens of a device with more than one. The system describes only the
@@ -84,10 +86,17 @@ enum Screens {
         return all.first { $0 != current }
     }
 
-    /// The size of the largest screen, held as a window of `size` is. The wallpaper is drawn for it and the others show the middle of that, as iOS cuts it.
+    /// The size of the largest screen on its side, which is how a fold is held open. The wallpaper is drawn for it, and the others show the middle of that, as iOS cuts it.
+    /// A device with one screen has `size`.
     static func largest(_ size: CGSize) -> CGSize {
         guard current(size) != nil, let most = all.last else { return size }
-        return most.held(as: size)
+        return most.onItsSide
+    }
+
+    /// The shape a small preview has: the largest screen on its side, and another upright unless a window of `size` is on it and isn't.
+    static func previewed(_ other: Screen?, in size: CGSize) -> CGSize {
+        guard let screen = other ?? current(size) else { return size }
+        return screen == all.last ? screen.onItsSide : other == nil ? size : screen.points
     }
 
     /// The size of the wallpaper where it covers `shown`, all or part of a window of `size`.

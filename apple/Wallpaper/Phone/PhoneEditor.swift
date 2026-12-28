@@ -122,17 +122,14 @@ struct PhoneEditor: View {
         let size = layout.preview.size
         let picture = Screens.picture(covering: size, in: display.size)
         let inset: CGFloat = 32
-        let panel = CGSize(width: min(216, layout.widest - 58 - 11), height: min(216, layout.foot - 12))
+        let panel = CGSize(width: min(216, size.width - 58 - 11), height: min(216, layout.foot - 12))
         let dot = switch model.stop {
         case .top: model.second == .auto ? size.height / 2 : layout.dots.top
         case .middle: layout.middles.lowerBound + model.spec.bias * (layout.middles.upperBound - layout.middles.lowerBound)
         case .bottom: layout.dots.bottom
         }
         return WallpaperPreview(model: model, size: size, picture: picture, shape: layout.shape, dots: selected == nil, inset: inset, ends: layout.dots, middles: layout.middles, picking: $picking)
-            .overlay {
-                // Over the whole picture, some of which is past the edges of a smaller screen.
-                if let selected { PreviewTouch(model: model, effect: selected, size: picture).frame(width: picture.width, height: picture.height) }
-            }
+            .overlay { if let selected { PreviewTouch(model: model, effect: selected, size: size, picture: picture) } }
             .overlay(alignment: .topLeading) {
                 if selected == nil, picking {
                     ColorPanel(model: model)

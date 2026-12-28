@@ -175,9 +175,11 @@ final class PhoneEditorTests: XCTestCase {
         XCTAssert(light.waitForExistence(timeout: 3))
         sleep(1)
         let first = light.value as! String
+        // A Duo's outer screen shows the middle of a wallpaper drawn for the inner one.
+        let shown = app.buttons["Show Inner Screen"].exists ? (466.0 / 678) / (951.0 / 669) : 1
         for (i, at) in [(0.75, 0.25), (0.3, 0.7)].enumerated() {
             drag(light, from: (0.5, 0.5), to: at)
-            XCTAssertEqual(Double(across(light.value as! String)), at.0 * 100, accuracy: 3)
+            XCTAssertEqual(Double(across(light.value as! String)), (0.5 + (at.0 - 0.5) * shown) * 100, accuracy: 3)
             sleep(2)
             shoot("\(i + 1) moved")
         }
@@ -222,20 +224,25 @@ final class PhoneEditorTests: XCTestCase {
         let inner = app.buttons["Show Inner Screen"]
         guard ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4" else { return XCTAssertFalse(inner.exists) }
         shoot("1 outer")
-        let small = preview.frame.height
+        XCTAssertEqual(preview.frame.width / preview.frame.height, 466.0 / 678, accuracy: 0.01)
         inner.tap()
         let outer = app.buttons["Show Outer Screen"]
         XCTAssert(outer.waitForExistence(timeout: 3))
         sleep(2)
-        // The wallpaper is drawn for the inner screen, whichever is shown.
-        XCTAssertEqual(preview.frame.width / preview.frame.height, 669.0 / 951, accuracy: 0.01)
-        // Both are at one scale.
-        XCTAssertEqual(small / preview.frame.height, 678.0 / 951, accuracy: 0.01)
+        // On its side.
+        XCTAssertEqual(preview.frame.width / preview.frame.height, 951.0 / 669, accuracy: 0.01)
+        XCTAssertFalse(preview.frame.intersects(outer.frame))
         shoot("2 inner")
+        app.buttons["Color"].firstMatch.tap()
+        let hue = app.descendants(matching: .any)["Hue"].firstMatch
+        XCTAssert(hue.waitForExistence(timeout: 3) && hue.isHittable)
+        sleep(1)
+        shoot("2 inner color")
+        app.buttons["Texture"].tap()
         app.buttons["Full screen preview"].tap()
         XCTAssert(inner.waitForExistence(timeout: 3))
         sleep(2)
-        XCTAssertEqual(preview.frame.width / preview.frame.height, 669.0 / 951, accuracy: 0.01)
+        XCTAssertEqual(preview.frame.width / preview.frame.height, 466.0 / 678, accuracy: 0.01)
         shoot("3 full")
         inner.tap()
         XCTAssert(app.buttons["Full screen preview"].waitForExistence(timeout: 3))
