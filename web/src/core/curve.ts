@@ -231,3 +231,5 @@ export function lay(
 /** How much a photo's own color goes toward white full in the light, and toward black full in the shade. */
 export const PHOTO_LIT = 0.3;
 export const PHOTO_SHADE = 0.55;
+/** How much of the way to white the brightest of a full Highlight takes it. */
+export const PHOTO_GLOW = 0.6;

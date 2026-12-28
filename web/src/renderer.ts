@@ -5,7 +5,7 @@
  * after Android's live wallpaper (`OwnWallpaperService.kt`).
  */
 import { NOISE, P3_TO_SRGB, type Spec, STEPS, unitFor } from './core/color';
-import { AXES, bendOf, lay, needs, PHOTO_LIT, PHOTO_SHADE } from './core/curve';
+import { AXES, bendOf, lay, needs, PHOTO_GLOW, PHOTO_LIT, PHOTO_SHADE } from './core/curve';
 import {
   bendsBy,
   GLOW,
@@ -172,6 +172,7 @@ void main() {
     float face = clamp((m.x * (ux * q + ${SIDE.toFixed(2)}) - m.y * sqrt(1.0 - ux * ux) * q + m.z), -1.0, 1.0);
     if (blend >= 0) {
       c = face > 0.0 ? c + (1.0 - c) * ${PHOTO_LIT} * face : c * (1.0 + ${PHOTO_SHADE} * face);
+      c = mix(c, vec3(1.0), boxes(calm, q) * reflected * ${PHOTO_GLOW});
     } else {
     if (reflected > 0.0) {
       t = clamp(t + reflected * ${WRAP} * m.y, 0.0, 1.0);

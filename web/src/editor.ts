@@ -51,7 +51,7 @@ export class Editor {
 
   /** The colors with the wash, when there is a photo to wash. */
   get look(): Spec {
-    return this.photo ? { ...this.spec, reflect: undefined, wash: this.wash } : this.spec;
+    return this.photo ? { ...this.spec, wash: this.wash } : this.spec;
   }
 
   get type(): Type {
@@ -136,6 +136,21 @@ export class Editor {
     this.choose('bottom');
   }
 
+  /** Turns the gradient over. Auto's becomes three chosen colors, since its own run from light to dark. */
+  swap() {
+    const from = this.spec;
+    if (!from.gradient) return;
+    const auto = this.type === 'auto';
+    this.spec = {
+      ...from,
+      first: bottom(from),
+      second: top(from),
+      mid: auto ? from.first : from.mid,
+      bias: 1 - from.bias,
+    };
+    this.choose(this.stop);
+  }
+
   /** Puts another palette in the colors' place, over the same texture or photo. */
   randomize() {
     this.spec = random(this.spec);
@@ -149,14 +164,11 @@ export class Editor {
   /** Puts a texture on the colors, or over the photo: the last one there was. */
   addTexture() {
     this.spec = { ...this.spec, texture: this.lastTexture };
-    this.reflect = KINDS[this.lastTexture.kind].shine;
   }
 
   changeTexture(change: { kind?: Kind; depth?: number; size?: number }) {
     if (!this.spec.texture) return;
     this.spec = { ...this.spec, texture: { ...this.spec.texture, ...change } };
-    // Glass and metal shine, and cloth doesn't.
-    if (change.kind) this.reflect = KINDS[change.kind].shine;
   }
 
   /** Bends the sheet along `axis`, by as much as it was, or lays it flat. */
@@ -165,7 +177,14 @@ export class Editor {
     this.spec = { ...this.spec, curve: axis && { axis, amount } };
   }
 
-  set reflect(reflect: number) {
+  /** Lights the slopes as much as suits the texture: glass and metal shine more than cloth. */
+  addHighlight() {
+    const { texture } = this.spec;
+    this.highlight = (texture && KINDS[texture.kind].shine) || 0.5;
+  }
+
+  /** The Highlight's strength, or none. */
+  set highlight(reflect: number | undefined) {
     this.spec = { ...this.spec, reflect };
   }
 
@@ -190,7 +209,7 @@ export class Editor {
 
   removeTexture() {
     this.lastTexture = this.spec.texture ?? this.lastTexture;
-    this.spec = { ...this.spec, texture: undefined, reflect: undefined };
+    this.spec = { ...this.spec, texture: undefined };
   }
 
   removePhoto() {

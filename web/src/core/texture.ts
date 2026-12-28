@@ -17,7 +17,17 @@ import {
   table,
   unitFor,
 } from './color';
-import { bendOf, lay, PHOTO_LIT, PHOTO_SHADE, reader, type Sheet, type Spot, sheet } from './curve';
+import {
+  bendOf,
+  lay,
+  PHOTO_GLOW,
+  PHOTO_LIT,
+  PHOTO_SHADE,
+  reader,
+  type Sheet,
+  type Spot,
+  sheet,
+} from './curve';
 import { drawTile } from './surface';
 
 /** Each surface by the key a wallpaper is kept with: its tile's size in points, and the fall that leans as far as 0.7 of the most a normal can, and how far down the tile the screen's middle is: Damask's is the middle of a figure. `shine` is the Lightbox it starts with, and `bends` how far in points a slope all the way over moves the photo seen through it. */
@@ -288,6 +298,7 @@ export function shine(
   const { place } = light(spec);
   const sag = sags(w);
   const slope = slopes(spec, w, h, unit);
+  const reflect = clamp(spec.reflect ?? 0);
   const at: Slope = [0, 0, 0, 0, 0];
   for (let y = 0, p = 0; y < h; y++) {
     for (let x = 0; x < w; x++, p += 4) {
@@ -297,9 +308,13 @@ export function shine(
       slope(x, y, at);
       const lean = (at[0] + at[3]) * (ux * q + SIDE) - (at[1] + at[4]) * Math.sqrt(1 - ux * ux) * q;
       const face = clamp(lean + at[2], -1, 1);
+      const own = reflect && settled(at[0], at[1]);
+      const box =
+        reflect && boxes(at[0] * own + at[3], at[1] * own + at[4], q) * reflect * PHOTO_GLOW;
       for (let k = 0; k < 3; k++) {
         const v = px[p + k];
-        px[p + k] = face > 0 ? v + (255 - v) * PHOTO_LIT * face : v * (1 + PHOTO_SHADE * face);
+        const c = face > 0 ? v + (255 - v) * PHOTO_LIT * face : v * (1 + PHOTO_SHADE * face);
+        px[p + k] = c + (255 - c) * box;
       }
     }
   }

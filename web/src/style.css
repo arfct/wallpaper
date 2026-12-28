@@ -42,8 +42,16 @@
     }
 
     &:hover,
-    &[aria-pressed="true"] {
+    &:has(:focus-visible) {
       @apply bg-fill;
+    }
+
+    &:disabled {
+      @apply bg-transparent opacity-35;
+    }
+
+    &.small {
+      @apply h-(--bar) w-9;
     }
   }
 
@@ -67,18 +75,37 @@
       border-width: 0 1.5px 1.5px 0;
       content: "";
     }
+
+    /* No taller than its words, with the arrow after them. */
+    &.plain {
+      @apply justify-self-start max-w-full;
+
+      select {
+        @apply field-sizing-content bg-transparent pr-5 pl-0;
+      }
+
+      &::after {
+        @apply right-[5px];
+      }
+    }
   }
 
-  .slider {
-    @apply grid grid-cols-[64px_1fr_44px] items-center gap-3;
+  /* An effect on the wallpaper: its icon, its kind, how much of it, and what takes it off. */
+  .effect {
+    @apply grid h-10 grid-cols-[40px_108px_1fr_24px] items-center gap-2;
+
+    svg {
+      @apply w-6 fill-current;
+    }
 
     input {
-      @apply w-full accent-ink;
+      @apply w-full min-w-0 accent-ink;
     }
+  }
 
-    output {
-      @apply text-right text-faint tabular-nums;
-    }
+  /* Wider than it looks, for a finger. */
+  .less {
+    @apply -mx-2 grid size-10 place-items-center rounded-full hover:bg-fill;
   }
 
   /* A line around a picture, over it. */
@@ -99,6 +126,7 @@
   }
 
   .hue {
+    --bar: 24px;
     @apply h-(--bar) w-full touch-none appearance-none rounded-full;
     background: var(--hues);
     box-shadow: inset 0 0 0 1px var(--color-edge);
@@ -108,8 +136,8 @@
       @apply size-(--bar) appearance-none rounded-full;
       background: radial-gradient(
         closest-side,
-        #fff calc(50% - 0.5px),
-        transparent calc(50% + 0.5px)
+        #fff calc(66.7% - 0.5px),
+        transparent calc(66.7% + 0.5px)
       );
     }
 
@@ -117,8 +145,8 @@
       @apply size-(--bar) rounded-full border-0;
       background: radial-gradient(
         closest-side,
-        #fff calc(50% - 0.5px),
-        transparent calc(50% + 0.5px)
+        #fff calc(66.7% - 0.5px),
+        transparent calc(66.7% + 0.5px)
       );
     }
   }

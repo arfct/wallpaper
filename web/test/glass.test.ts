@@ -86,3 +86,18 @@ test('a texture lights the photo, and none leaves it alone', () => {
   expect(Math.max(...reds)).toBeGreaterThan(135);
   expect(Math.min(...reds)).toBeLessThan(120);
 });
+
+test('a Highlight only lightens a photo, and lights nothing on a flat one', () => {
+  const drawn = (rest: string) => {
+    const px = new Uint8ClampedArray(W * H * 4).fill(100);
+    shine(px, spec(rest), W, H, UNIT);
+    return px;
+  };
+  expect(drawn('reflect 1')).toEqual(drawn(''));
+  for (const slope of ['texture reeded 1 1', 'curve vertical 0.8']) {
+    const plain = drawn(slope);
+    const lit = drawn(`${slope} reflect 1`);
+    expect(lit.every((v, i) => v >= plain[i])).toBe(true);
+    expect(lit.some((v, i) => v > plain[i] + 20)).toBe(true);
+  }
+});
