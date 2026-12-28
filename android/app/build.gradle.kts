@@ -26,6 +26,7 @@ android {
         // scripts/release.sh passes main's commit count.
         versionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 1
         versionName = marketingVersion
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -55,4 +56,11 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.material3)
+
+    // Named here, because the catalog holds only what an embedding app has too.
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    // Compose's own is older, and finds no input manager on Android 17.
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
 }

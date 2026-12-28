@@ -3,7 +3,7 @@
 Wallpapers made of color, gradients, textures they light, and washed photos, for Android, iPhone, iPad, the Mac and the web.
 
 - `android/wallpaper-core`: the colors, washes and motion, in plain Kotlin.
-- `android/wallpaperkit`: the live wallpaper, what it keeps, and the sheet that edits it.
+- `android/wallpaperkit`: the live wallpaper, what it keeps, and what edits it: a full-screen editor and a sheet.
 - `android/app`: the standalone Android app, `com.artifact.wallpaper`.
 - `apple/WallpaperKit`: the Swift port of the colors, textures and washes.
 - `apple/Wallpaper`: the Mac app and its wallpaper extension, and the iPhone and iPad app ([README](apple/Wallpaper/README.md)).
@@ -55,7 +55,7 @@ Quicksilver for Android embeds `wallpaper-core` and `wallpaperkit`. An app that 
 1. Includes both modules under those names. Their dependencies come from the app's own version catalog, with the names in `android/gradle/libs.versions.toml`.
 2. Subclasses `OwnWallpaperService` and declares the subclass in its manifest, as `android/app` does. Android remembers a set wallpaper by that class's name, so it can't be renamed later.
 3. Calls `OwnWallpaper.install(Host(...))` in `Application.onCreate`.
-4. Keeps a `WallpaperEditor`, gives its activity a `WallpaperPhotoPicker`, and composes `WallpaperSheet(editor)`, in a sheet of its own if it has one.
+4. Keeps a `WallpaperEditor`, gives its activity a `WallpaperPhotoPicker`, and composes `WallpaperSheet(editor)`, in a sheet of its own if it has one, or `WallpaperEditorScreen(editor)` over the whole window.
 
 `OwnWallpaper.load` gives the app the wallpaper's pixels, and `OwnWallpaper.key` a name for syncing it.
 
