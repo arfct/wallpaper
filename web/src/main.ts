@@ -1,4 +1,4 @@
-import { css, type Oklch, pickColor, type Spec, STRIP_C, STRIP_L } from './core/color';
+import { css, cusp, type Oklch, pickColor, type Spec } from './core/color';
 import { type Curve, needs } from './core/curve';
 import { read, write } from './core/line';
 import { KIND_KEYS, type Kind } from './core/texture';
@@ -474,7 +474,8 @@ addEventListener('hashchange', () => {
 kind.append(...KIND_KEYS.map((key) => new Option(key[0].toUpperCase() + key.slice(1), key)));
 blend.append(...OFFERED.map((key) => new Option(BLENDS[key].label, key)));
 screen.append(...sizes.map((size) => new Option(label(size))));
-const hues = Array.from({ length: 37 }, (_, i) => css({ l: STRIP_L, c: STRIP_C, h: i * 10 }));
+// Each hue at its purest, as it is on the disc beside it. Close together, since the purest turn sharply at P3's primaries.
+const hues = Array.from({ length: 181 }, (_, i) => css({ ...cusp(i * 2), h: i * 2 }));
 hue.style.setProperty('--hues', `conic-gradient(from 90deg, ${hues.join(', ')})`);
 shape();
 show();
