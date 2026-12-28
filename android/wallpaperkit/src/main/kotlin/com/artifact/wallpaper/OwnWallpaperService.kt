@@ -269,20 +269,21 @@ abstract class OwnWallpaperService : WallpaperService() {
         private fun tryColor() {
             val spec = OwnWallpaper.trying
             val photo = OwnWallpaper.tryingPhoto
+            val place = OwnWallpaper.tryingPlace
             if (photo != null) {
                 val w = (surfaceW * TRY_SCALE).toInt().coerceAtLeast(1); val h = (surfaceH * TRY_SCALE).toInt().coerceAtLeast(1)
                 val n = tries.incrementAndGet()
                 if (worker.isShutdown) return
                 worker.execute {
                     if (n != tries.get()) return@execute
-                    val washed = runCatching { OwnWallpaper.onGpu(OwnWallpaper.ready(photo, spec, w, h, paging, tilting, density * TRY_SCALE)) }.onFailure { Log.w(OwnWallpaper.host.tag, "home own wallpaper try: $it") }.getOrNull() ?: return@execute
+                    val washed = runCatching { OwnWallpaper.onGpu(OwnWallpaper.ready(photo, spec, w, h, paging, tilting, density * TRY_SCALE, place)) }.onFailure { Log.w(OwnWallpaper.host.tag, "home own wallpaper try: $it") }.getOrNull() ?: return@execute
                     main.post { if (n == tries.get() && OwnWallpaper.tryingPhoto != null) { picture = washed; gradient = null; draw() } }
                 }
                 return
             }
             val n = tries.incrementAndGet()
-            if (spec?.lit == true && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                // A texture's tile is made first, and a curve's shader is a long one: too long for a frame.
+            if (spec != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                // A gradient's ramp, a texture's tile and a curve's shader are each too long for a frame.
                 if (worker.isShutdown) return
                 worker.execute {
                     if (n != tries.get()) return@execute
@@ -291,10 +292,7 @@ abstract class OwnWallpaperService : WallpaperService() {
                 }
                 return
             }
-            if (spec != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                gradient = runCatching { shaderFor(spec) }.getOrNull() ?: return
-                draw()
-            } else if (loading == 0) load()
+            if (loading == 0) load()
         }
 
         /** The loads asked for and not yet shown. Setting the sheet's look asks for one, and its closing right after waits for that one. */
@@ -317,9 +315,10 @@ abstract class OwnWallpaperService : WallpaperService() {
                     else if (spec != null) OwnWallpaper.load(context, w, h, deep = true)
                     else {
                         val look = OwnWallpaper.wash(context)
-                        val (pw, ph) = WallpaperCurve.needs(look?.curve, (w * room).toInt(), (h * room).toInt())
+                        val place = OwnWallpaper.place(context)
+                        val (pw, ph) = WallpaperCurve.needs(look?.curve, (w * room * place.zoom).toInt(), (h * room * place.zoom).toInt())
                         OwnWallpaper.photo(context, pw, ph)?.let { photo ->
-                            runCatching { OwnWallpaper.ready(photo, look, w, h, turns, tilts, density) }.onFailure { Log.w(OwnWallpaper.host.tag, "home own wallpaper not ready: $it") }.getOrDefault(photo)
+                            runCatching { OwnWallpaper.ready(photo, look, w, h, turns, tilts, density, place) }.onFailure { Log.w(OwnWallpaper.host.tag, "home own wallpaper not ready: $it") }.getOrDefault(photo)
                         }
                     }
                 val measured = read?.let { runCatching { WallpaperColors.fromBitmap(it) }.getOrNull() }
@@ -328,15 +327,16 @@ abstract class OwnWallpaperService : WallpaperService() {
                 main.post {
                     loading--
                     picture = shown
-                    val trying = OwnWallpaper.trying?.takeIf { OwnWallpaper.tryingPhoto == null }
-                    gradient = (if (trying != null && !isPreview && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) runCatching { shaderFor(trying) }.getOrNull() else null) ?: shader
+                    // A color being tried stays, and its own shader follows from the worker.
+                    val trying = !isPreview && OwnWallpaper.trying != null && OwnWallpaper.tryingPhoto == null
+                    if (!trying || gradient == null) gradient = shader
                     colors = measured
                     tilting = moving() && OwnWallpaper.motion(context)
                     paging = moving() && !isPreview && OwnWallpaper.parallax(context)
                     listen(visible && tilting)
                     draw()
                     notifyColorsChanged()
-                    if (!isPreview && OwnWallpaper.tryingPhoto != null) tryColor()
+                    if (!isPreview && (OwnWallpaper.tryingPhoto != null || trying && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)) tryColor()
                     if (OwnWallpaper.host.debug) Log.i(OwnWallpaper.host.tag, "home own wallpaper drawn ${read?.let { "${it.width}x${it.height}" } ?: "none"} on ${w}x$h in ${took}ms preview=$isPreview shader=${shader != null} motion=$tilting parallax=$paging")
                 }
             }
@@ -467,7 +467,7 @@ abstract class OwnWallpaperService : WallpaperService() {
     /** The last tile's picture: a drag of the colors asks for the same one each time. */
     private var lastTile: Pair<WallpaperTexture.Tile, Bitmap>? = null
 
-    /** [spec]'s gradient as [GRADIENT], its ramp looked up by the rake, with a texture as [TEXTURED], or with a curve or a Highlight as [SurfaceShader] has it. */
+    /** [spec]'s gradient as [GRADIENT], its ramp looked up by the rake, with a texture as [TEXTURED], or with a curve, a Highlight or a light that was put somewhere as [SurfaceShader] has it. */
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private fun shaderFor(spec: ColorWallpaper.Spec): Gradient {
         val texture = spec.texture
@@ -475,9 +475,10 @@ abstract class OwnWallpaperService : WallpaperService() {
         val bend = WallpaperCurve.bend(spec.curve)
         // A flat sheet with no texture has nothing to light.
         val lit = texture != null || bend != null
-        val bent = bend != null || lit && (spec.reflect ?: 0.0) > 0.0
+        val put = spec.light != null
+        val bent = bend != null || lit && ((spec.reflect ?: 0.0) > 0.0 || put)
         val source = when {
-            bent -> SurfaceShader.before(bend?.axis, texture != null) + GRADIENT_START + SurfaceShader.inside(bend?.axis, texture != null) + GRADIENT_END
+            bent -> SurfaceShader.before(bend?.axis, texture != null, put) + GRADIENT_START + SurfaceShader.inside(bend?.axis, texture != null, put) + GRADIENT_END
             texture != null -> TEXTURED
             else -> GRADIENT
         }
@@ -508,6 +509,7 @@ abstract class OwnWallpaperService : WallpaperService() {
                 return@apply
             }
             setFloatUniform("reflected", (spec.reflect ?: 0.0).toFloat())
+            spec.light?.let { setFloatUniform("lamp", it.x.toFloat(), it.y.toFloat()) }
             if (bend == null) return@apply
             setFloatUniform("way", bend.way.toFloat())
             setFloatUniform("radius", bend.radius.toFloat())
