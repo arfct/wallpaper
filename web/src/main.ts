@@ -1,4 +1,4 @@
-import { css, field, hues, type Oklch, pickColor, type Spec } from './core/color';
+import { css, field, hues, type Oklch, pickColor, type Spec, turn } from './core/color';
 import { type Curve, needs } from './core/curve';
 import { read, write } from './core/line';
 import { KIND_KEYS, type Kind } from './core/texture';
@@ -16,6 +16,8 @@ const toggle = $<HTMLButtonElement>('#toggle');
 const preview = $('#preview');
 const picker = $('#field');
 const hue = $<HTMLInputElement>('#hue');
+/** The hue at both ends of the strip, as `#hue`'s range has it. */
+const YELLOW = 90;
 const type = $<HTMLSelectElement>('#type');
 const kind = $<HTMLSelectElement>('#kind');
 const axis = $<HTMLSelectElement>('#axis');
@@ -130,7 +132,8 @@ function show() {
     'aria-valuetext',
     `${percent(place.v)} bright, ${percent(place.s)} saturated`,
   );
-  if (hue.valueAsNumber !== pick.h) hue.valueAsNumber = pick.h;
+  // Both ends are the same yellow, so a drag to either stays there.
+  if (turn(hue.valueAsNumber) !== pick.h) hue.valueAsNumber = YELLOW + turn(pick.h - YELLOW);
   hue.setAttribute('aria-valuetext', `${Math.round(pick.h)} degrees`);
 
   $('#photo').setAttribute('aria-pressed', String(Boolean(photo)));
@@ -238,7 +241,7 @@ picker.addEventListener('keydown', (e) => {
 
 hue.addEventListener(
   'input',
-  change(() => editor.moveHue(hue.valueAsNumber)),
+  change(() => editor.moveHue(turn(hue.valueAsNumber))),
 );
 
 // The middle color's dot: up and down moves it, and a swipe sideways takes it off.
@@ -448,7 +451,7 @@ addEventListener('hashchange', () => {
 kind.append(...KIND_KEYS.map((key) => new Option(key[0].toUpperCase() + key.slice(1), key)));
 blend.append(...OFFERED.map((key) => new Option(BLENDS[key].label, key)));
 screen.append(...sizes.map((size) => new Option(label(size))));
-const strip = hues(0.15).map(css);
+const strip = hues(0.15, YELLOW).map(css);
 const inset = 'var(--bar) / 2';
 hue.style.setProperty(
   '--hues',
