@@ -103,13 +103,23 @@
     background: var(--hues);
     box-shadow: inset 0 0 0 1px var(--color-edge);
 
-    /* Apart, since a browser drops a rule with a selector it doesn't know. */
+    /* A white dot in a thumb as wide as the bar, for a finger. Apart, since a browser drops a rule with a selector it doesn't know. */
     &::-webkit-slider-thumb {
-      @apply size-(--bar) appearance-none rounded-full border-[2.5px] border-white bg-(--color) shadow-dot;
+      @apply size-(--bar) appearance-none rounded-full;
+      background: radial-gradient(
+        closest-side,
+        #fff calc(50% - 0.5px),
+        transparent calc(50% + 0.5px)
+      );
     }
 
     &::-moz-range-thumb {
-      @apply box-border size-(--bar) rounded-full border-[2.5px] border-white bg-(--color) shadow-dot;
+      @apply size-(--bar) rounded-full border-0;
+      background: radial-gradient(
+        closest-side,
+        #fff calc(50% - 0.5px),
+        transparent calc(50% + 0.5px)
+      );
     }
   }
 }

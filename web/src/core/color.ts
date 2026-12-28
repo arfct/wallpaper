@@ -211,15 +211,15 @@ export function cusp(h: number): Cusp {
 }
 
 /**
- * The colors a strip of hues is drawn in, from hue 0 round to 360: each halfway from one
- * lightness and chroma for all of them to its purest, which alone is too vivid. Close
- * together, since the purest turn sharply at P3's primaries.
+ * The colors a strip of hues is drawn in, from hue 0 round to 360: each `vivid` of the way
+ * from one lightness and chroma for all of them, 0, to its purest, 1. Close together, since
+ * the purest turn sharply at P3's primaries.
  */
-export const hues = (): Oklch[] =>
+export const hues = (vivid: number): Oklch[] =>
   Array.from({ length: 181 }, (_, i) => {
     const h = i * 2;
     const { l, c } = cusp(h);
-    return { l: (STRIP_L + l) / 2, c: (STRIP_C + c) / 2, h };
+    return { l: STRIP_L + (l - STRIP_L) * vivid, c: STRIP_C + (c - STRIP_C) * vivid, h };
   });
 
 export const maxChroma = (l: number, h: number): number => fit({ l, c: 0.5, h }).c;

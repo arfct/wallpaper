@@ -3,6 +3,8 @@ import { css, hues, type Pick, parse, pick, pickColor, toe, turn } from '../../s
 import { put } from '../../src/pixels';
 import { angleAt, at, disc, type Place, placeOf, within } from './wheel';
 
+/** How far the ring is from one lightness and chroma all the way round, 0, to each hue's purest color, 1. */
+const VIVID = 0.5;
 /** Degrees the ring turns for each pixel scrolled. A mouse's notch is about 100. */
 const SCROLL = 0.15;
 /** The ring's inner radius as a share of its outer one, as `style.css` cuts it. */
@@ -131,5 +133,5 @@ hue.addEventListener('keydown', (e) => {
   moveHue(chosen.h + (arrow[0] + arrow[1]) * (e.shiftKey ? 10 : 1));
 });
 
-hue.style.setProperty('--hues', `conic-gradient(from 90deg, ${hues().map(css).join(', ')})`);
+hue.style.setProperty('--hues', `conic-gradient(from 90deg, ${hues(VIVID).map(css).join(', ')})`);
 show();

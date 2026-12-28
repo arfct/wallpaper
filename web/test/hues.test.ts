@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest';
 import { hues, linearP3 } from '../src/core/color';
 
-test('the strip of hues goes all the way round in colors P3 holds', () => {
-  const all = hues();
+test.each([0, 0.15, 0.5, 1])('hues %d vivid go all the way round in colors P3 holds', (vivid) => {
+  const all = hues(vivid);
   expect(all[0].h).toBe(0);
   expect(all.at(-1)!.h).toBe(360);
   expect(all.at(-1)!.l).toBeCloseTo(all[0].l, 9);

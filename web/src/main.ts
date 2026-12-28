@@ -130,7 +130,6 @@ function show() {
     'aria-valuetext',
     `${percent(place.v)} bright, ${percent(place.s)} saturated`,
   );
-  hue.style.setProperty('--color', css(color));
   if (hue.valueAsNumber !== pick.h) hue.valueAsNumber = pick.h;
   hue.setAttribute('aria-valuetext', `${Math.round(pick.h)} degrees`);
 
@@ -449,7 +448,7 @@ addEventListener('hashchange', () => {
 kind.append(...KIND_KEYS.map((key) => new Option(key[0].toUpperCase() + key.slice(1), key)));
 blend.append(...OFFERED.map((key) => new Option(BLENDS[key].label, key)));
 screen.append(...sizes.map((size) => new Option(label(size))));
-const strip = hues().map(css);
+const strip = hues(0.15).map(css);
 const inset = 'var(--bar) / 2';
 hue.style.setProperty(
   '--hues',
