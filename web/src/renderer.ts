@@ -1,16 +1,18 @@
 /**
- * Draws the wallpaper on the graphics processor, for the page and the preview.
+ * Draws the wallpaper on the graphics processor, for the preview.
  * The picture a person downloads is drawn by `core`, which the fixture holds
  * to the other platforms; this is the same arithmetic with noise of its own,
  * after Android's live wallpaper (`OwnWallpaperService.kt`).
  */
 import { NOISE, P3_TO_SRGB, type Spec, STEPS, unitFor } from './core/color';
 import { AXES, bendOf, lay, needs, PHOTO_GLOW, PHOTO_LIT, PHOTO_SHADE } from './core/curve';
+import { fitted, type PhotoPlace, type Size, WHOLE } from './core/place';
 import {
   bendsBy,
   GLOW,
   KINDS,
   type Kind,
+  LAMP,
   LIGHT_STEPS,
   light,
   RAKE,
@@ -29,6 +31,8 @@ const BLEND_KEYS = Object.keys(BLENDS) as Blend[];
 const PLACES = 33;
 /** The most pixels a side of the photo the processor is given. */
 const PHOTO_MOST = 2560;
+/** The most a side of the copy Duotone's lightness is read from. */
+const SMALL_MOST = 768;
 
 const is = (blend: Blend) => `blend == ${BLEND_KEYS.indexOf(blend)}`;
 
@@ -48,6 +52,7 @@ uniform vec2 tileSize;
 uniform vec2 start;
 uniform vec2 photoSize;
 uniform vec2 stretched;
+uniform vec3 shown;
 uniform float place;
 uniform float depth;
 uniform float bends;
@@ -59,6 +64,8 @@ uniform float way;
 uniform float radius;
 uniform float zoom;
 uniform bool lit;
+uniform bool placed;
+uniform vec2 lamp;
 uniform float reflected;
 uniform float amount;
 uniform float saturation;
@@ -90,6 +97,19 @@ float glow(float along, float across) {
 
 float boxes(vec2 n, float q) {
   return 1.0 - (1.0 - glow(-n.y * sign(q), n.x) * abs(q)) * (1.0 - glow(-n.x, n.y) * ${GLOW.side});
+}
+
+/** How a slope n, with its sheen, faces a light that far away: lampOver in texture.ts. */
+float lampFace(vec3 n, vec2 away) {
+  float far = min(length(away) / ${LAMP.reach}, 1.0);
+  float dim = ${LAMP.dims} * sqrt(reflected) * far * far * (3.0 - 2.0 * far);
+  return clamp(n.z - dot(n.xy, clamp(away / ${RAKE}, -1.0, 1.0)) - dim, -1.0, 1.0);
+}
+
+float lampGlow(vec2 n, vec2 away) {
+  vec3 way = vec3(-away, ${LAMP.over}) / length(vec3(away, ${LAMP.over})) + vec3(0.0, 0.0, 1.0);
+  float facing = dot(vec3(n, sqrt(max(1.0 - dot(n, n), 0.0))), normalize(way));
+  return pow(max(facing, 0.0), ${LAMP.tight.toFixed(1)}) * sqrt(reflected);
 }
 
 vec3 softLight(vec3 b, vec3 s) {
@@ -157,7 +177,7 @@ void main() {
     vec2 part = 0.5 + (on - size / 2.0 - m.xy * bends) / (size * zoom);
     part = 1.0 - abs(1.0 - mod(part, 2.0));
     float scale = max(size.x / photoSize.x, size.y / photoSize.y);
-    vec3 b = texture(photo, 0.5 + (part - 0.5) * size / (photoSize * scale)).rgb;
+    vec3 b = texture(photo, shown.xy + (part - 0.5) * size / (photoSize * scale * shown.z)).rgb;
     c = mix(b, washed(b, t), amount);
     c = mix(vec3(dot(LUMA, c)), c, saturation);
   } else {
@@ -170,9 +190,17 @@ void main() {
     float q = clamp((t - place) / ${RAKE}, -1.0, 1.0);
     float ux = -dx / r;
     float face = clamp((m.x * (ux * q + ${SIDE.toFixed(2)}) - m.y * sqrt(1.0 - ux * ux) * q + m.z), -1.0, 1.0);
+    float box = 0.0;
+    if (placed) {
+      vec2 away = (xy - lamp * size) / size.y;
+      face = lampFace(m, away);
+      if (reflected > 0.0) box = lampGlow(calm, away);
+    } else {
+      box = boxes(calm, q) * reflected;
+    }
     if (blend >= 0) {
       c = face > 0.0 ? c + (1.0 - c) * ${PHOTO_LIT} * face : c * (1.0 + ${PHOTO_SHADE} * face);
-      c = mix(c, vec3(1.0), boxes(calm, q) * reflected * ${PHOTO_GLOW});
+      c = mix(c, vec3(1.0), box * ${PHOTO_GLOW});
     } else {
     if (reflected > 0.0) {
       t = clamp(t + reflected * ${WRAP} * m.y, 0.0, 1.0);
@@ -180,7 +208,7 @@ void main() {
     }
     vec2 at = vec2((t * ${LIGHT_STEPS}.0 + 0.5) / ${LIGHT_STEPS + 1}.0, face < 0.0 ? 0.75 : 0.25);
     c = mix(c, texture(lights, at).rgb, abs(face));
-    c = mix(c, texture(lights, vec2(at.x, 0.25)).rgb, boxes(calm, q) * reflected * 0.9);
+    c = mix(c, texture(lights, vec2(at.x, 0.25)).rgb, box * 0.9);
     }
   }
   if (!wide) c = encode(clamp(toSrgb * decode(clamp(c, 0.0, 1.0)), 0.0, 1.0));
@@ -191,19 +219,27 @@ void main() {
 const SAMPLERS = ['colors', 'tile', 'lights', 'photo'] as const;
 type Sampler = (typeof SAMPLERS)[number];
 
-/** A photo as it was chosen, and its pixels for the processor. */
+/** A photo's pixels for the processor, and a small copy of it. */
 export interface Photo {
-  bitmap: ImageBitmap;
+  small: ImageBitmap;
   px: Uint8ClampedArray<ArrayBuffer>;
   w: number;
   h: number;
 }
 
-export function photoFrom(bitmap: ImageBitmap): Photo {
-  const scale = Math.min(PHOTO_MOST / Math.max(bitmap.width, bitmap.height), 1);
-  const w = Math.max(Math.round(bitmap.width * scale), 1);
-  const h = Math.max(Math.round(bitmap.height * scale), 1);
-  return { bitmap, w, h, px: cover(bitmap, w, h) };
+export async function photoFrom(bitmap: ImageBitmap): Promise<Photo> {
+  const within = (most: number): Size => {
+    const scale = Math.min(most / Math.max(bitmap.width, bitmap.height), 1);
+    return [bitmap.width, bitmap.height].map((v) => Math.max(Math.round(v * scale), 1)) as Size;
+  };
+  const [w, h] = within(PHOTO_MOST);
+  const [resizeWidth, resizeHeight] = within(SMALL_MOST);
+  const small = await createImageBitmap(bitmap, {
+    resizeWidth,
+    resizeHeight,
+    resizeQuality: 'high',
+  });
+  return { small, w, h, px: cover(bitmap, w, h) };
 }
 
 /** One tile asked for at a time, and only the latest of those asked for since. */
@@ -251,10 +287,14 @@ export class Renderer {
 
   /** `redraw` is called when a tile arrives or the processor's context comes back. */
   constructor(
-    readonly canvas: HTMLCanvasElement,
+    readonly canvas: HTMLCanvasElement | OffscreenCanvas,
     redraw: () => void,
   ) {
-    const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false });
+    const gl = canvas.getContext('webgl2', {
+      alpha: false,
+      antialias: false,
+      depth: false,
+    }) as WebGL2RenderingContext | null;
     if (!gl) throw new Error('no WebGL 2');
     this.gl = gl;
     this.tiles = new Tiles(({ w, h, bytes }) => {
@@ -337,8 +377,8 @@ export class Renderer {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB16F, w, h, 0, gl.RGB, gl.FLOAT, colors);
   }
 
-  /** Draws `spec`, over `photo` if there is one, at `w` by `h` pixels. */
-  draw(spec: Spec, photo: Photo | undefined, w: number, h: number) {
+  /** Draws `spec`, over the part of `photo` at `shown` if there is one, at `w` by `h` pixels. */
+  draw(spec: Spec, photo: Photo | undefined, w: number, h: number, shown: PhotoPlace = WHOLE) {
     const { gl, at, canvas, made } = this;
     if (w < 1 || h < 1 || gl.isContextLost()) return;
     if (canvas.width !== w || canvas.height !== h) {
@@ -383,9 +423,13 @@ export class Renderer {
       gl.uniform1f(at.place, this.place);
     }
     gl.uniform1i(at.textured, texture && this.hasTile ? 1 : 0);
-    gl.uniform1i(at.lit, (texture && this.hasTile) || curve || reflect ? 1 : 0);
-    gl.uniform1f(at.reflected, reflect ?? 0);
     const bend = bendOf(curve);
+    // A photo that is flat has no slope to light.
+    const slopes = (texture && this.hasTile) || (photo ? bend : curve || reflect);
+    gl.uniform1i(at.lit, slopes ? 1 : 0);
+    gl.uniform1i(at.placed, spec.light ? 1 : 0);
+    gl.uniform2f(at.lamp, ...(spec.light ?? [0, 0]));
+    gl.uniform1f(at.reflected, reflect ?? 0);
     gl.uniform1i(at.axis, bend ? AXES.indexOf(bend.axis) : -1);
     gl.uniform1f(at.eye, bend?.eye ?? 0);
     gl.uniform1f(at.bow, bend?.bow ?? 0);
@@ -415,14 +459,20 @@ export class Renderer {
     if (photo && blend === 'duotone') {
       // The lightness is stretched over the part of the photo that shows.
       const [sw, sh] = w > h ? [256, Math.ceil((256 * h) / w)] : [Math.ceil((256 * w) / h), 256];
-      const shape = `${sw} ${sh} ${curve?.axis} ${curve?.amount}`;
+      const { x, y, zoom } = shown;
+      const shape = [sw, sh, curve?.axis, curve?.amount, x, y, zoom].join();
       if (made.stretch !== shape) {
         made.stretch = shape;
-        this.stretched = stretch(lay(cover(photo.bitmap, ...needs(curve, sw, sh)), curve, sw, sh));
+        const [pw, ph] = needs(curve, sw, sh);
+        this.stretched = stretch(lay(cover(photo.small, pw, ph, shown), curve, sw, sh));
       }
       gl.uniform2f(at.stretched, this.stretched.low, this.stretched.span);
     }
-    if (photo) gl.uniform2f(at.photoSize, photo.w, photo.h);
+    if (photo) {
+      gl.uniform2f(at.photoSize, photo.w, photo.h);
+      const { x, y, zoom } = fitted(shown, [photo.w, photo.h], needs(curve, w, h));
+      gl.uniform3f(at.shown, x, y, zoom);
+    }
     gl.uniform1i(at.blend, photo ? BLEND_KEYS.indexOf(wash?.blend ?? 'none') : -1);
     gl.uniform1f(at.amount, wash?.amount ?? 0);
     gl.uniform1f(at.saturation, wash?.saturation ?? 1);

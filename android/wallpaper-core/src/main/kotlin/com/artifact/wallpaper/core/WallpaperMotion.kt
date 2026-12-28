@@ -78,12 +78,17 @@ object WallpaperMotion {
      * screen [w] by [h], so that [place] then draws it pixel for pixel
      * while nothing but the pages and the tilt move it: a swipe slides it
      * and scales nothing. It keeps the width [TURN_MOST] can show and no
-     * more; [turning] is Parallax, [tilting] Tilt-lighting.
+     * more; [turning] is Parallax, [tilting] Tilt-lighting. A picture put
+     * near a side by its [at] has less to turn to there, and one with none
+     * is [TURN_LEAST] further in than it was put.
      */
-    fun fit(turning: Boolean, tilting: Boolean, w: Double, h: Double, pictureW: Double, pictureH: Double): Fit {
+    fun fit(turning: Boolean, tilting: Boolean, w: Double, h: Double, pictureW: Double, pictureH: Double, at: PhotoPlace = PhotoPlace()): Fit {
         val still = pose(1.0, 0.0, 0.0, 0.0, tilting)
-        val scale = place(still, if (turning) 0.0 else null, w, h, pictureW, pictureH).scale
-        val across = w * (still.scale + if (turning) 2 * TURN_MOST else 0.0)
+        val cover = max(w / pictureW, h / pictureH) * still.scale
+        val scale = max(cover * at.zoom, place(still, if (turning) 0.0 else null, w, h, pictureW, pictureH).scale)
+        val put = at.copy(zoom = scale / cover).fitted(pictureW, pictureH, w * still.scale, h * still.scale)
+        val spare = (minOf(put.x, 1 - put.x) * pictureW * scale / w - still.scale / 2).coerceIn(TURN_LEAST, TURN_MOST)
+        val across = w * (still.scale + if (turning) 2 * spare else 0.0)
         return Fit(scale, ceil(minOf(across, pictureW * scale) - 1e-6).toInt(), ceil(minOf(h * still.scale, pictureH * scale) - 1e-6).toInt())
     }
 

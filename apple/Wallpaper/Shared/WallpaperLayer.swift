@@ -16,7 +16,7 @@ final class WallpaperLayer {
     private let covers = (0..<5).map { _ in CAGradientLayer() }
     private let picture = CALayer()
     private var moving: [CAGradientLayer] { [gradient] + covers }
-    /// What the masks were last drawn for.
+    /// What the masks were last drawn at every pixel for.
     private var masked: Masks?
 
     private struct Masks: Equatable {
@@ -76,11 +76,11 @@ final class WallpaperLayer {
         let phase = moves ? (CACurrentMediaTime() / kept.seconds).truncatingRemainder(dividingBy: 1) : 0
         let (w, h) = (max(Int(size.width * scale), 1), max(Int(size.height * scale), 1))
         let spec = kept.spec
-        let light = WallpaperTexture.Light(spec)
         let reach = WallpaperTexture.reach(spec)
         let covered = moves && (spec.texture != nil || spec.curve != nil || reach > 0)
         var ramps: [(CAGradientLayer, (Double) -> ColorWallpaper.Oklch)] = [(gradient, { ColorWallpaper.color(spec, at: $0) })]
         if covered {
+            let light = WallpaperTexture.Light(spec)
             ramps += zip(covers, [
                 { ColorWallpaper.color(spec, at: min(max($0 + reach, 0), 1)) },
                 { ColorWallpaper.color(spec, at: min(max($0 - reach, 0), 1)) },
@@ -89,69 +89,122 @@ final class WallpaperLayer {
             // The lightboxes' three have nothing to show without one.
             if reach == 0 { ramps = [ramps[0], ramps[3], ramps[4]] }
         }
-        for (layer, ramp) in ramps { layer.colors = Self.colors(kept, ramp, phase: phase, moves: moves) }
+        // Under a still's picture they aren't seen.
+        if moves || picture.contents == nil {
+            for (layer, ramp) in ramps { layer.colors = Self.colors(kept, ramp, phase: phase, moves: moves) }
+        }
         picture.isHidden = moves
-        mask(covered ? Masks(spec: spec, width: w, height: h) : nil, turn)
+        if !covered {
+            masked = nil
+            for layer in covers {
+                layer.isHidden = true
+                layer.mask?.contents = nil
+            }
+        }
         waiting = nil
+        sharp?.stop()
+        sharp = nil
         if moves {
             if fading { Self.fade(root) }
             fading = false
             picture.contents = nil
-            guard moving else { return }
-            for (layer, ramp) in ramps {
-                let animation = CAKeyframeAnimation(keyPath: "colors")
-                animation.values = (0...Self.frames).map { Self.colors(kept, ramp, phase: Double($0) / Double(Self.frames), moves: true) }
-                animation.duration = kept.seconds
-                animation.repeatCount = .infinity
-                animation.isRemovedOnCompletion = false
-                animation.timeOffset = phase * kept.seconds
-                layer.add(animation, forKey: "motion")
-            }
-            return
         }
         // The last picture stays until the next is drawn.
-        guard live else { return finish(kept, w, h, turn, on: Self.queue) }
-        waiting = Rough(kept: kept, width: w, height: h, turn: turn)
-        sketch()
+        let look = Look(kept: kept, width: w, height: h, turn: turn, covers: moves)
+        let draws = !moves || covered && look.masks != masked
+        guard live else {
+            if draws { finish(look, on: Self.queue, live: false) }
+            if moves && moving { run(kept, ramps) }
+            return
+        }
+        if draws {
+            waiting = look
+            sketch()
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
             guard let self, self.drawing == turn else { return }
-            self.finish(kept, w, h, turn, on: Self.sharpening)
+            if draws { self.finish(look, on: Self.sharpening, live: true) }
+            // Its colors through the whole motion are too many to work out at each change.
+            if moves && moving { self.run(kept, ramps) }
         }
     }
 
-    /// Draws a still at every pixel, unless there is a newer look by then.
-    private func finish(_ kept: WallpaperStore.Kept, _ w: Int, _ h: Int, _ turn: Int, on queue: DispatchQueue) {
-        queue.async { [weak self] in
-            guard DispatchQueue.main.sync(execute: { self?.drawing == turn }) else { return }
-            let image = Self.still(kept, width: w, height: h)
-            DispatchQueue.main.async {
-                guard let self, self.drawing == turn else { return }
-                if self.fading { Self.fade(self.picture) }
-                self.fading = false
-                self.put(image, turn)
-            }
+    /// Sets the motion going, from where it is by now.
+    private func run(_ kept: WallpaperStore.Kept, _ ramps: [(CAGradientLayer, (Double) -> ColorWallpaper.Oklch)]) {
+        let phase = (CACurrentMediaTime() / kept.seconds).truncatingRemainder(dividingBy: 1)
+        for (layer, ramp) in ramps {
+            let animation = CAKeyframeAnimation(keyPath: "colors")
+            animation.values = (0...Self.frames).map { Self.colors(kept, ramp, phase: Double($0) / Double(Self.frames), moves: true) }
+            animation.duration = kept.seconds
+            animation.repeatCount = .infinity
+            animation.isRemovedOnCompletion = false
+            animation.timeOffset = phase * kept.seconds
+            layer.add(animation, forKey: "motion")
         }
     }
 
-    private func put(_ image: CGImage?, _ turn: Int) {
-        shown = turn
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        picture.contents = image
-        CATransaction.commit()
-        CATransaction.flush()
-    }
-
-    /// A look to draw at fewer pixels while it changes.
-    private struct Rough {
+    /// What is drawn off the main queue: a still's picture, or the masks of a moving one's covers.
+    private struct Look {
         let kept: WallpaperStore.Kept
         let width: Int
         let height: Int
         let turn: Int
+        let covers: Bool
+
+        var masks: Masks { Masks(spec: kept.spec, width: width, height: height) }
+
+        /// At `coarse` times fewer pixels each way. `live` has a picture in the screen's own format, which is shown at once: another is converted on the main queue.
+        func draw(coarse: Int = 1, from photos: Photos? = nil, live: Bool) -> [Any?] {
+            let (w, h) = (max(width / coarse, 1), max(height / coarse, 1))
+            guard covers else {
+                let image = WallpaperLayer.still(kept, width: w, height: h, from: photos)
+                return [live ? image.flatMap(WallpaperPicture.surface) ?? image : image]
+            }
+            guard let drawn = WallpaperTexture.masks(kept.spec, width: w, height: h, unit: WallpaperPicture.unit(w, h)) else { return [] }
+            return [drawn.below, drawn.above, drawn.shade, drawn.lit, drawn.box].map { $0.isEmpty ? nil : WallpaperPicture.mask($0, width: w, height: h) }
+        }
     }
 
+    /// Draws a look at every pixel. `sharp` stops it part way for a newer one.
+    private func finish(_ look: Look, on queue: DispatchQueue, live: Bool) {
+        let stop = WallpaperStop()
+        sharp = stop
+        queue.async { [weak self] in
+            guard !stop.isStopped else { return }
+            let drawn = stop.during { look.draw(live: live) }
+            guard !stop.isStopped else { return }
+            DispatchQueue.main.async {
+                guard let self, self.drawing == look.turn else { return }
+                if self.fading { Self.fade(self.picture) }
+                self.fading = false
+                if look.covers { self.masked = look.masks }
+                self.put(drawn, look)
+            }
+        }
+    }
+
+    private func put(_ drawn: [Any?], _ look: Look) {
+        // It moves now, or no longer does.
+        guard look.covers == picture.isHidden else { return }
+        shown = look.turn
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if look.covers {
+            for (layer, image) in zip(covers, drawn) {
+                layer.mask?.contents = image
+                layer.isHidden = image == nil
+            }
+        } else {
+            picture.contents = drawn[0]
+        }
+        CATransaction.commit()
+        CATransaction.flush()
+    }
+
+    /// Stops the drawing at every pixel that is under way.
+    private var sharp: WallpaperStop?
     /// The newest look not yet begun. Those between it and the one being drawn are never drawn.
-    private var waiting: Rough?
+    private var waiting: Look?
     private var sketching = false
     /// The turn of the picture there is.
     private var shown = 0
@@ -160,7 +213,7 @@ final class WallpaperLayer {
     private let photos = Photos()
     private static let sharpening = DispatchQueue(label: "com.artifact.wallpaper.sharpen", qos: .userInitiated)
 
-    /// Draws the newest look, then whichever is newest by then.
+    /// Draws the newest look at fewer pixels, then whichever is newest by then.
     private func sketch() {
         guard !sketching, let next = waiting else { return }
         waiting = nil
@@ -168,7 +221,7 @@ final class WallpaperLayer {
         let (coarse, photos) = (coarse, photos)
         Self.queue.async { [weak self] in
             let (start, reads) = (CACurrentMediaTime(), photos.reads)
-            let image = Self.still(next.kept, width: max(next.width / coarse, 1), height: max(next.height / coarse, 1), from: photos)
+            let drawn = next.draw(coarse: coarse, from: photos, live: true)
             let took = CACurrentMediaTime() - start
             // Reading the photo is done once, and says nothing of the next one's time.
             let read = photos.reads != reads
@@ -176,7 +229,7 @@ final class WallpaperLayer {
                 guard let self else { return }
                 self.sketching = false
                 if read {} else if took > 0.03 { self.coarse = min(coarse + 1, 4) } else if took < 0.008 { self.coarse = max(coarse - 1, 1) }
-                if next.turn > self.shown, !self.picture.isHidden { self.put(image, next.turn) }
+                if next.turn > self.shown { self.put(drawn, next) }
                 self.sketch()
             }
         }
@@ -203,36 +256,6 @@ final class WallpaperLayer {
         fade.type = .fade
         fade.duration = 10
         layer.add(fade, forKey: "fade")
-    }
-
-    /// Draws the covers' masks where they changed. The last ones stay until then, and nil hides them all.
-    private func mask(_ masks: Masks?, _ turn: Int) {
-        guard masks != masked else { return }
-        guard let masks else {
-            masked = nil
-            for layer in covers {
-                layer.isHidden = true
-                layer.mask?.contents = nil
-            }
-            return
-        }
-        Self.queue.async { [weak self] in
-            guard DispatchQueue.main.sync(execute: { self?.drawing == turn }),
-                  let drawn = WallpaperTexture.masks(masks.spec, width: masks.width, height: masks.height, unit: WallpaperPicture.unit(masks.width, masks.height)) else { return }
-            let images = [drawn.below, drawn.above, drawn.shade, drawn.lit, drawn.box].map { $0.isEmpty ? nil : WallpaperPicture.mask($0, width: masks.width, height: masks.height) }
-            DispatchQueue.main.async {
-                guard let self, self.drawing == turn else { return }
-                CATransaction.begin()
-                CATransaction.setDisableActions(true)
-                for (layer, image) in zip(self.covers, images) {
-                    layer.mask?.contents = image
-                    layer.isHidden = image == nil
-                }
-                self.masked = masks
-                CATransaction.commit()
-                CATransaction.flush()
-            }
-        }
     }
 
     static func still(_ kept: WallpaperStore.Kept, width: Int, height: Int) -> CGImage? { still(kept, width: width, height: height, from: nil) }

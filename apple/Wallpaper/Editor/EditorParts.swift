@@ -9,10 +9,13 @@ enum Touch {
     static let button: CGFloat = 32
     /// How far above and below the hue strip still moves it.
     static let around = (above: 0.0, below: 0.0)
+    /// How wide a slider's thumb is, which stays inside the track's ends.
+    static let thumb: CGFloat = 20
     #else
     static let symbol: CGFloat = 19
     static let button: CGFloat = 44
     static let around = (above: 6.0, below: 14.0)
+    static let thumb: CGFloat = 38
     #endif
     /// How far a row of round buttons goes out at each side, so its symbols are under the preview's edge.
     static let inset: CGFloat = (button - symbol) / 2 - 1
@@ -71,16 +74,14 @@ struct EffectRows: View {
             }
             if model.has(.texture) {
                 effect(.texture, AmountSlider("Texture depth", $model.depth, in: 0...1)) { KindMenu("Texture", $model.texture, WallpaperTexture.Kind.allCases, \.label) }
-                row(AmountSlider("Texture size", $model.size, in: WallpaperTexture.sizeRange)) { Color.clear } name: { Text("Size") } end: { Color.clear }
+                row(AmountSlider("Texture size", $model.size, in: WallpaperTexture.sizeRange, stops: [0.5, 1, 1.5, 2])) { Color.clear } name: { Text("Size") } end: { Color.clear }
             }
             if model.has(.highlight) {
                 effect(.highlight, AmountSlider("Highlight strength", $model.reflect, in: 0...1)) { Text("Highlight") }
             }
             if Self.moves(model) {
                 let seconds = Int(model.seconds.rounded())
-                row(AmountSlider("Duration", $model.seconds, in: WallpaperStore.secondsRange, says: "\(seconds) seconds")) { Color.clear } name: { Text("Duration") } end: {
-                    Text("\(seconds) s").monospacedDigit().foregroundStyle(.secondary).fixedSize()
-                }
+                row(AmountSlider("Duration", $model.seconds, in: WallpaperStore.secondsRange, stops: [30, 60, 90, 120, 150], step: 1, shows: "\(seconds) s", says: "\(seconds) seconds")) { Color.clear } name: { Text("Duration") } end: { Color.clear }
             }
         }
         .padding(.horizontal, -Touch.inset)
@@ -110,27 +111,63 @@ struct EffectRows: View {
     }
 }
 
-private func percent(_ number: Double) -> String { number.formatted(.percent.precision(.fractionLength(0))) }
-
-/// How much of an effect there is. `says` is its value in words, a percentage unless given.
+/// How much of an effect there is, with its value beside it. A thumb brought
+/// near one of the `stops` marked under the track goes to it.
 struct AmountSlider: View {
     let name: String
     @Binding var number: Double
     let range: ClosedRange<Double>
+    let stops: [Double]
+    let shows: String
     let says: String
+    /// What a value is a whole number of.
+    let step: Double
+    @State private var held = false
 
-    init(_ name: String, _ number: Binding<Double>, in range: ClosedRange<Double>, says: String? = nil) {
-        (self.name, _number, self.range) = (name, number, range)
-        self.says = says ?? percent(number.wrappedValue)
+    init(_ name: String, _ number: Binding<Double>, in range: ClosedRange<Double>, stops: [Double] = [0, 0.25, 0.5, 0.75, 1], step: Double = 0.01, shows: String? = nil, says: String? = nil) {
+        (self.name, _number, self.range, self.stops, self.step) = (name, number, range, stops, step)
+        self.shows = shows ?? Self.percent(number.wrappedValue)
+        self.says = says ?? self.shows
     }
 
     /// The curve's, which bends either way.
     @MainActor init(curve model: WallpaperEditorModel) {
-        self.init("Curve amount", Bindable(model).bend, in: WallpaperCurve.range, says: "\(percent(abs(model.bend))) \(model.bend < 0 ? "concave" : "convex")")
+        self.init("Curve amount", Bindable(model).bend, in: WallpaperCurve.range, stops: [-1, -0.5, 0, 0.5, 1],
+                  says: "\(Self.percent(abs(model.bend))) \(model.bend < 0 ? "concave" : "convex")")
     }
 
+    private static func percent(_ number: Double) -> String {
+        let whole = Int((number * 100).rounded())
+        return whole < 0 ? "\u{2212}\(-whole)%" : "\(whole)%"
+    }
+
+    /// The stop a finger at `value` is held by.
+    private func stop(_ value: Double) -> Double? { stops.first { abs($0 - value) <= (range.upperBound - range.lowerBound) * 0.03 } }
+
     var body: some View {
-        Slider(value: $number, in: range) { Text(name) }.labelsHidden().accessibilityValue(says).help(says)
+        HStack(spacing: 8) {
+            Slider(value: Binding { number } set: { next in
+                let value = held ? stop(next) ?? (next / step).rounded() * step : next
+                if value != number { number = value }
+            }, in: range) { Text(name) } onEditingChanged: { held = $0 }
+                .labelsHidden().accessibilityValue(says).help(says)
+                .background { marks }
+            Text(shows).font(.system(size: 13)).monospacedDigit().foregroundStyle(.secondary)
+                .fixedSize().frame(width: 42, alignment: .trailing)
+                .accessibilityHidden(true)
+        }
+        .sensoryFeedback(.selection, trigger: stop(number)) { _, next in held && next != nil }
+    }
+
+    private var marks: some View {
+        GeometryReader { area in
+            ForEach(stops, id: \.self) { stop in
+                Capsule().fill(.primary.opacity(0.5)).frame(width: 2, height: 4)
+                    .position(x: Touch.thumb / 2 + (stop - range.lowerBound) / (range.upperBound - range.lowerBound) * (area.size.width - Touch.thumb), y: area.size.height / 2 + 10)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -510,19 +547,40 @@ private struct ColorField: View {
             .accessibilityAction(named: "Less Saturated") { model.move(s: max(at.s - 0.05, 0), v: at.v) }
     }
 
-    /// Drawn again only when the hue changes.
+    /// Drawn again only when the hue changes, off the main actor. The last one stays until then.
     struct FieldPicture: View, Equatable {
         let hue: Double
+        @State private var image: CGImage?
+        @State private var wanted: Double?
+        @State private var drawing = false
         private static let edge = UnevenRoundedRectangle(topLeadingRadius: 10, topTrailingRadius: 10, style: .continuous)
+
+        nonisolated static func == (a: Self, b: Self) -> Bool { a.hue == b.hue }
 
         var body: some View {
             ZStack {
-                if let image = WallpaperPicture.image(ColorWallpaper.field(hue: hue, columns: 96, rows: 72), width: 96, height: 72) {
-                    Image(decorative: image, scale: 1).resizable().interpolation(.high)
-                }
+                if let image { Image(decorative: image, scale: 1).resizable().interpolation(.high) }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipShape(Self.edge)
             .overlay { Self.edge.strokeBorder(.primary.opacity(0.18)) }
+            .onChange(of: hue, initial: true) { _, next in
+                wanted = next
+                guard !drawing else { return }
+                drawing = true
+                Task {
+                    // Those that come while one is drawn are passed over for the newest.
+                    while let next = wanted {
+                        wanted = nil
+                        image = await Self.draw(next)
+                    }
+                    drawing = false
+                }
+            }
+        }
+
+        @concurrent private static func draw(_ hue: Double) async -> CGImage? {
+            WallpaperPicture.image(ColorWallpaper.field(hue: hue, columns: 96, rows: 72), width: 96, height: 72)
         }
     }
 }

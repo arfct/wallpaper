@@ -112,6 +112,11 @@ enum WallpaperStore {
         announce()
     }
 
+    /// Saves one after another, off the main actor.
+    actor Saver {
+        func save(_ kept: Kept, photoChanged: Bool) throws { try WallpaperStore.save(kept, photoChanged: photoChanged) }
+    }
+
     /// Has the extension draw again, or quit if the app was updated under it.
     static func announce() {
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(changed as CFString), nil, nil, true)

@@ -246,11 +246,12 @@ object WallpaperCurve {
      * [curve]'s sheet. [through] finds each row's spots in the sheet's place,
      * for a photo seen through something.
      */
-    internal fun lay(photo: ByteArray, pw: Int, ph: Int, curve: Curve?, w: Int, h: Int, through: (() -> Finder)?): ByteArray {
+    internal fun lay(photo: ByteArray, pw: Int, ph: Int, curve: Curve?, w: Int, h: Int, stopped: () -> Boolean = ColorWallpaper.NEVER, through: (() -> Finder)?): ByteArray {
         val finder = through ?: sheet(curve, w, h)?.let { it::finder } ?: if (pw == w && ph == h) return photo else ({ Finder { x, y, out -> out[0] = x - w / 2.0; out[1] = y - h / 2.0 } })
         val scale = pw / (w * (bend(curve)?.zoom ?: 1.0))
         val out = ByteArray(w * h * 4)
         IntStream.range(0, h).parallel().forEach { y ->
+            if (stopped()) return@forEach
             val reader = Reader(finder(), pw, ph, pw / 2.0, ph / 2.0, scale, wraps = false)
             val v = DoubleArray(3)
             var p = y * w * 4
@@ -261,6 +262,7 @@ object WallpaperCurve {
                 p += 4
             }
         }
+        ColorWallpaper.check(stopped)
         return out
     }
 }
