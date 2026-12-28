@@ -39,6 +39,7 @@ struct WallpaperEditor: View {
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 16)
+                UpdatesMenu()
                 Button("Open Wallpaper Settings") {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Wallpaper-Settings.extension")!)
                 }
