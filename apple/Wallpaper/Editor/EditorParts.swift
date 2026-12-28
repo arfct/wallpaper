@@ -389,9 +389,9 @@ struct LayerPreview {
         private func draw() {
             guard let kept, bounds.width > 0 else { return }
             #if os(macOS)
-            drawing.show(kept, size: bounds.size, scale: 2)
+            drawing.show(kept, size: bounds.size, scale: 2, live: true)
             #else
-            drawing.show(kept, size: bounds.size, scale: max(traitCollection.displayScale, 1))
+            drawing.show(kept, size: bounds.size, scale: max(traitCollection.displayScale, 1), live: true)
             #endif
         }
     }

@@ -37,6 +37,22 @@ enum PhonePicture {
             PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
         }
     }
+
+    /// How light the lower half of the wallpaper is, where the controls are: 0 to 1, as the display's values are.
+    static func lightness(_ kept: WallpaperStore.Kept) -> Double? {
+        let (w, h) = (24, 48)
+        guard let image = WallpaperLayer.still(kept, width: w, height: h) else { return nil }
+        var grey = [UInt8](repeating: 0, count: w * h)
+        let drawn = grey.withUnsafeMutableBytes { bytes in
+            let context = CGContext(data: bytes.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+                                    space: CGColorSpace(name: CGColorSpace.genericGrayGamma2_2)!, bitmapInfo: CGImageAlphaInfo.none.rawValue)
+            context?.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return context != nil
+        }
+        // The first row in memory is the top one.
+        let lower = grey[(w * h / 2)...]
+        return drawn ? Double(lower.reduce(0) { $0 + Int($1) }) / Double(lower.count) / 255 : nil
+    }
 }
 
 /// The action the shortcut starts with. The shortcut names it by this type's name, so renaming it breaks the shared one and those already added.

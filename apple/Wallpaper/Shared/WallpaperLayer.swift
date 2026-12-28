@@ -51,8 +51,8 @@ final class WallpaperLayer {
         picture.contentsGravity = .resizeAspectFill
     }
 
-    /// `fades` passes from the last look to this one.
-    func show(_ kept: WallpaperStore.Kept, size: CGSize, scale: CGFloat, moving: Bool = true, fades: Bool = false) {
+    /// `fades` passes from the last look to this one. `live` keeps up with a look that is changing, at fewer pixels until it pauses.
+    func show(_ kept: WallpaperStore.Kept, size: CGSize, scale: CGFloat, moving: Bool = true, fades: Bool = false, live: Bool = false) {
         drawing += 1
         let turn = drawing
         fading = fading || fades
@@ -92,6 +92,7 @@ final class WallpaperLayer {
         for (layer, ramp) in ramps { layer.colors = Self.colors(kept, ramp, phase: phase, moves: moves) }
         picture.isHidden = moves
         mask(covered ? Masks(spec: spec, width: w, height: h) : nil, turn)
+        waiting = nil
         if moves {
             if fading { Self.fade(root) }
             fading = false
@@ -109,19 +110,91 @@ final class WallpaperLayer {
             return
         }
         // The last picture stays until the next is drawn.
-        Self.queue.async { [weak self] in
+        guard live else { return finish(kept, w, h, turn, on: Self.queue) }
+        waiting = Rough(kept: kept, width: w, height: h, turn: turn)
+        sketch()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            guard let self, self.drawing == turn else { return }
+            self.finish(kept, w, h, turn, on: Self.sharpening)
+        }
+    }
+
+    /// Draws a still at every pixel, unless there is a newer look by then.
+    private func finish(_ kept: WallpaperStore.Kept, _ w: Int, _ h: Int, _ turn: Int, on queue: DispatchQueue) {
+        queue.async { [weak self] in
             guard DispatchQueue.main.sync(execute: { self?.drawing == turn }) else { return }
             let image = Self.still(kept, width: w, height: h)
             DispatchQueue.main.async {
                 guard let self, self.drawing == turn else { return }
-                CATransaction.begin()
-                CATransaction.setDisableActions(true)
                 if self.fading { Self.fade(self.picture) }
                 self.fading = false
-                self.picture.contents = image
-                CATransaction.commit()
-                CATransaction.flush()
+                self.put(image, turn)
             }
+        }
+    }
+
+    private func put(_ image: CGImage?, _ turn: Int) {
+        shown = turn
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        picture.contents = image
+        CATransaction.commit()
+        CATransaction.flush()
+    }
+
+    /// A look to draw at fewer pixels while it changes.
+    private struct Rough {
+        let kept: WallpaperStore.Kept
+        let width: Int
+        let height: Int
+        let turn: Int
+    }
+
+    /// The newest look not yet begun. Those between it and the one being drawn are never drawn.
+    private var waiting: Rough?
+    private var sketching = false
+    /// The turn of the picture there is.
+    private var shown = 0
+    /// How many times fewer pixels a rough one has each way, as few as keep up.
+    private var coarse = 2
+    private let photos = Photos()
+    private static let sharpening = DispatchQueue(label: "com.artifact.wallpaper.sharpen", qos: .userInitiated)
+
+    /// Draws the newest look, then whichever is newest by then.
+    private func sketch() {
+        guard !sketching, let next = waiting else { return }
+        waiting = nil
+        sketching = true
+        let (coarse, photos) = (coarse, photos)
+        Self.queue.async { [weak self] in
+            let (start, reads) = (CACurrentMediaTime(), photos.reads)
+            let image = Self.still(next.kept, width: max(next.width / coarse, 1), height: max(next.height / coarse, 1), from: photos)
+            let took = CACurrentMediaTime() - start
+            // Reading the photo is done once, and says nothing of the next one's time.
+            let read = photos.reads != reads
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.sketching = false
+                if read {} else if took > 0.03 { self.coarse = min(coarse + 1, 4) } else if took < 0.008 { self.coarse = max(coarse - 1, 1) }
+                if next.turn > self.shown, !self.picture.isHidden { self.put(image, next.turn) }
+                self.sketch()
+            }
+        }
+    }
+
+    /// The last photo read, since a changing look asks for the same one. On the drawing queue only.
+    private final class Photos: @unchecked Sendable {
+        private var last: (data: Data, side: Int, image: CGImage)?
+        private(set) var reads = 0
+
+        func photo(_ data: Data, covering side: Int) -> CGImage? {
+            // Reading one takes longer than drawing it, so a larger one than is asked for will do.
+            if let last, last.side >= side, last.data == data { return last.image }
+            // A curve asks for more as it bends.
+            let side = (side + 511) / 512 * 512
+            last = WallpaperPicture.photo(data, covering: side).map { (data, side, $0) }
+            reads += 1
+            return last?.image
         }
     }
 
@@ -162,9 +235,14 @@ final class WallpaperLayer {
         }
     }
 
-    static func still(_ kept: WallpaperStore.Kept, width: Int, height: Int) -> CGImage? {
+    static func still(_ kept: WallpaperStore.Kept, width: Int, height: Int) -> CGImage? { still(kept, width: width, height: height, from: nil) }
+
+    private static func still(_ kept: WallpaperStore.Kept, width: Int, height: Int, from photos: Photos?) -> CGImage? {
         let needs = WallpaperCurve.needs(kept.spec.curve, width: width, height: height)
-        return WallpaperPicture.draw(kept.spec, photo: kept.photo.flatMap { WallpaperPicture.photo($0, covering: max(needs.width, needs.height)) }, dims: kept.dims, width: width, height: height)
+        return WallpaperPicture.draw(kept.spec, photo: kept.photo.flatMap { data in
+            let side = max(needs.width, needs.height)
+            return photos.map { $0.photo(data, covering: side) } ?? WallpaperPicture.photo(data, covering: side)
+        }, dims: kept.dims, width: width, height: height)
     }
 
     /// The colors from top to bottom, `phase` of the way round the motion.

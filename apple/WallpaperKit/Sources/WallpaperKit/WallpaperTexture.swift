@@ -98,19 +98,20 @@ public enum WallpaperTexture {
         let values: [SIMD3<Float>]
     }
 
-    /// The last tile made, since a drag of the colors asks for the same one.
+    /// The last tiles made, since a drag of the colors asks for the same ones: the editor draws the wallpaper at two sizes, each also at a smaller one while it changes.
     private final class Last: @unchecked Sendable {
         private let lock = NSLock()
-        private var kind: Kind?
-        private var tile: Tile?
+        private var tiles: [(kind: Kind, tile: Tile)] = []
 
         func tile(_ kind: Kind, width w: Int, make: () -> Tile) -> Tile {
             lock.withLock {
-                if let tile, self.kind == kind, tile.w == w { return tile }
-                let made = make()
-                self.kind = kind
-                tile = made
-                return made
+                if let at = tiles.firstIndex(where: { $0.kind == kind && $0.tile.w == w }) {
+                    tiles.append(tiles.remove(at: at))
+                } else {
+                    tiles.append((kind, make()))
+                    if tiles.count > 4 { tiles.removeFirst() }
+                }
+                return tiles[tiles.count - 1].tile
             }
         }
     }

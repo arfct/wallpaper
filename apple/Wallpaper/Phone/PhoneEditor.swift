@@ -19,6 +19,10 @@ struct PhoneEditor: View {
     /// The controls' own height, which the sheet takes.
     @State private var height: CGFloat = 400
     @State private var rows: CGFloat = 0
+    /// The safe area at the sheet's foot, which the system adds to the height asked for.
+    @State private var under: CGFloat = 0
+    /// Light over a pale wallpaper and dark over any other, whichever the phone is in: dark glass over a pale one is a grey.
+    @State private var glass = ColorScheme.dark
     /// Whether the shortcut has run to its end once, so is known to be there.
     @AppStorage("shortcutWorks") private var shortcutWorks = false
     @Environment(\.displayScale) private var scale
@@ -31,7 +35,7 @@ struct PhoneEditor: View {
             let full = CGSize(width: area.size.width + area.safeAreaInsets.leading + area.safeAreaInsets.trailing,
                               height: area.size.height + area.safeAreaInsets.top + area.safeAreaInsets.bottom)
             ZStack(alignment: .top) {
-                Button { open.toggle() } label: { backdrop.ignoresSafeArea() }
+                Button { open.toggle() } label: { Backdrop(model: model).ignoresSafeArea() }
                     .buttonStyle(.plain)
                     .accessibilityLabel(open ? "Hide controls" : "Show controls")
                 if let notice {
@@ -47,14 +51,21 @@ struct PhoneEditor: View {
             .onChange(of: full, initial: true) { PhonePicture.display = PhonePicture.upright(CGSize(width: full.width * scale, height: full.height * scale)) }
             .sheet(isPresented: $open) {
                 controls(full, in: area.size)
-                    .presentationDetents([.height(height)])
+                    .presentationDetents([.height(height - (fills(full) ? under : 0))])
                     .presentationDragIndicator(.visible)
+                    .preferredColorScheme(glass)
                     .presentationBackgroundInteraction(.enabled)
                     .presentationCompactAdaptation(.sheet)
             }
         }
+        .statusBarHidden()
         .persistentSystemOverlays(open ? .automatic : .hidden)
         .task(id: model.version) { await model.save() }
+        .task(id: model.saved) {
+            let kept = model.kept
+            let light = await Task.detached { PhonePicture.lightness(kept) }.value
+            if let light, !Task.isCancelled { glass = light > 0.56 ? .light : .dark }
+        }
         .task(id: notice) {
             guard notice != nil else { return }
             try? await Task.sleep(for: .seconds(8))
@@ -65,17 +76,6 @@ struct PhoneEditor: View {
             if outcome == .set { shortcutWorks = true } else { Self.log.error("shortcut: \(url.query() ?? "no reason", privacy: .public)") }
             tell(outcome == .set ? "Wallpaper set" : "The wallpaper wasn't set. Check that the Set Wallpaper shortcut is added and that your current wallpaper is an ordinary photo.")
         }
-    }
-
-    /// What was last saved, so a drag redraws only the preview until it pauses.
-    @State private var shown: LayerPreview?
-
-    private var backdrop: some View {
-        ZStack {
-            Color.black
-            if let shown { shown }
-        }
-        .onChange(of: model.saved, initial: true) { shown = LayerPreview(kept: model.kept, version: model.version) }
     }
 
     private func controls(_ full: CGSize, in area: CGSize) -> some View {
@@ -124,7 +124,10 @@ struct PhoneEditor: View {
         .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 12)
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-        .frame(maxHeight: .infinity, alignment: .top)
+        .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+        .ignoresSafeArea(.container, edges: fills(full) ? [.horizontal, .bottom] : [])
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { under = $0 }
+        .statusBarHidden()
         // On the sheet, because what is under a sheet can't put up another.
         .pictureImporter(isPresented: $choosingFile, model: model)
         .photosPicker(isPresented: $choosingPhoto, selection: $item, matching: .images)
@@ -140,6 +143,9 @@ struct PhoneEditor: View {
         }
         .sheet(isPresented: $settingUp) { ShortcutSetup { settingUp = false; set() } }
     }
+
+    /// Whether the controls go to the sheet's edges. A fold's safe area is the display's, and its sheet is already clear of the camera and status bar at the side.
+    private func fills(_ full: CGSize) -> Bool { max(full.width, full.height) < min(full.width, full.height) * 1.6 }
 
     private var effects: [WallpaperEditorModel.Effect] { WallpaperEditorModel.Effect.allCases.filter(model.has) }
 
@@ -168,6 +174,13 @@ struct PhoneEditor: View {
             }
         }
     }
+}
+
+/// The wallpaper across the display, which changes under a finger.
+private struct Backdrop: View {
+    let model: WallpaperEditorModel
+
+    var body: some View { LayerPreview(kept: model.kept, version: model.version).background(.black) }
 }
 
 /// How to add the shortcut that sets the wallpaper.

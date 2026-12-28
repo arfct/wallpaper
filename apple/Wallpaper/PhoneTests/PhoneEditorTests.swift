@@ -149,6 +149,15 @@ final class PhoneEditorTests: XCTestCase {
         XCTAssert(app.sliders["Highlight strength"].isHittable)
     }
 
+    /// The controls are as far from the display's left as from its right, also where a fold has its status bar at one side.
+    @MainActor func testTheControlsFillTheSheet() {
+        let app = XCUIApplication()
+        app.launch()
+        clear(app)
+        let window = app.windows.firstMatch.frame
+        XCTAssertEqual(app.buttons["Add Photo"].frame.minX - window.minX, window.maxX - app.buttons["Random Colors"].frame.maxX, accuracy: 4)
+    }
+
     /// Takes off what an earlier test left.
     @MainActor private func clear(_ app: XCUIApplication) {
         for effect in ["Curve", "Photo", "Texture", "Highlight"] where app.buttons["Remove \(effect)"].exists { app.buttons["Remove \(effect)"].tap() }
