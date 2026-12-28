@@ -104,15 +104,21 @@ public enum WallpaperTexture {
         private var tiles: [(kind: Kind, tile: Tile)] = []
 
         func tile(_ kind: Kind, width w: Int, make: () -> Tile) -> Tile {
-            lock.withLock {
-                if let at = tiles.firstIndex(where: { $0.kind == kind && $0.tile.w == w }) {
-                    tiles.append(tiles.remove(at: at))
-                } else {
-                    tiles.append((kind, make()))
-                    if tiles.count > 4 { tiles.removeFirst() }
-                }
+            let kept = lock.withLock { () -> Tile? in
+                guard let at = tiles.firstIndex(where: { $0.kind == kind && $0.tile.w == w }) else { return nil }
+                tiles.append(tiles.remove(at: at))
                 return tiles[tiles.count - 1].tile
             }
+            if let kept { return kept }
+            // Made outside the lock, so a small one doesn't wait for a large one.
+            let tile = make()
+            // A stopped one is unfinished.
+            if WallpaperStop.current?.isStopped == true { return tile }
+            lock.withLock {
+                tiles.append((kind, tile))
+                if tiles.count > 4 { tiles.removeFirst() }
+            }
+            return tile
         }
     }
 

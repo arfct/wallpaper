@@ -180,10 +180,12 @@ struct PhoneEditor: View {
 
     /// Runs the shortcut, on what is chosen now.
     private func set() {
-        do {
-            try WallpaperStore.save(model.kept, photoChanged: true)
-            openURL(WallpaperShortcut.run)
-        } catch { model.problem = "The settings weren't saved. \(error.localizedDescription)" }
+        Task {
+            do {
+                try await model.saveNow()
+                openURL(WallpaperShortcut.run)
+            } catch { model.problem = "The settings weren't saved. \(error.localizedDescription)" }
+        }
     }
 
     private func save() {

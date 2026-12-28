@@ -192,12 +192,19 @@ public enum WallpaperCurve {
     @inline(__always)
     static func byte(_ v: Float) -> UInt8 { UInt8(min(max(v.rounded(.toNearestOrEven), 0), 255)) }
 
-    /// `count` numbers written a row at a time, on every core.
+    /// `count` numbers written a row at a time, on every core. The rows left when it is stopped are zeros.
     static func filled<T: Sendable>(_ count: Int, rows: Int, _ row: @Sendable (Int, UnsafeMutablePointer<T>) -> Void) -> [T] {
         [T](unsafeUninitializedCapacity: count) { out, made in
             nonisolated(unsafe) let base = out.baseAddress!
             let across = count / rows
-            DispatchQueue.concurrentPerform(iterations: rows) { y in row(y, base + y * across) }
+            let stop = WallpaperStop.current
+            DispatchQueue.concurrentPerform(iterations: rows) { y in
+                if stop?.isStopped == true {
+                    UnsafeMutableRawPointer(base + y * across).initializeMemory(as: UInt8.self, repeating: 0, count: across * MemoryLayout<T>.stride)
+                } else {
+                    row(y, base + y * across)
+                }
+            }
             made = count
         }
     }

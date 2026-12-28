@@ -2,6 +2,7 @@ import WallpaperKit
 import CoreGraphics
 import Foundation
 import ImageIO
+import IOSurface
 import UniformTypeIdentifiers
 
 /// The kit's Display P3 pixels to and from images.
@@ -12,6 +13,20 @@ enum WallpaperPicture {
     static func image(_ pixels: [UInt8], width: Int, height: Int) -> CGImage? {
         guard let provider = CGDataProvider(data: Data(pixels) as CFData) else { return nil }
         return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4, space: p3, bitmapInfo: layout, provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    }
+
+    /// An image in the format the screen is drawn in.
+    static func surface(_ image: CGImage) -> IOSurface? {
+        guard let surface = IOSurface(properties: [.width: image.width, .height: image.height, .bytesPerElement: 4, .pixelFormat: 0x4247_5241 as UInt32]) else { return nil }
+        surface.lock(options: [], seed: nil)
+        defer { surface.unlock(options: [], seed: nil) }
+        guard let context = CGContext(data: surface.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: surface.bytesPerRow, space: p3,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+              let name = p3.name else { return nil }
+        context.setBlendMode(.copy)
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        IOSurfaceSetValue(surface, kIOSurfaceColorSpace, name)
+        return surface
     }
 
     #if os(macOS)

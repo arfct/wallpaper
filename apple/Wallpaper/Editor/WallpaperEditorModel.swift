@@ -157,6 +157,7 @@ final class WallpaperEditorModel {
 
     /// What was last saved.
     private(set) var saved: Version?
+    private let saver = WallpaperStore.Saver()
 
     /// Saves once the changes pause.
     func save() async {
@@ -167,10 +168,13 @@ final class WallpaperEditorModel {
         try? await Task.sleep(for: .milliseconds(150))
         guard !Task.isCancelled else { return }
         do {
-            try WallpaperStore.save(kept, photoChanged: version.photo != last.photo)
+            try await saver.save(kept, photoChanged: version.photo != last.photo)
             saved = version
         } catch { problem = "The settings weren't saved. \(error.localizedDescription)" }
     }
+
+    /// Saves what is chosen now.
+    func saveNow() async throws { try await saver.save(kept, photoChanged: true) }
 
     var second: Second {
         get { !spec.gradient ? .solid : spec.second == nil ? .auto : .custom }

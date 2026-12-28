@@ -36,7 +36,7 @@ struct EffectControls: View {
     @ViewBuilder private var settings: some View {
         switch selected {
         case nil:
-            row(AmountSlider("Middle color position", Binding { model.spec.bias } set: { model.slide(bias: $0) }, in: ColorWallpaper.biasRange).disabled(model.second == .solid), ends: 2) {
+            row(AmountSlider("Middle color position", Binding { model.spec.bias } set: { model.slide(bias: $0) }, in: ColorWallpaper.biasRange, stops: [0.25, 0.5, 0.75]).disabled(model.second == .solid), name: 76, ends: 2) {
                 KindMenu("Gradient", $model.second, WallpaperEditorModel.Second.allCases, \.rawValue)
             } end: {
                 HStack(spacing: 0) {
@@ -52,7 +52,7 @@ struct EffectControls: View {
             row(AmountSlider("Texture depth", $model.depth, in: 0...1)) {
                 KindMenu("Texture", $model.texture, WallpaperTexture.Kind.allCases, \.label)
             } end: { remove(.texture) }
-            row(AmountSlider("Texture size", $model.size, in: WallpaperTexture.sizeRange)) { Text("Size") } end: { Color.clear }
+            row(AmountSlider("Texture size", $model.size, in: WallpaperTexture.sizeRange, stops: [0.5, 1, 1.5, 2])) { Text("Size") } end: { Color.clear }
         case .curve:
             row(AmountSlider(curve: model)) {
                 KindMenu("Curve", $model.axis, WallpaperCurve.Axis.allCases.map(Optional.some)) { $0?.label ?? "" }
@@ -62,10 +62,10 @@ struct EffectControls: View {
         }
     }
 
-    /// `ends` is how many buttons are at its end.
-    private func row(_ slider: some View, ends: Int = 1, @ViewBuilder name: () -> some View, @ViewBuilder end: () -> some View) -> some View {
+    /// `name` is as wide as its menu, and `ends` is how many buttons are at its end.
+    private func row(_ slider: some View, name wide: CGFloat = 108, ends: Int = 1, @ViewBuilder name: () -> some View, @ViewBuilder end: () -> some View) -> some View {
         HStack(spacing: 8) {
-            name().lineLimit(1).minimumScaleFactor(0.7).frame(width: 108, alignment: .leading)
+            name().lineLimit(1).minimumScaleFactor(0.7).frame(width: wide, alignment: .leading)
             slider
             end().frame(width: 44 * CGFloat(ends))
         }
