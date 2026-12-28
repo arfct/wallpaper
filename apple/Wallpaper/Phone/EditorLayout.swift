@@ -49,13 +49,21 @@ struct DisplayReader: UIViewRepresentable {
 /// controls run from its left edge to the buttons' right; on a wider display both are centered.
 struct EditorLayout {
     static let button: CGFloat = 48
+    /// How far the glass under the controls reaches past them on a full preview.
+    static let glass: CGFloat = 12
     let preview: CGRect
     let shape: UnevenRoundedRectangle
     let buttons: CGPoint
     let controls: CGRect
 
-    /// `rows` is how many sliders are over the effects.
-    init(_ display: Display, rows: Int) {
+    /// Where the end colors' dots are down the preview, to their centers, and the lowest the picker goes.
+    let dots: (top: CGFloat, bottom: CGFloat)
+    let foot: CGFloat
+    /// Where the middle color's dot goes. On a full preview it stays between the others, clear of the controls.
+    let middles: ClosedRange<CGFloat>
+
+    /// `rows` is how many sliders are over the effects. `full` has the preview fill the display, under the other parts.
+    init(_ display: Display, rows: Int, full: Bool) {
         let (size, insets) = (display.size, display.insets)
         let wide = size.width >= 600
         let side: CGFloat = size.width < 440 ? 24 : 32
@@ -64,10 +72,15 @@ struct EditorLayout {
         let height = EffectControls.height(rows: rows)
         let foot = size.height - 28 - height
         // Room for the buttons at the right, and as much at the left where the preview is centered.
-        let across = wide ? size.width - 2 * (edge + Self.button + 20) : size.width - side - edge - Self.button - 16
-        let scale = min((foot - 20 - top) / size.height, across / size.width)
+        let room = wide ? size.width - 2 * (edge + Self.button + 20) : size.width - side - edge - Self.button - 16
+        let scale = full ? 1 : min((foot - 20 - top) / size.height, room / size.width)
         let drawn = CGSize(width: size.width * scale, height: size.height * scale)
-        preview = CGRect(origin: CGPoint(x: wide ? (size.width - drawn.width) / 2 : side, y: top), size: drawn)
+        preview = full ? CGRect(origin: .zero, size: size) : CGRect(origin: CGPoint(x: wide ? (size.width - drawn.width) / 2 : side, y: top), size: drawn)
+        let inset: CGFloat = drawn.height < 300 ? 24 : 44
+        // The controls of a wide display are clear of the dots.
+        dots = full ? (top + 20, wide ? size.height - 44 : foot - Self.glass - 32) : (inset, drawn.height - inset)
+        middles = full ? dots.top...dots.bottom : 0...drawn.height
+        self.foot = full ? foot - Self.glass - 12 : drawn.height - 30
         let r = display.radii
         shape = UnevenRoundedRectangle(cornerRadii: .init(topLeading: r.topLeading * scale, bottomLeading: r.bottomLeading * scale,
                                                           bottomTrailing: r.bottomTrailing * scale, topTrailing: r.topTrailing * scale), style: .continuous)

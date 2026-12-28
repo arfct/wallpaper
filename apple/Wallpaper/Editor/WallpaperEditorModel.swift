@@ -25,6 +25,8 @@ final class WallpaperEditorModel {
     /// The photo at the most pixels the preview needs.
     private(set) var small: CGImage?
     private(set) var wash: PhotoWash.Wash
+    /// What part of the photo shows.
+    private(set) var photoPlace: WallpaperPicture.Place
     var motion: WallpaperStore.Motion
     var seconds: Double
     /// Counts the photos chosen and removed.
@@ -45,6 +47,7 @@ final class WallpaperEditorModel {
         motion = kept.motion
         seconds = kept.seconds
         chosenDark = kept.dark
+        photoPlace = kept.place
         let kept = (wash: spec.wash, photo: kept.photo)
         spec.wash = nil
         self.spec = spec
@@ -133,7 +136,7 @@ final class WallpaperEditorModel {
         return look
     }
 
-    var kept: WallpaperStore.Kept { .init(spec: look, photo: photo, motion: motion, seconds: seconds, dark: dark) }
+    var kept: WallpaperStore.Kept { .init(spec: look, photo: photo, place: photoPlace, motion: motion, seconds: seconds, dark: dark) }
 
     /// The side being edited, as it is drawn.
     var shown: WallpaperStore.Kept { kept.shown(dark: side == .dark) }
@@ -144,12 +147,13 @@ final class WallpaperEditorModel {
         let motion: WallpaperStore.Motion
         let seconds: Double
         let photo: Int
+        let place: WallpaperPicture.Place
         let dark: WallpaperStore.Dark
         /// The preview's; a save has both sides.
         var side: Side
     }
 
-    var version: Version { Version(look: look, motion: motion, seconds: seconds, photo: photoVersion, dark: dark, side: side) }
+    var version: Version { Version(look: look, motion: motion, seconds: seconds, photo: photoVersion, place: photoPlace, dark: dark, side: side) }
 
     /// What was last saved.
     private(set) var saved: Version?
@@ -304,7 +308,7 @@ final class WallpaperEditorModel {
         case .texture:
             if let texture = spec.texture { lastTexture = texture }
             spec.texture = nil
-        case .highlight: spec.reflect = nil
+        case .highlight: (spec.reflect, spec.light) = (nil, nil)
         }
     }
 
@@ -325,12 +329,46 @@ final class WallpaperEditorModel {
 
     var bend: Double {
         get { spec.curve?.amount ?? 0 }
-        set { spec.curve?.amount = newValue }
+        set { spec.curve?.amount = min(max(newValue, WallpaperCurve.range.lowerBound), WallpaperCurve.range.upperBound) }
     }
 
     var reflect: Double {
         get { spec.reflect ?? 0 }
         set { spec.reflect = newValue }
+    }
+
+    /// Where the light is, 0 to 1 across and down. Until it is moved, it is at the left, as far down as the gradient is lightest.
+    var lamp: SIMD2<Double> {
+        get { spec.light ?? SIMD2(0.12, min(max(WallpaperTexture.Light(spec).height, 0.08), 0.92)) }
+        set { spec.light = newValue.clamped(lowerBound: SIMD2(), upperBound: SIMD2(repeating: 1)) }
+    }
+
+    /// The photo's size where it is drawn in a preview of `size`, at a zoom.
+    private func canvas(_ size: CGSize) -> CGSize {
+        // A bent photo is drawn larger, to reach the edges.
+        let needs = WallpaperCurve.needs(spec.curve, width: max(Int(size.width), 1), height: max(Int(size.height), 1))
+        return CGSize(width: needs.width, height: needs.height)
+    }
+
+    /// Moves the photo from where it was at `start` by a drag across a preview of `size`.
+    func move(photoFrom start: WallpaperPicture.Place, by drag: CGSize, in size: CGSize) {
+        guard let small else { return }
+        let (own, canvas) = (CGSize(width: small.width, height: small.height), canvas(size))
+        let drawn = start.size(of: own, covering: canvas)
+        photoPlace = WallpaperPicture.Place(x: start.x - drag.width / drawn.width, y: start.y - drag.height / drawn.height, zoom: start.zoom).fitted(own, covering: canvas)
+    }
+
+    /// Makes the photo `times` as large as it was at `start`, keeping what is at `point` of a preview of `size` there.
+    func zoom(photoFrom start: WallpaperPicture.Place, by times: Double, at point: CGPoint, in size: CGSize) {
+        guard let small else { return }
+        let (own, canvas) = (CGSize(width: small.width, height: small.height), canvas(size))
+        let (x, y) = (point.x - size.width / 2, point.y - size.height / 2)
+        var next = start
+        next.zoom = min(max(start.zoom * times, WallpaperPicture.Place.zooms.lowerBound), WallpaperPicture.Place.zooms.upperBound)
+        let (was, now) = (start.size(of: own, covering: canvas), next.size(of: own, covering: canvas))
+        next.x += x / was.width - x / now.width
+        next.y += y / was.height - y / now.height
+        photoPlace = next.fitted(own, covering: canvas)
     }
 
     var depth: Double {
@@ -340,7 +378,7 @@ final class WallpaperEditorModel {
 
     var size: Double {
         get { spec.texture?.size ?? 1 }
-        set { spec.texture?.size = newValue }
+        set { spec.texture?.size = min(max(newValue, WallpaperTexture.sizeRange.lowerBound), WallpaperTexture.sizeRange.upperBound) }
     }
 
     var blend: PhotoWash.Blend {
@@ -360,6 +398,7 @@ final class WallpaperEditorModel {
     func load(_ data: Data) {
         guard show(data) else { return }
         strengths = [:]
+        photoPlace = .init()
         wash = PhotoWash.Wash(.duotone, amount: 1)
     }
 
@@ -384,6 +423,7 @@ final class WallpaperEditorModel {
             small = nil
         }
         photoVersion += 1
+        photoPlace = .init()
         wash = PhotoWash.Wash(.duotone, amount: 1)
         strengths = [:]
     }

@@ -7,6 +7,7 @@ struct EffectControls: View {
     typealias Effect = WallpaperEditorModel.Effect
     @Bindable var model: WallpaperEditorModel
     @Binding var selected: Effect?
+    @Binding var picking: Bool
     @Binding var choosingFile: Bool
     @Binding var choosingPhoto: Bool
 
@@ -35,10 +36,13 @@ struct EffectControls: View {
     @ViewBuilder private var settings: some View {
         switch selected {
         case nil:
-            row(AmountSlider("Middle color position", Binding { model.spec.bias } set: { model.slide(bias: $0) }, in: ColorWallpaper.biasRange).disabled(model.second == .solid)) {
+            row(AmountSlider("Middle color position", Binding { model.spec.bias } set: { model.slide(bias: $0) }, in: ColorWallpaper.biasRange).disabled(model.second == .solid), ends: 2) {
                 KindMenu("Gradient", $model.second, WallpaperEditorModel.Second.allCases, \.rawValue)
             } end: {
-                icon("Swap Colors", "arrow.up.arrow.down") { model.swap() }.disabled(model.second == .solid)
+                HStack(spacing: 0) {
+                    icon("Swap Colors", "arrow.up.arrow.down") { model.swap() }.disabled(model.second == .solid)
+                    icon("Random Colors", "dice") { model.randomize() }
+                }
             }
         case .photo:
             row(AmountSlider("Photo strength", $model.strength, in: 0...1)) {
@@ -58,11 +62,12 @@ struct EffectControls: View {
         }
     }
 
-    private func row(_ slider: some View, @ViewBuilder name: () -> some View, @ViewBuilder end: () -> some View) -> some View {
+    /// `ends` is how many buttons are at its end.
+    private func row(_ slider: some View, ends: Int = 1, @ViewBuilder name: () -> some View, @ViewBuilder end: () -> some View) -> some View {
         HStack(spacing: 8) {
             name().lineLimit(1).minimumScaleFactor(0.7).frame(width: 108, alignment: .leading)
             slider
-            end().frame(width: 44)
+            end().frame(width: 44 * CGFloat(ends))
         }
         .frame(height: Self.row)
     }
@@ -99,6 +104,7 @@ struct EffectControls: View {
     private func button(_ effect: Effect?) -> some View {
         Button {
             if let effect { model.add(effect) }
+            if effect == nil { picking = true }
             selected = effect
         } label: { EffectLabel(effect: effect, selected: selected == effect) }
             .buttonStyle(.plain)

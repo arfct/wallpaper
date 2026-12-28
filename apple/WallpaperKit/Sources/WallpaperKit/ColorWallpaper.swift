@@ -40,6 +40,8 @@ public enum ColorWallpaper {
         public var curve: WallpaperCurve.Curve?
         /// Highlight: how much the surface reflects the gradient as a room around it with two soft lights, 0 to 1.
         public var reflect: Double?
+        /// Where the light was put, 0 to 1 across and down the picture; nil has the gradient place it. `write` leaves it out, since the web and Android have no such light: an app keeps it beside the line.
+        public var light: SIMD2<Double>?
 
         public init(first: Oklch, gradient: Bool = false, second: Oklch? = nil, wash: PhotoWash.Wash? = nil, mid: Oklch? = nil, bias: Double = 0.5, texture: WallpaperTexture.Texture? = nil, curve: WallpaperCurve.Curve? = nil, reflect: Double? = nil) {
             self.first = first
@@ -70,7 +72,7 @@ public enum ColorWallpaper {
         /// This one's colors on the texture, curve and lightboxes of `other`.
         public func surfaced(as other: Spec?) -> Spec {
             var spec = self
-            (spec.texture, spec.curve, spec.reflect) = (other?.texture, other?.curve, other?.reflect)
+            (spec.texture, spec.curve, spec.reflect, spec.light) = (other?.texture, other?.curve, other?.reflect, other?.light)
             return spec
         }
 

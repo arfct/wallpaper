@@ -148,6 +148,8 @@ public enum WallpaperTexture {
         private let darkest: ColorWallpaper.Oklch
         /// Where the light is, 0 at the gradient's top and 1 at its bottom; one at an end stands past it.
         let place: Double
+        /// How far down the gradient it is lightest, 0 to 1.
+        public let height: Double
 
         public init(_ spec: ColorWallpaper.Spec) {
             self.spec = spec
@@ -161,6 +163,7 @@ public enum WallpaperTexture {
             lightest = colors[high]
             darkest = colors[low]
             let t = Double(high) / Double(steps)
+            height = t
             place = t < 0.25 ? -rake + (0.25 + rake) * t / 0.25 : t > 0.75 ? 1 + rake - (0.25 + rake) * (1 - t) / 0.25 : t
         }
 
@@ -216,6 +219,43 @@ public enum WallpaperTexture {
         return 1 - (1 - glow(up, n.x) * abs(q)) * (1 - glow(-n.x, n.y) * 0.6)
     }
 
+    /// A light put over the sheet, at a place on the picture.
+    private struct Lamp {
+        /// In pixels.
+        let at: SIMD2<Double>
+        let height: Double
+        /// How far over the sheet it is, in pictures' heights, and how small its glow.
+        private static let over = 0.5
+        private static let tight = 14.0
+        /// How much a full Highlight darkens the sheet far from it.
+        private static let dims = 0.55
+        /// How strong it is, 0 to 1. A weak Highlight still shows where it is.
+        let strength: Double
+
+        /// From the light to a pixel, in pictures' heights.
+        @inline(__always)
+        func away(_ x: Int, _ y: Int) -> SIMD2<Double> { (SIMD2(Double(x) + 0.5, Double(y) + 0.5) - at) / height }
+
+        /// As `WallpaperTexture.face`, for a slope `away` from it.
+        @inline(__always)
+        func face(_ n: SIMD3<Double>, _ away: SIMD2<Double>) -> Float {
+            let toward = (away / rake).clamped(lowerBound: SIMD2(repeating: -1), upperBound: SIMD2(repeating: 1))
+            let far = min((away * away).sum().squareRoot() / 0.8, 1)
+            let dim = Self.dims * strength * far * far * (3 - 2 * far)
+            return Float(min(max(n.z - n.x * toward.x - n.y * toward.y - dim, -1), 1))
+        }
+
+        /// How much of it a slope reflects straight out of the screen.
+        @inline(__always)
+        func glow(_ n: SIMD2<Double>, _ away: SIMD2<Double>) -> Double {
+            let far = ((away * away).sum() + Self.over * Self.over).squareRoot()
+            let half = SIMD3(-away.x / far, -away.y / far, Self.over / far + 1)
+            let up = max(1 - (n * n).sum(), 0).squareRoot()
+            let facing = (n.x * half.x + n.y * half.y + up * half.z) / (half * half).sum().squareRoot()
+            return pow(max(facing, 0), Self.tight) * strength
+        }
+    }
+
     /// What a pixel does with the gradient, whatever its colors: the place down it that it shows, how it faces the light, and how much of the lightboxes it reflects.
     struct Look {
         var t: Double
@@ -262,6 +302,7 @@ public enum WallpaperTexture {
         private let start: (x: Int, y: Int)
         private let middle: SIMD2<Double>
         private let light: Double
+        private let lamp: Lamp?
         private let depth: Double
         private let reflect: Double
         private let glow: Double
@@ -279,6 +320,7 @@ public enum WallpaperTexture {
             if let tile, let kind = spec.texture?.kind { start = WallpaperTexture.start(kind, tile, width: w, height: h) } else { start = (0, 0) }
             middle = SIMD2(Double(start.x) + Double(w) / 2, Double(start.y) + Double(h) / 2)
             light = Light(spec).place
+            lamp = spec.light.map { Lamp(at: $0 * SIMD2(Double(w), Double(h)), height: Double(h), strength: ColorWallpaper.clamp(spec.reflect ?? 0).squareRoot()) }
             depth = ColorWallpaper.clamp(spec.texture?.depth ?? 0)
             leans = (0..<w).map { (Double(w) / 2 - (Double($0) + 0.5)) / (2 * Double(w)) }
         }
@@ -304,13 +346,15 @@ public enum WallpaperTexture {
                 own -= bent * (own * bent).sum() / (1 + max(1 - (bent * bent).sum(), 0).squareRoot())
                 let n = own + bent
                 let t = row[x].t
-                row[x].face = WallpaperTexture.face(SIMD3(n.x, n.y, m.z), t, leans[x], light: light)
+                let away = lamp?.away(x, y) ?? SIMD2()
+                row[x].face = lamp?.face(SIMD3(n.x, n.y, m.z), away) ?? WallpaperTexture.face(SIMD3(n.x, n.y, m.z), t, leans[x], light: light)
                 guard reflect > 0 else { continue }
                 row[x].t = ColorWallpaper.clamp(t + reflect * wrap * n.y)
                 // Without a slope's slight waviness, which would ripple the edge of a glow the whole sheet reflects.
                 let s = ColorWallpaper.clamp(((own * own).sum().squareRoot() - settle.0) / (settle.1 - settle.0))
+                let shows = own * (s * s * (3 - 2 * s)) + bent
                 let q = min(max((t - light) / rake, -1), 1)
-                row[x].box = Float(boxes(own * (s * s * (3 - 2 * s)) + bent, q) * reflect * glow)
+                row[x].box = Float((lamp?.glow(shows, away) ?? boxes(shows, q) * reflect) * glow)
             }
         }
     }

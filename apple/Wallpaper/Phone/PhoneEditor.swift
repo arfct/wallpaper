@@ -5,12 +5,16 @@ import WallpaperKit
 
 /// The wallpaper drawn small in the display's own shape, with Close and Done
 /// beside it, and the effects under it with a row for the one selected.
-/// Close shows the wallpaper across the display, and a tap brings the editor back.
+/// The preview can fill the display under them instead. Close shows the wallpaper alone, and a tap brings the editor back.
 struct PhoneEditor: View {
     @State var model: WallpaperEditorModel
     @State private var open = true
     /// The effect the row is for; nil is the colors.
     @State private var selected: WallpaperEditorModel.Effect?
+    /// Whether the color picker is on the preview.
+    @State private var picking = true
+    /// Whether the preview fills the display, with the controls over it.
+    @State private var full = false
     @State private var display = Display()
     @State private var choosingFile = false
     @State private var choosingPhoto = false
@@ -36,7 +40,7 @@ struct PhoneEditor: View {
                             .buttonStyle(.plain)
                             .accessibilityLabel("Show controls")
                     } else if display.size.width > 0 {
-                        ZStack(alignment: .topLeading) { editor(EditorLayout(display, rows: selected == .texture ? 2 : 1)) }
+                        ZStack(alignment: .topLeading) { editor(EditorLayout(display, rows: selected == .texture ? 2 : 1, full: full)) }
                     }
                 }
                 .ignoresSafeArea()
@@ -51,6 +55,8 @@ struct PhoneEditor: View {
         }
         .animation(.snappy, value: selected)
         .animation(.snappy, value: open)
+        .animation(.snappy, value: picking)
+        .animation(.snappy, value: full)
         .preferredColorScheme(.dark)
         .statusBarHidden()
         .persistentSystemOverlays(open ? .automatic : .hidden)
@@ -90,31 +96,38 @@ struct PhoneEditor: View {
     @ViewBuilder private func editor(_ layout: EditorLayout) -> some View {
         preview(layout).offset(x: layout.preview.minX, y: layout.preview.minY)
         buttons.offset(x: layout.buttons.x, y: layout.buttons.y)
-        EffectControls(model: model, selected: $selected, choosingFile: $choosingFile, choosingPhoto: $choosingPhoto)
+        EffectControls(model: model, selected: $selected, picking: $picking, choosingFile: $choosingFile, choosingPhoto: $choosingPhoto)
             .frame(width: layout.controls.width, height: layout.controls.height)
+            .background {
+                if full {
+                    // Dark enough for white symbols on a pale wallpaper.
+                    Color.clear.glassEffect(.regular.tint(.black.opacity(0.55)), in: .rect(cornerRadius: 28, style: .continuous)).padding(-EditorLayout.glass)
+                }
+            }
             .offset(x: layout.controls.minX, y: layout.controls.minY)
     }
 
     private func preview(_ layout: EditorLayout) -> some View {
         let size = layout.preview.size
         let inset: CGFloat = 32
-        let panel = CGSize(width: min(216, size.width - 58 - 11), height: min(216, size.height - 24))
-        let edge = WallpaperPreview.edge(inset, in: size.height)
+        let panel = CGSize(width: min(216, size.width - 58 - 11), height: min(216, layout.foot - 12))
         let dot = switch model.stop {
-        case .top: model.second == .auto ? size.height / 2 : edge
-        case .middle: model.spec.bias * size.height
-        case .bottom: size.height - edge
+        case .top: model.second == .auto ? size.height / 2 : layout.dots.top
+        case .middle: layout.middles.lowerBound + model.spec.bias * (layout.middles.upperBound - layout.middles.lowerBound)
+        case .bottom: layout.dots.bottom
         }
-        return WallpaperPreview(model: model, size: size, shape: layout.shape, dots: selected == nil, inset: inset)
+        return WallpaperPreview(model: model, size: size, shape: layout.shape, dots: selected == nil, inset: inset, ends: layout.dots, middles: layout.middles, picking: $picking)
             .overlay(alignment: .topLeading) {
-                if selected == nil {
+                if let selected {
+                    PreviewTouch(model: model, effect: selected, size: size)
+                } else if picking {
                     ColorPanel(model: model)
                         .padding(8)
                         .frame(width: panel.width, height: panel.height)
                         .background(.regularMaterial, in: .rect(cornerRadius: 18, style: .continuous))
                         .environment(\.colorScheme, .light)
                         .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
-                        .offset(x: 58, y: min(max(dot - panel.height / 2, 30), max(size.height - panel.height - 30, 12)))
+                        .offset(x: 58, y: min(max(dot - panel.height / 2, 30), max(layout.foot - panel.height, 12)))
                         .animation(.snappy, value: model.stop)
                         .transition(.opacity)
                 }
@@ -130,8 +143,9 @@ struct PhoneEditor: View {
                 // The checkmark symbol says it is selected.
                 .accessibilityRemoveTraits(.isSelected)
                 .disabled(working)
+            Button { full.toggle() } label: { RoundLabel(symbol: full ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") }
+                .accessibilityLabel(full ? "Inset preview" : "Full screen preview")
             Menu {
-                Button("Random Colors", systemImage: "dice") { model.randomize() }
                 Button("Save to Photos", systemImage: "square.and.arrow.down") { save() }
                 Button("Set Up Shortcut", systemImage: "square.2.layers.3d") { settingUp = true }
             } label: { RoundLabel(symbol: "ellipsis") }

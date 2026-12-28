@@ -252,6 +252,12 @@ struct WallpaperPreview: View {
     var dots = true
     /// How far in from the left the dots are, on the phone, which has the type and the swap in its own row. Nil centers them.
     var inset: CGFloat?
+    /// How far down the end colors' dots are, to their centers. Nil has them near the edges.
+    var ends: (top: CGFloat, bottom: CGFloat)?
+    /// How far down the middle color's dot goes. Nil is the whole height.
+    var middles: ClosedRange<CGFloat>?
+    /// Whether the picker is shown, on the phone: a tap beside the dots puts it away or brings it back, and one on a dot brings it.
+    var picking: Binding<Bool> = .constant(true)
     @State private var slide: CGFloat = 0
     @State private var sideways: Bool?
 
@@ -267,10 +273,12 @@ struct WallpaperPreview: View {
         .overlay { shape.strokeBorder(.primary.opacity(0.18)) }
     }
 
-    /// How far in from the top and bottom the end colors' dots are, to their centers.
-    static func edge(_ inset: CGFloat?, in height: CGFloat) -> CGFloat { inset == nil || height < 300 ? 24 : 44 }
-
     @ViewBuilder private var colors: some View {
+        if inset != nil {
+            Button { picking.wrappedValue.toggle() } label: { Color.clear.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .accessibilityLabel(picking.wrappedValue ? "Hide color picker" : "Show color picker")
+        }
         if model.second == .auto {
             part(.top, "Color", model.spec.first, letter: nil, at: .center)
         } else {
@@ -315,25 +323,36 @@ struct WallpaperPreview: View {
     }
 
     private func part(_ stop: WallpaperEditorModel.Stop, _ name: String, _ color: ColorWallpaper.Oklch, letter: String?, at edge: VerticalAlignment) -> some View {
-        Button { model.choose(stop) } label: {
-            Color.clear.overlay(alignment: Alignment(horizontal: inset == nil ? .center : .leading, vertical: edge)) {
-                Dot(color: color, size: model.stop == stop ? 28 : 20, letter: letter).frame(width: 28, height: 28)
-                    .padding(.vertical, Self.edge(inset, in: size.height) - 14).padding(.leading, inset.map { $0 - 14 } ?? 0)
+        let dot = Dot(color: color, size: model.stop == stop ? 28 : 20, letter: letter)
+        let place = Alignment(horizontal: inset == nil ? .center : .leading, vertical: edge)
+        return Button {
+            model.choose(stop)
+            picking.wrappedValue = true
+        } label: {
+            if inset == nil {
+                Color.clear.overlay(alignment: place) { dot.frame(height: 28).padding(10) }.contentShape(Rectangle())
+            } else {
+                dot.frame(width: 44, height: 44).contentShape(Circle())
             }
-            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .padding(.top, edge == .top ? ends.map { $0.top - 22 } ?? 0 : 0)
+        .padding(.bottom, edge == .bottom ? ends.map { size.height - $0.bottom - 22 } ?? 0 : 0)
+        .padding(.leading, inset.map { $0 - 22 } ?? 0)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: place)
         .accessibilityLabel(name)
         .accessibilityAddTraits(model.stop == stop ? .isSelected : [])
     }
 
     private var middle: some View {
         let has = model.spec.middle != nil
+        let range = middles ?? 0...size.height
+        let length = range.upperBound - range.lowerBound
         return Dot(color: model.middleColor, size: model.stop == .middle ? 28 : has ? 20 : 17, letter: has ? nil : "+")
             .frame(width: 40, height: 40)
             .contentShape(Rectangle())
             .opacity(1 - min(abs(slide) / 80, 0.6))
-            .offset(x: slide + (inset.map { $0 - size.width / 2 } ?? 0), y: model.spec.bias * size.height - 20)
+            .offset(x: slide + (inset.map { $0 - size.width / 2 } ?? 0), y: range.lowerBound + model.spec.bias * length - 20)
             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("preview"))
                 .onChanged { drag in
                     if model.stop != .middle { model.choose(.middle) }
@@ -342,12 +361,13 @@ struct WallpaperPreview: View {
                     }
                     switch sideways {
                     case true: slide = drag.translation.width
-                    case false: model.move(bias: drag.location.y / size.height)
+                    case false: model.move(bias: (drag.location.y - range.lowerBound) / length)
                     default: break
                     }
                 }
                 .onEnded { _ in
                     if sideways == true, abs(slide) > 40 { model.removeMiddle() }
+                    if sideways == nil { picking.wrappedValue = true }
                     slide = 0
                     sideways = nil
                 })
@@ -355,7 +375,10 @@ struct WallpaperPreview: View {
             .accessibilityElement()
             .accessibilityLabel(has ? "Middle color" : "Add a middle color")
             .accessibilityValue("\(Int((model.spec.bias * 100).rounded()))% down")
-            .accessibilityAction { model.choose(.middle) }
+            .accessibilityAction {
+                model.choose(.middle)
+                picking.wrappedValue = true
+            }
             .accessibilityAdjustableAction { model.move(bias: model.spec.bias + ($0 == .increment ? 0.05 : -0.05)) }
             .accessibilityAction(named: "Remove") { if has { model.removeMiddle() } }
     }
