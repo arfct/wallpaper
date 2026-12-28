@@ -76,7 +76,7 @@ Collects no data. Shares no data. The evidence, in this repo:
 - A photo comes back from Android's photo picker, its file picker or the camera app (`WallpaperPhotoPicker.kt`), so the app sees only the picture chosen and asks for no storage or camera permission.
 - A scaled copy of the photo, at most 3200 pixels on its long side, is kept in the app's files as `wallpaper/picture.png`, with the colors in `wallpaper/color.txt` (`OwnWallpaper.kt`). A camera photo passes through `camera/wallpaper.jpg` in the app's cache.
 - With Tilt-lighting on, the gravity sensor is read while the wallpaper shows (`OwnWallpaperService.kt`). The readings move the gradient and are not kept.
-- `android:allowBackup` is true, so Android's own backup may copy the app's files into the owner's Google account. That is Android's backup and not collection by the app. The privacy policy says so.
+- `android:allowBackup` is true, so Android's own backup may copy the app's files into the owner's Google account. That is Android's backup and not collection by the app. The privacy policy doesn't mention it; it says that settings, and anything made in the app, are stored on the device.
 
 Answers for the form: no data collected, no data shared. The questions about encryption in transit and deletion requests don't apply, because nothing is collected.
 
@@ -94,5 +94,4 @@ No violence, no sexual content, no profanity, no gambling. No user interaction: 
 - Curve and Highlight are drawn live on a gradient from Android 13, and once into the picture on a photo (README). How they look on Android 11 and 12 wasn't checked on a device.
 - Parallax depends on the launcher telling the wallpaper which page it is on. The listing says "if your launcher reports them"; which launchers do wasn't tested.
 - "Confirm in Android's preview": the wording of the button there is Android's and differs between phones.
-- The privacy policy's lines about Cloudflare and GitHub describe what any host sees. Whether analytics or logging is turned on in either account's settings can't be seen from the code.
-- The privacy policy says the Mac app's update check carries the app's name and version. That is Sparkle's usual request header, not something set in this repo. The repo does confirm that system profiling is off: `project.yml` sets no `SUEnableSystemProfiling`, and `Updates.swift` adds no feed parameters.
+- The privacy policy is one page that Artifact's apps share, and the address's query fills in this app's name. It says the app collects, stores and shares nothing, has no accounts, analytics, advertising or tracking, and uses the camera or photos only for the feature in use. It was read on 2026-12-28. It says nothing particular to this app: not the photo copy kept in the app's files, and not Android's backup.

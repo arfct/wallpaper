@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["fonttools", "resvg_py"]
+# dependencies = ["fonttools", "pillow", "resvg_py"]
 # ///
 """Makes the Android and web icons from the Apple one.
 
@@ -18,6 +18,7 @@ from fontTools.pens.boundsPen import BoundsPen
 from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.svgLib.path import parse_path
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 SIZE = 256  # The layers' square.
@@ -98,6 +99,9 @@ def main():
     tab = svg(core, [], "12 3 232 232")
     for path, drawing, size in ((".artifact/icon.png", whole, 1024), ("web/public/icon-180.png", whole, 180), ("web/public/icon-96.png", tab, 96)):
         (ROOT / path).write_bytes(bytes(resvg_py.svg_to_bytes(svg_string=drawing, width=size, height=size)))
+    # The catalogue wants the app icon without an alpha channel.
+    with Image.open(ROOT / ".artifact/icon.png") as icon:
+        icon.convert("RGB").save(ROOT / ".artifact/icon.png", optimize=True)
     android(core, around(core, exterior, -SIZE / 4, SIZE * 5 / 4))
 
 
