@@ -3,119 +3,237 @@
 @source "../index.html";
 
 @theme {
-  --color-ink: light-dark(#1a1a1a, #f2f2f2);
-  --color-paper: light-dark(#fff, #000);
-  --color-faint: light-dark(rgb(0 0 0 / 0.55), rgb(255 255 255 / 0.6));
-  --color-fill: light-dark(rgb(0 0 0 / 0.07), rgb(255 255 255 / 0.12));
-  --color-edge: light-dark(rgb(0 0 0 / 0.18), rgb(255 255 255 / 0.2));
-  --color-sheet: light-dark(rgb(250 250 250 / 0.86), rgb(28 28 28 / 0.82));
-  --color-problem: light-dark(#b3261e, #ff8a80);
-  --shadow-sheet: 0 0 0 0.5px var(--color-edge), 0 12px 40px rgb(0 0 0 / 0.3);
+  --color-sheet: rgb(34 34 36 / 0.7);
   --shadow-dot: 0 0 0 0.5px rgb(0 0 0 / 0.3), inset 0 0 0 0.5px rgb(0 0 0 / 0.18);
+  --shadow-picker: 0 4px 12px rgb(0 0 0 / 0.25);
 }
 
 @layer base {
   :root {
-    color-scheme: light dark;
-    --bar: 32px;
-  }
-
-  @media (pointer: coarse) {
-    :root {
-      --bar: 36px;
-    }
+    color-scheme: dark;
   }
 
   :focus-visible {
-    outline: 2px solid var(--color-ink);
+    outline: 2px solid #fff;
     outline-offset: 2px;
   }
 }
 
+/* In no layer, so that no utility shows what is hidden. */
+[hidden] {
+  display: none;
+}
+
 /* What the page has more than one of. The rest is utilities in index.html. */
 @layer components {
+  svg {
+    @apply pointer-events-none fill-current;
+  }
+
+  /* One of the buttons beside the preview. */
   .round {
-    @apply grid size-10 flex-none place-items-center rounded-full;
+    @apply relative grid size-12 place-items-center rounded-full bg-[rgb(255_255_255/0.13)] hover:brightness-125 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-white;
 
     svg {
-      @apply w-6 fill-current;
+      @apply w-6;
     }
 
-    &:hover,
-    &:has(:focus-visible) {
-      @apply bg-fill;
+    &:disabled {
+      @apply opacity-50;
+    }
+
+    /* Over the wallpaper, dark enough for white on any color. */
+    [data-full] & {
+      @apply bg-sheet backdrop-blur-[30px] backdrop-saturate-160;
+    }
+  }
+
+  #full svg:last-child,
+  [data-full] #full svg:first-child {
+    @apply hidden;
+  }
+
+  [data-full] #full svg:last-child {
+    @apply block;
+  }
+
+  #sheet {
+    @apply invisible opacity-0 transition-opacity duration-250 motion-reduce:transition-none;
+
+    [data-full] & {
+      @apply visible bg-sheet opacity-100 backdrop-blur-[30px] backdrop-saturate-160;
+      box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.25);
+    }
+  }
+
+  /* The preview's line, over it. */
+  #preview::after {
+    @apply pointer-events-none absolute inset-0;
+    border-radius: inherit;
+    corner-shape: inherit;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.18);
+    content: "";
+  }
+
+  [data-full] #preview::after {
+    @apply hidden;
+  }
+
+  #picture {
+    border-radius: inherit;
+    corner-shape: inherit;
+  }
+
+  /* A color's button on the preview, its middle where main.ts puts it. */
+  .stop {
+    @apply absolute left-8 -mt-[22px] -ml-[22px] grid size-11 place-items-center rounded-full;
+  }
+
+  /* How much of the selected effect there is: its kind, a slider, its value, and what takes it off. */
+  .row {
+    @apply flex h-11 items-center gap-2;
+
+    > :first-child {
+      @apply w-(--name) flex-none truncate;
+    }
+  }
+
+  .icon {
+    @apply -mr-2.5 grid h-11 w-10 flex-none place-items-center rounded-full hover:bg-white/10;
+
+    svg {
+      @apply w-6;
+    }
+
+    & + & {
+      @apply ml-1;
     }
 
     &:disabled {
       @apply bg-transparent opacity-35;
     }
-
-    /* In a bottom corner of the preview, white with a shadow so that it shows on any color. */
-    &.on-preview {
-      @apply absolute bottom-0 z-2 size-9 text-white hover:bg-black/20 focus-visible:outline-white has-focus-visible:bg-black/30;
-
-      svg {
-        filter: drop-shadow(0 0 1.5px rgb(0 0 0 / 0.55));
-      }
-    }
   }
 
   .menu {
-    @apply relative min-w-0;
+    @apply relative;
 
     select {
-      @apply h-(--bar) w-full appearance-none truncate rounded-full bg-fill pr-7 pl-3;
-      /* Safari zooms the page into a smaller control. */
-      @apply pointer-coarse:text-base;
+      @apply field-sizing-content h-11 max-w-full appearance-none truncate rounded-lg bg-transparent pr-5;
     }
 
     option {
       color: CanvasText;
       background: Canvas;
     }
-
-    &::after {
-      @apply pointer-events-none absolute right-[13px] size-1.5 rotate-45 border-faint;
-      top: calc(var(--bar) / 2 - 5px);
-      border-width: 0 1.5px 1.5px 0;
-      content: "";
-    }
-
-    /* No taller than its words, with the arrow after them. */
-    &.plain {
-      @apply justify-self-start max-w-full;
-
-      select {
-        @apply field-sizing-content bg-transparent pr-5 pl-0;
-      }
-
-      &::after {
-        @apply right-[5px];
-      }
-    }
   }
 
-  /* An effect on the wallpaper: its icon, its kind, how much of it, and what takes it off. */
-  .effect {
-    @apply grid h-10 grid-cols-[40px_102px_1fr_40px] items-center gap-2;
+  /* An arrow after a menu's words, however long they are. */
+  .menu select {
+    background:
+      right 2px top 18px / 10px 7px no-repeat
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 7'%3E%3Cpath d='m1 1 4 4 4-4' fill='none' stroke='%23fff' stroke-opacity='.6' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
 
-    svg {
-      @apply w-6 fill-current;
-    }
+  /* The range input under it has the keyboard and the name. A pointer is followed by slider.ts, which snaps. */
+  .slider {
+    --thumb: 28px;
+    @apply relative h-11 min-w-0 flex-1 cursor-pointer touch-none rounded-lg;
 
     input {
-      @apply w-full min-w-0 accent-ink;
+      @apply pointer-events-none absolute inset-0 size-full opacity-0;
+    }
+
+    &:has(:focus-visible) {
+      @apply outline-2 outline-white;
+    }
+
+    &:has(:disabled) {
+      @apply cursor-default opacity-35;
     }
   }
 
-  .less {
-    @apply grid size-10 place-items-center rounded-full hover:bg-fill;
+  .track {
+    @apply pointer-events-none absolute inset-x-0 top-1/2 h-[5px] -translate-y-1/2 overflow-hidden rounded-full bg-white/25;
+
+    i {
+      @apply absolute inset-0 bg-white;
+      translate: calc((var(--at) - 1) * 100%);
+    }
+  }
+
+  /* As far as the thumb's middle goes. */
+  .run {
+    @apply pointer-events-none absolute inset-y-0 left-[calc(var(--thumb)/2)] w-[calc(100%-var(--thumb))];
+
+    /* A stop, seen over the filled part of the track and the rest. */
+    b {
+      @apply absolute top-1/2 h-[11px] w-0.5 -translate-1/2 rounded-full bg-white/55;
+    }
+
+    i {
+      @apply absolute inset-0;
+      translate: calc(var(--at) * 100%);
+    }
+
+    i::before {
+      @apply absolute top-1/2 left-0 h-[18px] w-(--thumb) -translate-1/2 rounded-full bg-white;
+      box-shadow: 0 0.5px 4px rgb(0 0 0 / 0.35);
+      content: "";
+    }
+  }
+
+  .value {
+    @apply w-[46px] flex-none text-right text-[15px] tabular-nums;
+  }
+
+  .effect {
+    @apply -mx-1 flex w-14 flex-none flex-col items-center gap-[5px] rounded-lg text-[10px]/[13px] font-semibold text-white/65;
+
+    [data-full] & {
+      @apply text-white/80;
+    }
+
+    .disc {
+      @apply grid size-10 place-items-center rounded-full bg-white/10;
+    }
+
+    svg {
+      @apply w-[22px];
+    }
+
+    &:hover .disc {
+      @apply bg-white/30;
+    }
+
+    &[data-on] {
+      @apply text-white;
+
+      .disc {
+        @apply bg-white/22;
+      }
+    }
+
+    &[aria-pressed="true"] {
+      @apply text-white;
+
+      .disc {
+        @apply bg-white/80 text-black/85;
+      }
+    }
+
+    &:disabled {
+      @apply opacity-50;
+
+      .disc {
+        @apply bg-white/10;
+      }
+    }
   }
 
   /* A line around a picture, over it. */
   .edge::after {
-    @apply pointer-events-none absolute inset-0 rounded-continuous-[10px];
-    box-shadow: inset 0 0 0 1px var(--color-edge);
+    @apply pointer-events-none absolute inset-0;
+    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.18);
     content: "";
   }
 
@@ -131,9 +249,9 @@
 
   .hue {
     --bar: 24px;
-    @apply h-(--bar) w-full touch-none appearance-none rounded-b-[10px];
+    @apply h-(--bar) w-full flex-none touch-none appearance-none rounded-b-[10px] focus-visible:outline-black;
     background: var(--hues);
-    box-shadow: inset 0 0 0 1px var(--color-edge);
+    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.18);
 
     /* A white dot in a thumb as wide as the bar, for a finger. Apart, since a browser drops a rule with a selector it doesn't know. */
     &::-webkit-slider-thumb {

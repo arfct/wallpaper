@@ -9,6 +9,7 @@ import {
   fromLab,
   lab,
   type Oklch,
+  type Place,
   ramp,
   type Spec,
   STEPS,
@@ -95,7 +96,8 @@ export interface Light {
   shade: Float32Array<ArrayBuffer>;
 }
 
-export function light(spec: Spec): Light {
+/** The gradient's colors at each step, and which are its lightest and darkest. */
+function ends(spec: Spec) {
   const colors = Array.from({ length: LIGHT_STEPS + 1 }, (_, i) => colorAt(spec, i / LIGHT_STEPS));
   let high = 0;
   let low = 0;
@@ -103,6 +105,14 @@ export function light(spec: Spec): Light {
     if (c.l > colors[high].l + 1e-4) high = i;
     if (c.l < colors[low].l - 1e-4) low = i;
   });
+  return { colors, high, low };
+}
+
+/** How far down the gradient it is lightest, 0 to 1. */
+export const lightest = (spec: Spec): number => ends(spec).high / LIGHT_STEPS;
+
+export function light(spec: Spec): Light {
+  const { colors, high, low } = ends(spec);
   const t = high / LIGHT_STEPS;
   let place = t;
   if (t < 0.25) place = -RAKE + ((0.25 + RAKE) * t) / 0.25;
@@ -141,6 +151,46 @@ const glow = (along: number, across: number) => {
 /** The light a slope reflects from the two: one where the light is, `q` above or below, and a dimmer one at the left. */
 const boxes = (nx: number, ny: number, q: number) =>
   1 - (1 - glow(ny * -Math.sign(q), nx) * Math.abs(q)) * (1 - glow(-nx, ny) * GLOW.side);
+
+/** Where the light is until it is moved: at the left, as far down as the gradient is lightest. */
+export const lampAt = (spec: Spec): Place => [0.12, clamp(lightest(spec), 0.08, 0.92)];
+
+/** How a light put over the sheet falls: `over` is how far over it is, in pictures' heights, `tight` how small its glow, and `dims` how much a full Highlight darkens the sheet `reach` from it. */
+export const LAMP = { over: 0.5, tight: 14, dims: 0.55, reach: 0.8 } as const;
+
+/** A light put at `at` on a picture `w` by `h`, for a Highlight of `reflect`. */
+function lampOver([x, y]: Place, w: number, h: number, reflect: number) {
+  // A weak Highlight still shows where it is.
+  const strength = Math.sqrt(reflect);
+  const { over, tight, dims, reach } = LAMP;
+  let ax = 0;
+  let ay = 0;
+  return {
+    /** Sets the pixel the others are asked about. */
+    from(px: number, py: number) {
+      ax = (px + 0.5 - x * w) / h;
+      ay = (py + 0.5 - y * h) / h;
+    },
+    /** How a slope there faces it, from -1 to 1. */
+    face(nx: number, ny: number, sheen: number) {
+      const far = Math.min(Math.sqrt(ax * ax + ay * ay) / reach, 1);
+      const dim = dims * strength * far * far * (3 - 2 * far);
+      return clamp(
+        sheen - nx * clamp(ax / RAKE, -1, 1) - ny * clamp(ay / RAKE, -1, 1) - dim,
+        -1,
+        1,
+      );
+    },
+    /** How much of it a slope there reflects straight out of the screen. */
+    glow(nx: number, ny: number) {
+      const far = Math.sqrt(ax * ax + ay * ay + over * over);
+      const [hx, hy, hz] = [-ax / far, -ay / far, over / far + 1];
+      const up = Math.sqrt(Math.max(1 - nx * nx - ny * ny, 0));
+      const facing = (nx * hx + ny * hy + up * hz) / Math.sqrt(hx * hx + hy * hy + hz * hz);
+      return Math.max(facing, 0) ** tight * strength;
+    },
+  };
+}
 
 /** A slope without its slight waviness, which would ripple the edge of a panel the whole sheet reflects, and show where the tile repeats. */
 const settled = (nx: number, ny: number) => {
@@ -199,6 +249,7 @@ export function painter(spec: Spec, w: number, h: number, unit: number) {
   const slope = slopes(spec, w, h, unit);
   const at: Slope = [0, 0, 0, 0, 0];
   const reflect = clamp(spec.reflect ?? 0);
+  const lamp = spec.light && lampOver(spec.light, w, h, reflect);
   const colors = ramp(spec);
   const leans = Float64Array.from({ length: w }, (_, x) => (w / 2 - (x + 0.5)) / (2 * w));
   return (v: Triple, x: number, y: number, t: number): void => {
@@ -209,7 +260,8 @@ export function painter(spec: Spec, w: number, h: number, unit: number) {
     const nx = mx + bentX;
     const ny = my + bentY;
     const lean = nx * (ux * q + SIDE) - ny * Math.sqrt(1 - ux * ux) * q;
-    const face = clamp(lean + sheen, -1, 1);
+    lamp?.from(x, y);
+    const face = lamp ? lamp.face(nx, ny, sheen) : clamp(lean + sheen, -1, 1);
     if (reflect > 0) {
       t = clamp(t + reflect * WRAP * ny);
       const s = t * STEPS;
@@ -230,7 +282,8 @@ export function painter(spec: Spec, w: number, h: number, unit: number) {
     }
     if (reflect > 0) {
       const own = settled(mx, my);
-      const box = boxes(mx * own + bentX, my * own + bentY, q) * reflect * 0.9;
+      const [sx, sy] = [mx * own + bentX, my * own + bentY];
+      const box = (lamp ? lamp.glow(sx, sy) : boxes(sx, sy, q) * reflect) * 0.9;
       for (let k = 0; k < 3; k++) {
         const from = lit[i * 3 + k];
         v[k] += ((from + (lit[i * 3 + 3 + k] - from) * f) * 255 - v[k]) * box;
@@ -299,6 +352,7 @@ export function shine(
   const sag = sags(w);
   const slope = slopes(spec, w, h, unit);
   const reflect = clamp(spec.reflect ?? 0);
+  const lamp = spec.light && lampOver(spec.light, w, h, reflect);
   const at: Slope = [0, 0, 0, 0, 0];
   for (let y = 0, p = 0; y < h; y++) {
     for (let x = 0; x < w; x++, p += 4) {
@@ -306,11 +360,13 @@ export function shine(
       const ux = (w / 2 - (x + 0.5)) / (2 * w);
       const q = clamp((t - place) / RAKE, -1, 1);
       slope(x, y, at);
-      const lean = (at[0] + at[3]) * (ux * q + SIDE) - (at[1] + at[4]) * Math.sqrt(1 - ux * ux) * q;
-      const face = clamp(lean + at[2], -1, 1);
+      const [nx, ny] = [at[0] + at[3], at[1] + at[4]];
+      const lean = nx * (ux * q + SIDE) - ny * Math.sqrt(1 - ux * ux) * q;
+      lamp?.from(x, y);
+      const face = lamp ? lamp.face(nx, ny, at[2]) : clamp(lean + at[2], -1, 1);
       const own = reflect && settled(at[0], at[1]);
-      const box =
-        reflect && boxes(at[0] * own + at[3], at[1] * own + at[4], q) * reflect * PHOTO_GLOW;
+      const [sx, sy] = [at[0] * own + at[3], at[1] * own + at[4]];
+      const box = reflect && (lamp ? lamp.glow(sx, sy) : boxes(sx, sy, q) * reflect) * PHOTO_GLOW;
       for (let k = 0; k < 3; k++) {
         const v = px[p + k];
         const c = face > 0 ? v + (255 - v) * PHOTO_LIT * face : v * (1 + PHOTO_SHADE * face);

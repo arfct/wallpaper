@@ -26,11 +26,11 @@ The checks build the Mac and iOS apps too. [docs/releasing.md](docs/releasing.md
 
 ## Web
 
-`npm run dev` in `web` serves the page. A shader draws the wallpaper on the page (`renderer.ts`); the downloaded picture is drawn by `src/core`, which the fixture checks. A change to the drawing is made in both. Photos stay in the browser: nothing is uploaded.
+`npm run dev` in `web` serves the page. A shader draws the wallpaper on the page (`renderer.ts`), in a worker (`painter.ts`) so that drawing never holds up a drag; the downloaded picture is drawn by `src/core`, which the fixture checks. A change to the drawing is made in both. Photos stay in the browser: nothing is uploaded.
 
 Styles are Tailwind, in `index.html` and `src/style.css`. `src/squircle.css` is a copy of `box.css` from arfct/squircle; change it there first.
 
-The page's address holds the colors and texture as the line the apps keep, with underscores for spaces.
+The page's address holds the colors and texture as the line the apps keep, with underscores for spaces. If the light was moved, `&light=x,y` follows it, and it isn't on the line because an older app refuses a line with a word it doesn't know. A photo and its place aren't in the address.
 
 The "Deploy web" workflow, run by hand from `main`, publishes to the Cloudflare Worker `wallpaper-fyi`.
 
