@@ -76,7 +76,7 @@
         <div class="flex flex-[1_1_200px] flex-col gap-2.5">
           <div id="wheel" class="relative m-auto aspect-square w-[min(100%,max(200px,var(--h)+42px))] touch-none">
             <div id="hue" class="hue" role="slider" tabindex="0" aria-label="Hue" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0"></div>
-            <div id="disc" class="absolute inset-[12%] cursor-crosshair rounded-full" role="slider" tabindex="0" aria-label="Lightness and chroma" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div id="disc" class="absolute inset-[12%] rotate-(--hue) cursor-crosshair rounded-full" role="slider" tabindex="0" aria-label="Lightness and chroma" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
               <canvas class="absolute size-full rounded-full" width="160" height="160"></canvas>
               <i class="dot pointer-events-none absolute top-(--y) left-(--x) -translate-1/2 [--dot:24px]"></i>
             </div>

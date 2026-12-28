@@ -3,7 +3,7 @@ import { type Curve, needs } from './core/curve';
 import { read, write } from './core/line';
 import { KIND_KEYS, type Kind } from './core/texture';
 import { BLENDS, type Blend, OFFERED } from './core/wash';
-import { disc, hueAt } from './core/wheel';
+import { disc, hueAt, unturned } from './core/wheel';
 import { Editor, type Stop, type Type } from './editor';
 import { cover, put } from './pixels';
 import { photoFrom, Renderer } from './renderer';
@@ -133,7 +133,7 @@ function show() {
     'aria-valuetext',
     `${percent(pick.l)} light, ${percent(pick.vivid)} of the most chroma`,
   );
-  hue.style.setProperty('--hue', `${pick.h}deg`);
+  wheel.style.setProperty('--hue', `${pick.h}deg`);
   hue.setAttribute('aria-valuenow', String(Math.round(pick.h)));
   hue.setAttribute('aria-valuetext', `${Math.round(pick.h)} degrees`);
 
@@ -231,7 +231,7 @@ drag(
     // The gap between the two belongs half to each.
     turning ??= Math.hypot(x, y) > (inner + (box.width / 2) * HOLE) / 2;
     if (turning) editor.moveHue(hueAt({ x, y }));
-    else editor.move({ x: x / inner, y: y / inner });
+    else editor.move(unturned({ x: x / inner, y: y / inner }, editor.pick.h));
     show();
   },
   () => {
@@ -253,7 +253,9 @@ picker.addEventListener('keydown', (e) => {
   e.preventDefault();
   const step = e.shiftKey ? 0.1 : 0.02;
   const { x, y } = editor.place;
-  editor.move({ x: x + arrow[0] * step, y: y + arrow[1] * step });
+  // The way the arrow points on the screen, whichever way the disc is turned.
+  const by = unturned({ x: arrow[0] * step, y: arrow[1] * step }, editor.pick.h);
+  editor.move({ x: x + by.x, y: y + by.y });
   show();
 });
 

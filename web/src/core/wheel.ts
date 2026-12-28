@@ -1,7 +1,8 @@
 /**
  * The color wheel: a ring of hues around a disc of one hue's lightness and
  * chroma. The disc is white at the top, black at the bottom, gray down its left
- * edge, and the hue at its purest in P3 at the middle of its right edge.
+ * edge, and the hue at its purest in P3 at the middle of its right edge. It is
+ * shown turned, so that its purest color is beside the hue on the ring.
  */
 import {
   clamp,
@@ -112,6 +113,13 @@ export function disc(h: number, size: number): Uint8ClampedArray<ArrayBuffer> {
     }
   }
   return out;
+}
+
+/** A point of the wheel as shown, on the disc before it was turned to hue `h`. */
+export function unturned({ x, y }: Place, h: number): Place {
+  const angle = (h / 180) * Math.PI;
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  return { x: x * cos - y * sin, y: x * sin + y * cos };
 }
 
 /** The hue at a point of the ring: 0 at the right, and round clockwise. */
