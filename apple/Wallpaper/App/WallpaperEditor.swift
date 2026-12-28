@@ -15,7 +15,6 @@ struct WallpaperEditor: View {
     private var previewSize: CGSize { CGSize(width: min(max(Self.height * shape, 124), 520), height: Self.height) }
 
     var body: some View {
-        let photos = PhotoSources(choosingFile: $choosing)
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 4) {
                 motionMenu
@@ -29,8 +28,8 @@ struct WallpaperEditor: View {
                 ColorPanel(model: model).frame(width: 260)
             }
             .frame(height: Self.height)
-            if EffectRows.any(model) { EffectRows(model: model, photos: photos) }
-            EffectButtons(model: model, photos: photos)
+            if EffectRows.any(model) { EffectRows(model: model, choosing: $choosing) }
+            EffectButtons(model: model, choosing: $choosing)
             if let problem = model.problem {
                 Text(problem).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }

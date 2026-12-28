@@ -3,26 +3,21 @@ import PhotosUI
 import SwiftUI
 import WallpaperKit
 
-/// The wallpaper across the display with the editor's sheet over it, in the
-/// order of Android's: the preview and the picker, a row for each effect,
-/// and the buttons that add them.
-/// A tap on the wallpaper puts the sheet away, as a swipe down on it does.
+/// The wallpaper drawn small in the display's own shape, with Close and Done
+/// beside it, and the effects under it with a row for the one selected.
+/// Close shows the wallpaper across the display, and a tap brings the editor back.
 struct PhoneEditor: View {
     @State var model: WallpaperEditorModel
     @State private var open = true
+    /// The effect the row is for; nil is the colors.
+    @State private var selected: WallpaperEditorModel.Effect?
+    @State private var display = Display()
     @State private var choosingFile = false
     @State private var choosingPhoto = false
     @State private var item: PhotosPickerItem?
     @State private var settingUp = false
     @State private var notice: String?
     @State private var working = false
-    /// The controls' own height, which the sheet takes.
-    @State private var height: CGFloat = 400
-    @State private var rows: CGFloat = 0
-    /// The safe area at the sheet's foot, which the system adds to the height asked for.
-    @State private var under: CGFloat = 0
-    /// Light over a pale wallpaper and dark over any other, whichever the phone is in: dark glass over a pale one is a grey.
-    @State private var glass = ColorScheme.dark
     /// Whether the shortcut has run to its end once, so is known to be there.
     @AppStorage("shortcutWorks") private var shortcutWorks = false
     @Environment(\.displayScale) private var scale
@@ -31,104 +26,46 @@ struct PhoneEditor: View {
     private static let log = Logger(subsystem: "com.artifact.wallpaper", category: "phone")
 
     var body: some View {
-        GeometryReader { area in
-            let full = CGSize(width: area.size.width + area.safeAreaInsets.leading + area.safeAreaInsets.trailing,
-                              height: area.size.height + area.safeAreaInsets.top + area.safeAreaInsets.bottom)
-            ZStack(alignment: .top) {
-                Button { open.toggle() } label: { Backdrop(model: model).ignoresSafeArea() }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(open ? "Hide controls" : "Show controls")
-                if let notice {
-                    Text(notice).font(.callout).multilineTextAlignment(.center)
-                        .padding(.horizontal, 18).padding(.vertical, 12)
-                        .glassEffect(.regular, in: .rect(cornerRadius: 22))
-                        .padding(16)
-                        .frame(maxWidth: 480)
-                        .transition(.opacity)
+        ZStack(alignment: .top) {
+            // Overlaid, because a part wider than the safe area would widen a stack.
+            DisplayReader(display: $display)
+                .background(.black)
+                .overlay(alignment: .topLeading) {
+                    if !open {
+                        Button { open = true } label: { LayerPreview(kept: model.kept, version: model.version) }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Show controls")
+                    } else if display.size.width > 0 {
+                        ZStack(alignment: .topLeading) { editor(EditorLayout(display, rows: selected == .texture ? 2 : 1)) }
+                    }
                 }
-            }
-            .frame(maxWidth: .infinity)
-            .onChange(of: full, initial: true) { PhonePicture.display = PhonePicture.upright(CGSize(width: full.width * scale, height: full.height * scale)) }
-            .sheet(isPresented: $open) {
-                controls(full, in: area.size)
-                    .presentationDetents([.height(height - (fills(full) ? under : 0))])
-                    .presentationDragIndicator(.visible)
-                    .preferredColorScheme(glass)
-                    .presentationBackgroundInteraction(.enabled)
-                    .presentationCompactAdaptation(.sheet)
+                .ignoresSafeArea()
+            if let notice {
+                Text(notice).font(.callout).multilineTextAlignment(.center)
+                    .padding(.horizontal, 18).padding(.vertical, 12)
+                    .glassEffect(.regular, in: .rect(cornerRadius: 22))
+                    .padding(16)
+                    .frame(maxWidth: 480)
+                    .transition(.opacity)
             }
         }
+        .animation(.snappy, value: selected)
+        .animation(.snappy, value: open)
+        .preferredColorScheme(.dark)
         .statusBarHidden()
         .persistentSystemOverlays(open ? .automatic : .hidden)
+        .onChange(of: display.size) { _, size in PhonePicture.display = PhonePicture.upright(CGSize(width: size.width * scale, height: size.height * scale)) }
         .task(id: model.version) { await model.save() }
-        .task(id: model.saved) {
-            let kept = model.kept
-            let light = await Task.detached { PhonePicture.lightness(kept) }.value
-            if let light, !Task.isCancelled { glass = light > 0.56 ? .light : .dark }
-        }
         .task(id: notice) {
             guard notice != nil else { return }
             try? await Task.sleep(for: .seconds(8))
             if !Task.isCancelled { withAnimation { notice = nil } }
         }
-        .onOpenURL { url in
-            guard let outcome = WallpaperShortcut.outcome(url) else { return }
-            if outcome == .set { shortcutWorks = true } else { Self.log.error("shortcut: \(url.query() ?? "no reason", privacy: .public)") }
-            tell(outcome == .set ? "Wallpaper set" : "The wallpaper wasn't set. Check that the Set Wallpaper shortcut is added and that your current wallpaper is an ordinary photo.")
+        .onChange(of: model.problem) { _, problem in
+            guard let problem else { return }
+            tell(problem)
+            model.problem = nil
         }
-    }
-
-    private func controls(_ full: CGSize, in area: CGSize) -> some View {
-        // All but the preview and the rows. On a phone on its side the preview is shorter, so two rows fit too, and the rest scroll.
-        let others: CGFloat = 24 + 44 + 14 + 14 + 14 + 44 + 12
-        let tall = min(max(area.height - others - 2 * Touch.button, 110), 200)
-        let preview = CGSize(width: max(tall * full.width / full.height, 104), height: tall)
-        let photos = PhotoSources(choosingFile: $choosingFile, choosingPhoto: $choosingPhoto)
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 2) {
-                Spacer(minLength: 8)
-                IconMenu("More", symbol: "ellipsis") {
-                    Button("Save to Photos", systemImage: "square.and.arrow.down") { save() }
-                    Button("Set Up Shortcut", systemImage: "square.2.layers.3d") { settingUp = true }
-                }
-                Button("Set Wallpaper") { if shortcutWorks { set() } else { settingUp = true } }
-                    .buttonStyle(.glassProminent)
-                    .disabled(working)
-            }
-            HStack(spacing: 14) {
-                WallpaperPreview(model: model, size: preview)
-                ColorPanel(model: model)
-            }
-            .frame(height: tall)
-            if EffectRows.any(model) {
-                ScrollViewReader { scroll in
-                    ScrollView {
-                        // The rows reach past the preview's edges, and the scroll view with them.
-                        EffectRows(model: model, photos: photos)
-                            .padding(.horizontal, Touch.inset)
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rows = $0 }
-                    }
-                    .scrollBounceBehavior(.basedOnSize)
-                    .onChange(of: effects) { was, now in
-                        if let added = now.first(where: { !was.contains($0) }) { scroll.scrollTo(added) }
-                    }
-                }
-                .padding(.horizontal, -Touch.inset)
-                .frame(height: min(rows, max(area.height - others - tall, Touch.button)))
-            }
-            EffectButtons(model: model, photos: photos)
-            if let problem = model.problem {
-                Text(problem).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 12)
-        .fixedSize(horizontal: false, vertical: true)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-        .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
-        .ignoresSafeArea(.container, edges: fills(full) ? [.horizontal, .bottom] : [])
-        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { under = $0 }
-        .statusBarHidden()
-        // On the sheet, because what is under a sheet can't put up another.
         .pictureImporter(isPresented: $choosingFile, model: model)
         .photosPicker(isPresented: $choosingPhoto, selection: $item, matching: .images)
         .onChange(of: item) { _, next in
@@ -141,13 +78,67 @@ struct PhoneEditor: View {
                 } catch { model.problem = error.localizedDescription }
             }
         }
+        .onChange(of: model.photoVersion) { if model.has(.photo) { selected = .photo } }
         .sheet(isPresented: $settingUp) { ShortcutSetup { settingUp = false; set() } }
+        .onOpenURL { url in
+            guard let outcome = WallpaperShortcut.outcome(url) else { return }
+            if outcome == .set { shortcutWorks = true } else { Self.log.error("shortcut: \(url.query() ?? "no reason", privacy: .public)") }
+            tell(outcome == .set ? "Wallpaper set" : "The wallpaper wasn't set. Check that the Set Wallpaper shortcut is added and that your current wallpaper is an ordinary photo.")
+        }
     }
 
-    /// Whether the controls go to the sheet's edges. A fold's safe area is the display's, and its sheet is already clear of the camera and status bar at the side.
-    private func fills(_ full: CGSize) -> Bool { max(full.width, full.height) < min(full.width, full.height) * 1.6 }
+    @ViewBuilder private func editor(_ layout: EditorLayout) -> some View {
+        preview(layout).offset(x: layout.preview.minX, y: layout.preview.minY)
+        buttons.offset(x: layout.buttons.x, y: layout.buttons.y)
+        EffectControls(model: model, selected: $selected, choosingFile: $choosingFile, choosingPhoto: $choosingPhoto)
+            .frame(width: layout.controls.width, height: layout.controls.height)
+            .offset(x: layout.controls.minX, y: layout.controls.minY)
+    }
 
-    private var effects: [WallpaperEditorModel.Effect] { WallpaperEditorModel.Effect.allCases.filter(model.has) }
+    private func preview(_ layout: EditorLayout) -> some View {
+        let size = layout.preview.size
+        let inset: CGFloat = 32
+        let panel = CGSize(width: min(216, size.width - 58 - 11), height: min(216, size.height - 24))
+        let edge = WallpaperPreview.edge(inset, in: size.height)
+        let dot = switch model.stop {
+        case .top: model.second == .auto ? size.height / 2 : edge
+        case .middle: model.spec.bias * size.height
+        case .bottom: size.height - edge
+        }
+        return WallpaperPreview(model: model, size: size, shape: layout.shape, dots: selected == nil, inset: inset)
+            .overlay(alignment: .topLeading) {
+                if selected == nil {
+                    ColorPanel(model: model)
+                        .padding(8)
+                        .frame(width: panel.width, height: panel.height)
+                        .background(.regularMaterial, in: .rect(cornerRadius: 18, style: .continuous))
+                        .environment(\.colorScheme, .light)
+                        .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
+                        .offset(x: 58, y: min(max(dot - panel.height / 2, 30), max(size.height - panel.height - 30, 12)))
+                        .animation(.snappy, value: model.stop)
+                        .transition(.opacity)
+                }
+            }
+    }
+
+    private var buttons: some View {
+        VStack(spacing: 12) {
+            Button { open = false } label: { RoundLabel(symbol: "xmark") }
+                .accessibilityLabel("Close")
+            Button { if shortcutWorks { set() } else { settingUp = true } } label: { RoundLabel(symbol: "checkmark", tint: .blue) }
+                .accessibilityLabel("Set Wallpaper")
+                // The checkmark symbol says it is selected.
+                .accessibilityRemoveTraits(.isSelected)
+                .disabled(working)
+            Menu {
+                Button("Random Colors", systemImage: "dice") { model.randomize() }
+                Button("Save to Photos", systemImage: "square.and.arrow.down") { save() }
+                Button("Set Up Shortcut", systemImage: "square.2.layers.3d") { settingUp = true }
+            } label: { RoundLabel(symbol: "ellipsis") }
+                .accessibilityLabel("More")
+        }
+        .buttonStyle(.plain)
+    }
 
     private func tell(_ text: String) { withAnimation { notice = text } }
 
@@ -176,11 +167,17 @@ struct PhoneEditor: View {
     }
 }
 
-/// The wallpaper across the display, which changes under a finger.
-private struct Backdrop: View {
-    let model: WallpaperEditorModel
+/// One of the round buttons beside the preview.
+private struct RoundLabel: View {
+    let symbol: String
+    var tint: Color?
 
-    var body: some View { LayerPreview(kept: model.kept, version: model.version).background(.black) }
+    var body: some View {
+        Image(systemName: symbol).font(.system(size: 17, weight: .medium)).foregroundStyle(.white)
+            .frame(width: EditorLayout.button, height: EditorLayout.button)
+            .contentShape(Circle())
+            .glassEffect(.regular.tint(tint).interactive(), in: .circle)
+    }
 }
 
 /// How to add the shortcut that sets the wallpaper.
