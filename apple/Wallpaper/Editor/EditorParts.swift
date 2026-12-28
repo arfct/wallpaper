@@ -247,6 +247,8 @@ private struct Dot: View {
 struct WallpaperPreview: View {
     @Bindable var model: WallpaperEditorModel
     let size: CGSize
+    /// The size of the wallpaper, of which this shows the middle. Nil is `size`.
+    var picture: CGSize?
     var shape = UnevenRoundedRectangle(cornerRadii: .init(topLeading: 10, bottomLeading: 10, bottomTrailing: 10, topTrailing: 10), style: .continuous)
     /// Whether the colors' dots are shown.
     var dots = true
@@ -264,6 +266,8 @@ struct WallpaperPreview: View {
     var body: some View {
         ZStack(alignment: .top) {
             LayerPreview(kept: model.shown, version: model.version)
+                .frame(width: picture?.width, height: picture?.height)
+                .frame(width: size.width, height: size.height)
             if dots { colors }
             if inset == nil { corners }
         }

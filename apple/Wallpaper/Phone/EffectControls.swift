@@ -95,7 +95,7 @@ struct EffectControls: View {
         if model.has(.photo) {
             button(.photo)
         } else {
-            Menu { sources } label: { EffectLabel(effect: .photo, selected: false) }
+            Menu { sources } label: { EffectLabel(effect: .photo, selected: false, on: false) }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Effect.photo.title)
         }
@@ -106,7 +106,7 @@ struct EffectControls: View {
             if let effect { model.add(effect) }
             if effect == nil { picking = true }
             selected = effect
-        } label: { EffectLabel(effect: effect, selected: selected == effect) }
+        } label: { EffectLabel(effect: effect, selected: selected == effect, on: effect.map(model.has) ?? true) }
             .buttonStyle(.plain)
             // Light shows only on a slope.
             .disabled(effect == .highlight && !model.lights && !model.has(.highlight))
@@ -131,14 +131,17 @@ private extension WallpaperEditorModel.Effect {
 private struct EffectLabel: View {
     let effect: WallpaperEditorModel.Effect?
     let selected: Bool
+    /// Whether the wallpaper has it. There is always a color.
+    let on: Bool
 
+    /// Clear black and white, which the wallpaper shows through.
     var body: some View {
         VStack(spacing: 5) {
             Image(systemName: effect?.symbol ?? "paintpalette").font(.system(size: 18))
-                .foregroundStyle(selected ? .black : .white)
+                .foregroundStyle(selected ? .black.opacity(0.85) : .white.opacity(on ? 1 : 0.6))
                 .frame(width: 40, height: 40)
-                .background(selected ? Color(white: 0.77) : Color(white: 0.17), in: .circle)
-            Text(effect?.title ?? "Color").font(.system(size: 10, weight: .semibold)).foregroundStyle(.white).fixedSize()
+                .background(.white.opacity(selected ? 0.8 : on ? 0.22 : 0.1), in: .circle)
+            Text(effect?.title ?? "Color").font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(on ? 1 : 0.6)).fixedSize()
         }
         .frame(width: 45)
         .contentShape(Rectangle())

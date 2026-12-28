@@ -212,6 +212,33 @@ final class PhoneEditorTests: XCTestCase {
         XCTAssert(app.buttons["Bottom color"].isSelected)
     }
 
+    /// A Duo's button previews its other screen, and full screen goes back to the one the app is on. A device with one screen has no button.
+    @MainActor func testTheOtherScreenIsPreviewed() {
+        let app = start()
+        app.buttons["Texture"].tap()
+        let preview = app.descendants(matching: .any)["Preview"].firstMatch
+        XCTAssert(preview.waitForExistence(timeout: 3))
+        sleep(1)
+        let inner = app.buttons["Show Inner Screen"]
+        guard ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4" else { return XCTAssertFalse(inner.exists) }
+        shoot("1 outer")
+        inner.tap()
+        let outer = app.buttons["Show Outer Screen"]
+        XCTAssert(outer.waitForExistence(timeout: 3))
+        sleep(2)
+        // The wallpaper is drawn for the inner screen, whichever is shown.
+        XCTAssertEqual(preview.frame.width / preview.frame.height, 669.0 / 951, accuracy: 0.01)
+        shoot("2 inner")
+        app.buttons["Full screen preview"].tap()
+        XCTAssert(inner.waitForExistence(timeout: 3))
+        sleep(2)
+        XCTAssertEqual(preview.frame.width / preview.frame.height, 669.0 / 951, accuracy: 0.01)
+        shoot("3 full")
+        inner.tap()
+        XCTAssert(app.buttons["Full screen preview"].waitForExistence(timeout: 3))
+        outer.tap()
+    }
+
     /// Every part is on the display and apart from the others, upright and on its side, with one slider and with two.
     @MainActor func testThePartsFit() { partsFit(start()) }
 
@@ -222,7 +249,8 @@ final class PhoneEditorTests: XCTestCase {
         app.buttons["Texture"].tap()
         sleep(1)
         let preview = app.descendants(matching: .any)["Preview"].firstMatch
-        XCTAssertEqual(preview.frame, app.windows.firstMatch.frame)
+        let (whole, window) = (preview.frame, app.windows.firstMatch.frame)
+        XCTAssert(whole.insetBy(dx: -1, dy: -1).contains(window), "\(whole) \(window)")
         // The last size is kept, and may be the largest.
         app.sliders["Texture size"].adjust(toNormalizedSliderPosition: 0.3)
         let first = percent(app.sliders["Texture size"])
@@ -264,7 +292,7 @@ final class PhoneEditorTests: XCTestCase {
                 app.buttons[effect].firstMatch.tap()
                 sleep(2)
                 shoot("\(name) \(effect)")
-                let parts = ["Close", "Set Wallpaper", "More", "Full screen preview", "Inset preview", "Image", "Bend", "Lighting"].map { app.buttons[$0].firstMatch }.filter(\.exists) + [app.sliders.firstMatch]
+                let parts = ["Close", "Set Wallpaper", "More", "Full screen preview", "Inset preview", "Show Inner Screen", "Image", "Bend", "Lighting"].map { app.buttons[$0].firstMatch }.filter(\.exists) + [app.sliders.firstMatch]
                 XCTAssertGreaterThan(app.buttons["Color"].firstMatch.frame.minX - window.minX, 20)
                 XCTAssertGreaterThan(window.maxX - app.buttons["Lighting"].frame.maxX, 20)
                 for (i, part) in parts.enumerated() {

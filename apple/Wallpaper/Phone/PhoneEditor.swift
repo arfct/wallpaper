@@ -15,6 +15,8 @@ struct PhoneEditor: View {
     @State private var picking = true
     /// Whether the preview fills the display, with the controls over it.
     @State private var full = false
+    /// Whether the preview is of the screen the app isn't on, on a device with two.
+    @State private var other = false
     @State private var display = Display()
     @State private var choosingFile = false
     @State private var choosingPhoto = false
@@ -36,11 +38,12 @@ struct PhoneEditor: View {
                 .background(.black)
                 .overlay(alignment: .topLeading) {
                     if !open {
-                        Button { open = true } label: { LayerPreview(kept: model.kept, version: model.version) }
+                        Button { open = true } label: { WholePicture(model: model, kept: model.kept, size: display.size, picture: Screens.picture(covering: display.size, in: display.size)) }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Show controls")
                     } else if display.size.width > 0 {
-                        ZStack(alignment: .topLeading) { editor(EditorLayout(display, rows: selected == .texture ? 2 : 1, full: full)) }
+                        ZStack(alignment: .topLeading) { editor(EditorLayout(display, rows: selected == .texture ? 2 : 1, full: full, other: other ? Screens.other(display.size) : nil)) }
+                            .containerShape(UnevenRoundedRectangle(cornerRadii: display.radii, style: .continuous))
                     }
                 }
                 .ignoresSafeArea()
@@ -57,10 +60,16 @@ struct PhoneEditor: View {
         .animation(.snappy, value: open)
         .animation(.snappy, value: picking)
         .animation(.snappy, value: full)
+        .animation(.snappy, value: other)
         .preferredColorScheme(.dark)
         .statusBarHidden()
         .persistentSystemOverlays(open ? .automatic : .hidden)
-        .onChange(of: display.size) { _, size in PhonePicture.display = PhonePicture.upright(CGSize(width: size.width * scale, height: size.height * scale)) }
+        .onChange(of: display.size) { was, size in
+            let largest = Screens.largest(size)
+            PhonePicture.display = PhonePicture.upright(CGSize(width: largest.width * scale, height: largest.height * scale))
+            // The app moved to the other screen.
+            if Screens.current(was) != Screens.current(size) { other = false }
+        }
         .task(id: model.version) { await model.save() }
         .task(id: notice) {
             guard notice != nil else { return }
@@ -95,20 +104,23 @@ struct PhoneEditor: View {
 
     @ViewBuilder private func editor(_ layout: EditorLayout) -> some View {
         preview(layout).offset(x: layout.preview.minX, y: layout.preview.minY)
+        if full {
+            // Placed by padding, which its corners are measured from; an offset isn't seen by them.
+            Color.clear
+                .glassEffect(.regular, in: ConcentricRectangle(uniformLeadingCorners: .concentric(minimum: .fixed(layout.least)), uniformTrailingCorners: .concentric(minimum: .fixed(layout.least))))
+                .frame(width: layout.sheet.width, height: layout.sheet.height)
+                .padding(.leading, layout.sheet.minX).padding(.top, layout.sheet.minY)
+                .transition(.opacity)
+        }
         buttons.offset(x: layout.buttons.x, y: layout.buttons.y)
         EffectControls(model: model, selected: $selected, picking: $picking, choosingFile: $choosingFile, choosingPhoto: $choosingPhoto)
             .frame(width: layout.controls.width, height: layout.controls.height)
-            .background {
-                if full {
-                    // Dark enough for white symbols on a pale wallpaper.
-                    Color.clear.glassEffect(.regular.tint(.black.opacity(0.55)), in: .rect(cornerRadius: 28, style: .continuous)).padding(-EditorLayout.glass)
-                }
-            }
             .offset(x: layout.controls.minX, y: layout.controls.minY)
     }
 
     private func preview(_ layout: EditorLayout) -> some View {
         let size = layout.preview.size
+        let picture = Screens.picture(covering: size, in: display.size)
         let inset: CGFloat = 32
         let panel = CGSize(width: min(216, size.width - 58 - 11), height: min(216, layout.foot - 12))
         let dot = switch model.stop {
@@ -116,11 +128,13 @@ struct PhoneEditor: View {
         case .middle: layout.middles.lowerBound + model.spec.bias * (layout.middles.upperBound - layout.middles.lowerBound)
         case .bottom: layout.dots.bottom
         }
-        return WallpaperPreview(model: model, size: size, shape: layout.shape, dots: selected == nil, inset: inset, ends: layout.dots, middles: layout.middles, picking: $picking)
+        return WallpaperPreview(model: model, size: size, picture: picture, shape: layout.shape, dots: selected == nil, inset: inset, ends: layout.dots, middles: layout.middles, picking: $picking)
+            .overlay {
+                // Over the whole picture, some of which is past the edges of a smaller screen.
+                if let selected { PreviewTouch(model: model, effect: selected, size: picture).frame(width: picture.width, height: picture.height) }
+            }
             .overlay(alignment: .topLeading) {
-                if let selected {
-                    PreviewTouch(model: model, effect: selected, size: size)
-                } else if picking {
+                if selected == nil, picking {
                     ColorPanel(model: model)
                         .padding(8)
                         .frame(width: panel.width, height: panel.height)
@@ -143,7 +157,18 @@ struct PhoneEditor: View {
                 // The checkmark symbol says it is selected.
                 .accessibilityRemoveTraits(.isSelected)
                 .disabled(working)
-            Button { full.toggle() } label: { RoundLabel(symbol: full ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") }
+            if let next = other ? Screens.current(display.size) : Screens.other(display.size) {
+                Button {
+                    other.toggle()
+                    // Only the screen the app is on can be filled.
+                    if other { full = false }
+                } label: { RoundLabel(symbol: "iphone.duo") }
+                    .accessibilityLabel("Show \(next.name)")
+            }
+            Button {
+                full.toggle()
+                if full { other = false }
+            } label: { RoundLabel(symbol: full ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") }
                 .accessibilityLabel(full ? "Inset preview" : "Full screen preview")
             Menu {
                 Button("Save to Photos", systemImage: "square.and.arrow.down") { save() }
@@ -178,6 +203,22 @@ struct PhoneEditor: View {
                 tell("The wallpaper wasn't saved.")
             }
         }
+    }
+}
+
+/// The wallpaper across `size`, cut from a `picture` that covers it.
+private struct WholePicture: View {
+    let model: WallpaperEditorModel
+    let kept: WallpaperStore.Kept
+    let size: CGSize
+    let picture: CGSize
+
+    var body: some View {
+        LayerPreview(kept: kept, version: model.version)
+            .frame(width: picture.width, height: picture.height)
+            .frame(width: size.width, height: size.height)
+            .clipped()
+            .contentShape(Rectangle())
     }
 }
 
