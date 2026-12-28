@@ -139,12 +139,13 @@ const TOE_1 = 0.206;
 const TOE_2 = 0.03;
 const TOE_3 = (1 + TOE_1) / (1 + TOE_2);
 
-function toe(x: number): number {
+/** OKLab's lightness in even steps to the eye, near CIELAB's (Ottosson's `toe`). */
+export function toe(x: number): number {
   const a = TOE_3 * x - TOE_1;
   return 0.5 * (a + Math.sqrt(a * a + 4 * TOE_2 * TOE_3 * x));
 }
 
-const toeInverse = (x: number) => (x * x + TOE_1 * x) / (TOE_3 * (x + TOE_2));
+export const toeInverse = (x: number) => (x * x + TOE_1 * x) / (TOE_3 * (x + TOE_2));
 
 function hsvScale(lvt: number, cvt: number, h: number): number {
   const most = Math.max(...linearP3({ l: lvt, c: cvt, h }));
