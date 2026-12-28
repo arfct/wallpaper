@@ -222,12 +222,15 @@ final class PhoneEditorTests: XCTestCase {
         let inner = app.buttons["Show Inner Screen"]
         guard ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4" else { return XCTAssertFalse(inner.exists) }
         shoot("1 outer")
+        let small = preview.frame.height
         inner.tap()
         let outer = app.buttons["Show Outer Screen"]
         XCTAssert(outer.waitForExistence(timeout: 3))
         sleep(2)
         // The wallpaper is drawn for the inner screen, whichever is shown.
         XCTAssertEqual(preview.frame.width / preview.frame.height, 669.0 / 951, accuracy: 0.01)
+        // Both are at one scale.
+        XCTAssertEqual(small / preview.frame.height, 678.0 / 951, accuracy: 0.01)
         shoot("2 inner")
         app.buttons["Full screen preview"].tap()
         XCTAssert(inner.waitForExistence(timeout: 3))

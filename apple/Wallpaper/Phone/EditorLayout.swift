@@ -35,7 +35,10 @@ struct DisplayReader: UIViewRepresentable {
                                              bottomTrailing: effectiveRadius(corner: .bottomRight), topTrailing: effectiveRadius(corner: .topRight))
             let display = Display(size: bounds.size, insets: window.safeAreaInsets, radii: radii)
             // Not while SwiftUI is laying out.
-            DispatchQueue.main.async { self.found(display) }
+            DispatchQueue.main.async {
+                if let screen = window.windowScene?.screen { Screens.keep(display, on: screen) }
+                self.found(display)
+            }
         }
     }
 
@@ -55,6 +58,8 @@ struct EditorLayout {
     let least: CGFloat
     let sheet: CGRect
     let preview: CGRect
+    /// The width the preview of the largest screen has, which a smaller one's color picker can use too.
+    let widest: CGFloat
     let shape: UnevenRoundedRectangle
     let buttons: CGPoint
     let controls: CGRect
@@ -78,7 +83,10 @@ struct EditorLayout {
         let shown = full ? size : other?.held(as: size) ?? size
         // Room for the buttons at the right, and as much at the left where the preview is centered.
         let room = wide ? size.width - 2 * (edge + Self.button + 20) : size.width - side - edge - Self.button - 16
-        let scale = full ? 1 : min((foot - 20 - top) / shown.height, room / shown.width)
+        // One scale for every screen, so a smaller one is as much smaller here as it is in the hand.
+        let largest = Screens.largest(size)
+        let scale = full ? 1 : min((foot - 20 - top) / largest.height, room / largest.width)
+        widest = full ? size.width : largest.width * scale
         let drawn = CGSize(width: shown.width * scale, height: shown.height * scale)
         preview = full ? CGRect(origin: .zero, size: size) : CGRect(origin: CGPoint(x: wide ? (size.width - drawn.width) / 2 : side, y: top), size: drawn)
         let inset: CGFloat = drawn.height < 300 ? 24 : 44
