@@ -110,9 +110,9 @@ export function pick(color: Oklch, hue: number): Pick {
   return { l: clamp(color.l), vivid: v, h: v < 0.004 ? hue : color.h };
 }
 
-/** The lightness and chroma of the strip of hues: a chroma P3 holds at every hue there. */
-export const STRIP_L = 0.76;
-export const STRIP_C = 0.125;
+/** A lightness, and a chroma P3 holds at every hue there. */
+const STRIP_L = 0.76;
+const STRIP_C = 0.125;
 
 export interface Hsv {
   s: number;
@@ -209,6 +209,18 @@ export function cusp(h: number): Cusp {
   const l = Math.cbrt(1 / Math.max(...linearP3({ l: 1, c: low, h })));
   return { l, c: l * low };
 }
+
+/**
+ * The colors a strip of hues is drawn in, from hue 0 round to 360: each halfway from one
+ * lightness and chroma for all of them to its purest, which alone is too vivid. Close
+ * together, since the purest turn sharply at P3's primaries.
+ */
+export const hues = (): Oklch[] =>
+  Array.from({ length: 181 }, (_, i) => {
+    const h = i * 2;
+    const { l, c } = cusp(h);
+    return { l: (STRIP_L + l) / 2, c: (STRIP_C + c) / 2, h };
+  });
 
 export const maxChroma = (l: number, h: number): number => fit({ l, c: 0.5, h }).c;
 

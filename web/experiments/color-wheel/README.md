@@ -1,6 +1,6 @@
 # Color wheel
 
-A color picker tried for wallpaper.fyi in December 2026 and set aside. The site keeps its strip of hues and its square. Nothing in `src` imports this folder, and the site's build leaves it out.
+A color picker tried for wallpaper.fyi in December 2026 and set aside. The site keeps its strip of hues and its square, and took the ring's colors for the strip. Nothing in `src` imports this folder, and the site's build leaves it out.
 
     cd web && npm run dev
 
@@ -13,7 +13,7 @@ Then open `/experiments/color-wheel/`.
 
 ## Tried
 
-- The ring in one lightness and chroma, as the site's strip is (`VIVID` at 0 in `main.ts`), and in each hue's purest color (1), which was too saturated. It is halfway, at 0.5.
+- The ring in one lightness and chroma, as the site's strip was, and in each hue's purest color, which was too saturated. It is halfway: `hues` in `src/core/color.ts`.
 - The ring still and the disc turning, so the purest color was beside its hue. White then went to the bottom for the teals.
 
 Commit [`2233e74`](https://github.com/arfct/wallpaper/commit/2233e74) has the wheel in the site's editor.

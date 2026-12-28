@@ -1,22 +1,8 @@
 /** A page with the color wheel alone. `wheel.ts` has its math. */
-import {
-  css,
-  cusp,
-  mix,
-  type Pick,
-  parse,
-  pick,
-  pickColor,
-  STRIP_C,
-  STRIP_L,
-  toe,
-  turn,
-} from '../../src/core/color';
+import { css, hues, type Pick, parse, pick, pickColor, toe, turn } from '../../src/core/color';
 import { put } from '../../src/pixels';
 import { angleAt, at, disc, type Place, placeOf, within } from './wheel';
 
-/** How far the ring is from one lightness and chroma all the way round, 0, to each hue's purest color, 1. */
-const VIVID = 0.5;
 /** Degrees the ring turns for each pixel scrolled. A mouse's notch is about 100. */
 const SCROLL = 0.15;
 /** The ring's inner radius as a share of its outer one, as `style.css` cuts it. */
@@ -145,10 +131,5 @@ hue.addEventListener('keydown', (e) => {
   moveHue(chosen.h + (arrow[0] + arrow[1]) * (e.shiftKey ? 10 : 1));
 });
 
-// Close together, since the purest colors turn sharply at P3's primaries.
-const hues = Array.from({ length: 181 }, (_, i) => {
-  const h = i * 2;
-  return css(mix({ l: STRIP_L, c: STRIP_C, h }, { ...cusp(h), h }, VIVID));
-});
-hue.style.setProperty('--hues', `conic-gradient(from 90deg, ${hues.join(', ')})`);
+hue.style.setProperty('--hues', `conic-gradient(from 90deg, ${hues().map(css).join(', ')})`);
 show();
