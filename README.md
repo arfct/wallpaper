@@ -8,7 +8,7 @@ Wallpapers made of color, gradients, textures they light, and washed photos, for
 - `apple/WallpaperKit`: the Swift port of the colors, textures and washes.
 - `apple/Wallpaper`: the Mac app and its wallpaper extension, and the iPhone and iPad app ([README](apple/Wallpaper/README.md)).
 - `web`: wallpaper.fyi, with a TypeScript port of the same drawing in `web/src/core`.
-- `tools/textures.py`: takes Damask's outlines, Linen's threads and Mosaic's shades from their pictures, and writes them into both kits.
+- `tools/textures.py`: takes Damask's outlines, Linen's threads and Mosaic's shades from `tools/sources`, and writes them into both kits.
 - `scripts/release.sh`: builds and releases the apps.
 - `docs/plans`: why it is as it is.
 
@@ -63,4 +63,4 @@ Changes to the wallpaper are made here, then copied into Quicksilver with its `a
 
 ## License
 
-MIT; see [LICENSE](LICENSE). That covers the pictures in `tools/sources`: Artifact made Linen and Mosaic, and Damask was generated.
+The code, `linen.png` and `mosaic.png` are MIT; see [LICENSE](LICENSE). Damask's artwork is not: `tools/sources/damask.svg`, and the `damask` file in each kit.
