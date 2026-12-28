@@ -74,13 +74,11 @@
           </label>
         </div>
         <div class="flex flex-[1_1_200px] flex-col gap-2.5">
-          <div id="wheel" class="relative m-auto aspect-square w-[min(100%,max(200px,var(--h)+42px))] touch-none">
-            <div id="hue" class="hue" role="slider" tabindex="0" aria-label="Hue" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0"></div>
-            <div id="disc" class="absolute inset-[12%] cursor-crosshair rounded-full" role="slider" tabindex="0" aria-label="Lightness and chroma" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-              <canvas class="absolute size-full rounded-full" width="160" height="160"></canvas>
-              <i class="dot pointer-events-none absolute top-(--y) left-(--x) -translate-1/2 [--dot:24px]"></i>
-            </div>
+          <div id="field" class="edge relative min-h-[130px] flex-1 cursor-crosshair touch-none rounded-continuous-[10px]" role="slider" tabindex="0" aria-label="Brightness" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <canvas class="absolute size-full rounded-continuous-[10px]" width="96" height="72"></canvas>
+            <i class="dot pointer-events-none absolute top-[clamp(10px,var(--y),100%-10px)] left-[clamp(10px,var(--x),100%-10px)] -translate-1/2 [--dot:26px]"></i>
           </div>
+          <input id="hue" class="hue" type="range" min="0" max="360" step="any" aria-label="Hue" />
         </div>
       </div>
       <label class="slider" id="strength" hidden>

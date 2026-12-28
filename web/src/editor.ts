@@ -5,21 +5,22 @@ import {
   bottom,
   clamp,
   colorAt,
+  type Hsv,
+  hsv,
   isAuto,
   middle,
   type Oklch,
+  okhsv,
   type Pick,
   pick,
   pickColor,
   type Spec,
   top,
-  turn,
 } from './core/color';
 import type { Curve } from './core/curve';
 import { random } from './core/palettes';
 import { KINDS, type Kind, type Texture } from './core/texture';
 import { BLENDS, type Blend, type Wash } from './core/wash';
-import { at, type Place, placeOf, within } from './core/wheel';
 import type { Photo } from './renderer';
 
 export type Stop = 'top' | 'middle' | 'bottom';
@@ -32,12 +33,12 @@ export class Editor {
   /** The colors and texture alone; the wash is beside them. */
   spec: Spec;
   stop: Stop = 'top';
-  /** The color as the wheel holds it, kept beside the color so black and the grays remember their hue. */
+  /** The color as the field holds it, kept beside the color so black and the grays remember their hue. */
   pick: Pick;
   photo?: Photo;
   wash = whole();
-  /** Where the color is on the disc, kept because all of its top is white and all of its bottom black. */
-  place: Place;
+  /** The saturation last touched along the field's bottom, where every one is black. */
+  private touched?: number;
   /** The colors Custom had when it was left, and the color it left in their place: Custom brings them back while that one is unchanged. */
   private left?: { spec: Spec; color: Oklch };
   private strengths: Partial<Record<Blend, number>> = {};
@@ -46,7 +47,6 @@ export class Editor {
   constructor(spec: Spec) {
     this.spec = { ...spec, wash: undefined };
     this.pick = pick(spec.first, spec.first.h);
-    this.place = placeOf(this.pick);
   }
 
   /** The colors with the wash, when there is a photo to wash. */
@@ -100,23 +100,27 @@ export class Editor {
       this.spec = { ...this.spec, mid: color };
     }
     this.pick = pick(color, this.pick.h);
-    this.place = placeOf(this.pick);
   }
 
-  /** Moves the color to a point of the disc, or to the disc's edge from outside it. */
-  move(to: Place) {
-    this.place = within(to);
-    this.take(at(this.place, this.pick.h));
+  /** Where the color is on the field. */
+  get place(): Hsv {
+    const at = hsv(pickColor(this.pick), this.pick.h);
+    return at.v < 1e-3 && this.touched !== undefined ? { ...at, s: this.touched } : at;
   }
 
-  /** Turns the hue under the same point of the disc. */
+  move({ s, v }: Hsv) {
+    this.touched = clamp(s);
+    this.take(okhsv(this.pick.h, clamp(s), clamp(v)), this.pick.h);
+  }
+
   moveHue(hue: number) {
-    this.take(at(this.place, turn(hue)));
+    const { s, v } = this.place;
+    this.take(okhsv(hue, s, v), hue);
   }
 
-  private take(next: Pick) {
-    this.pick = next;
-    const color = pickColor(next);
+  private take(next: Oklch, hue: number) {
+    this.pick = { ...pick(next, hue), h: hue };
+    const color = pickColor(this.pick);
     if (this.stop === 'top') this.spec = { ...this.spec, first: color };
     else if (this.stop === 'middle') this.spec = { ...this.spec, mid: color };
     else this.spec = { ...this.spec, gradient: true, second: color };

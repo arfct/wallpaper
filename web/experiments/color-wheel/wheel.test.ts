@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
-import { cusp, linearP3, maxChroma, pickColor } from '../src/core/color';
-import { angleAt, at, placeOf, within } from '../src/core/wheel';
+import { cusp, linearP3, maxChroma, pickColor } from '../../src/core/color';
+import { angleAt, at, placeOf, within } from './wheel';
 
 const HUES = Array.from({ length: 36 }, (_, i) => i * 10);
 

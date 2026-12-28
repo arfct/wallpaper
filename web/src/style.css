@@ -98,24 +98,18 @@
     }
   }
 
-  /* The ring of hues, clockwise, turned to bring the one chosen to the white dot at the right. */
   .hue {
-    @apply absolute inset-0 cursor-grab rounded-full active:cursor-grabbing;
+    @apply h-(--bar) w-full touch-none appearance-none rounded-full;
+    background: var(--hues);
+    box-shadow: inset 0 0 0 1px var(--color-edge);
 
-    &::before {
-      @apply absolute inset-0 rounded-full;
-      background: var(--hues);
-      rotate: calc(-1 * var(--hue));
-      mask: radial-gradient(closest-side, transparent calc(80% - 0.5px), #000 calc(80% + 0.5px));
-      content: "";
+    /* Apart, since a browser drops a rule with a selector it doesn't know. */
+    &::-webkit-slider-thumb {
+      @apply size-(--bar) appearance-none rounded-full border-[2.5px] border-white bg-(--color) shadow-dot;
     }
 
-    &::after {
-      @apply absolute size-[5.4%] rounded-full bg-white shadow-dot;
-      top: 50%;
-      left: 95%;
-      translate: -50% -50%;
-      content: "";
+    &::-moz-range-thumb {
+      @apply box-border size-(--bar) rounded-full border-[2.5px] border-white bg-(--color) shadow-dot;
     }
   }
 }

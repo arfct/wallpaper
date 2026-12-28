@@ -15,7 +15,7 @@ import {
   toe,
   toeInverse,
   turn,
-} from './color';
+} from '../../src/core/color';
 
 /** A point of the disc: across to the right and up, from its center, 1 at its edge. */
 export interface Place {

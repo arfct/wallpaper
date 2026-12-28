@@ -1,9 +1,8 @@
-import { css, cusp, mix, type Oklch, pickColor, type Spec, STRIP_C, STRIP_L } from './core/color';
+import { css, field, type Oklch, pickColor, type Spec, STRIP_C, STRIP_L } from './core/color';
 import { type Curve, needs } from './core/curve';
 import { read, write } from './core/line';
 import { KIND_KEYS, type Kind } from './core/texture';
 import { BLENDS, type Blend, OFFERED } from './core/wash';
-import { angleAt, disc } from './core/wheel';
 import { Editor, type Stop, type Type } from './editor';
 import { cover, put } from './pixels';
 import { photoFrom, Renderer } from './renderer';
@@ -15,9 +14,8 @@ const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>
 const panel = $('#panel');
 const toggle = $<HTMLButtonElement>('#toggle');
 const preview = $('#preview');
-const wheel = $('#wheel');
-const picker = $('#disc');
-const hue = $('#hue');
+const picker = $('#field');
+const hue = $<HTMLInputElement>('#hue');
 const type = $<HTMLSelectElement>('#type');
 const kind = $<HTMLSelectElement>('#kind');
 const axis = $<HTMLSelectElement>('#axis');
@@ -74,7 +72,7 @@ function redraw() {
   });
 }
 
-let discHue = Number.NaN;
+let fieldHue = Number.NaN;
 let saving = 0;
 
 const percent = (v: number) => `${Math.round(v * 100)}%`;
@@ -120,21 +118,20 @@ function show() {
   }
 
   const color = pickColor(pick);
-  if (discHue !== pick.h) {
-    discHue = pick.h;
-    const canvas = picker.querySelector('canvas')!;
-    put(canvas, disc(pick.h, canvas.width));
+  if (fieldHue !== pick.h) {
+    fieldHue = pick.h;
+    put(picker.querySelector('canvas')!, field(pick.h, 96, 72));
   }
   dot(picker, color);
-  picker.style.setProperty('--x', `${50 + 50 * place.x}%`);
-  picker.style.setProperty('--y', `${50 - 50 * place.y}%`);
-  picker.setAttribute('aria-valuenow', String(Math.round(pick.l * 100)));
+  picker.style.setProperty('--x', percent(place.s));
+  picker.style.setProperty('--y', percent(1 - place.v));
+  picker.setAttribute('aria-valuenow', String(Math.round(place.v * 100)));
   picker.setAttribute(
     'aria-valuetext',
-    `${percent(pick.l)} light, ${percent(pick.vivid)} of the most chroma`,
+    `${percent(place.v)} bright, ${percent(place.s)} saturated`,
   );
-  wheel.style.setProperty('--hue', `${pick.h}deg`);
-  hue.setAttribute('aria-valuenow', String(Math.round(pick.h)));
+  hue.style.setProperty('--color', css(color));
+  if (hue.valueAsNumber !== pick.h) hue.valueAsNumber = pick.h;
   hue.setAttribute('aria-valuetext', `${Math.round(pick.h)} degrees`);
 
   $('#photo').setAttribute('aria-pressed', String(Boolean(photo)));
@@ -171,7 +168,7 @@ function shape() {
   const tall = Math.min(Math.max(innerHeight - 330, 110), narrow && w > h ? 130 : 200);
   const across = Math.max((tall * w) / h, 104);
   preview.style.setProperty('--w', `${across}px`);
-  panel.style.setProperty('--h', `${tall}px`);
+  preview.style.setProperty('--h', `${tall}px`);
   panel.style.setProperty('--panel', `${Math.max(across + 330, 440)}px`);
   redraw();
 }
@@ -203,9 +200,6 @@ stops.bottom.addEventListener(
   change(() => editor.choose('bottom')),
 );
 
-/** The ring's inner radius as a share of its outer one, as `.hue` cuts it. */
-const HOLE = 0.8;
-
 /** Follows a pointer from its press on `on` until it lifts. */
 function drag(on: HTMLElement, moved: (e: PointerEvent) => void, ended?: () => void) {
   on.addEventListener('pointerdown', (e) => {
@@ -219,59 +213,11 @@ function drag(on: HTMLElement, moved: (e: PointerEvent) => void, ended?: () => v
   on.addEventListener('lostpointercapture', () => ended?.());
 }
 
-/** The part of the wheel a drag began on, which it keeps wherever it goes. */
-let turning: boolean | undefined;
-/** Where on the ring a drag last was, and whether it has yet turned it. */
-let grip = { angle: 0, x: 0, y: 0, turned: false };
-drag(
-  wheel,
-  (e) => {
-    const box = wheel.getBoundingClientRect();
-    const inner = picker.clientWidth / 2;
-    const x = e.clientX - box.x - box.width / 2;
-    const y = box.y + box.height / 2 - e.clientY;
-    const angle = angleAt({ x, y });
-    if (turning === undefined) {
-      // The gap between the two belongs half to each.
-      turning = Math.hypot(x, y) > (inner + (box.width / 2) * HOLE) / 2;
-      grip = { angle, x, y, turned: false };
-    }
-    if (!turning) editor.move({ x: x / inner, y: y / inner });
-    else if (grip.turned || Math.hypot(x - grip.x, y - grip.y) > 3) {
-      // The ring goes with the pointer, so the hue at the dot goes the other way.
-      editor.moveHue(editor.pick.h + grip.angle - angle);
-      grip = { angle, x, y, turned: true };
-    }
-    show();
-  },
-  () => {
-    // A press that didn't turn the ring brings the hue under it to the dot.
-    if (turning && !grip.turned) {
-      editor.moveHue(editor.pick.h + grip.angle);
-      show();
-    }
-    turning = undefined;
-  },
-);
-
-/** Degrees the ring turns for each pixel scrolled. A mouse's notch is about 100. */
-const SCROLL = 0.15;
-
-wheel.addEventListener(
-  'wheel',
-  (e) => {
-    // A pinch comes as a scroll with Control held, and is the browser's zoom.
-    if (e.ctrlKey) return;
-    e.preventDefault();
-    if (turning !== undefined) return;
-    const by = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
-    const pixels = e.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? by : by * 16;
-    // Scrolling down moves the ring up at the dot, as it would a page.
-    editor.moveHue(editor.pick.h + pixels * SCROLL);
-    show();
-  },
-  { passive: false },
-);
+drag(picker, (e) => {
+  const box = picker.getBoundingClientRect();
+  editor.move({ s: (e.clientX - box.x) / box.width, v: 1 - (e.clientY - box.y) / box.height });
+  show();
+});
 
 /** How far each arrow key moves, right and up. */
 const ARROWS: Record<string, [number, number]> = {
@@ -286,18 +232,15 @@ picker.addEventListener('keydown', (e) => {
   if (!arrow) return;
   e.preventDefault();
   const step = e.shiftKey ? 0.1 : 0.02;
-  const { x, y } = editor.place;
-  editor.move({ x: x + arrow[0] * step, y: y + arrow[1] * step });
+  const { s, v } = editor.place;
+  editor.move({ s: s + arrow[0] * step, v: v + arrow[1] * step });
   show();
 });
 
-hue.addEventListener('keydown', (e) => {
-  const arrow = ARROWS[e.key];
-  if (!arrow) return;
-  e.preventDefault();
-  editor.moveHue(editor.pick.h + (arrow[0] + arrow[1]) * (e.shiftKey ? 10 : 1));
-  show();
-});
+hue.addEventListener(
+  'input',
+  change(() => editor.moveHue(hue.valueAsNumber)),
+);
 
 // The middle color's dot: up and down moves it, and a swipe sideways takes it off.
 let from: { x: number; y: number } | undefined;
@@ -506,13 +449,11 @@ addEventListener('hashchange', () => {
 kind.append(...KIND_KEYS.map((key) => new Option(key[0].toUpperCase() + key.slice(1), key)));
 blend.append(...OFFERED.map((key) => new Option(BLENDS[key].label, key)));
 screen.append(...sizes.map((size) => new Option(label(size))));
-// Halfway from one lightness and chroma all the way round to each hue's purest color, which alone is too vivid.
-// Close together, since the purest turn sharply at P3's primaries.
-const EVEN = { l: STRIP_L, c: STRIP_C, h: 0 };
-const hues = Array.from({ length: 181 }, (_, i) => {
-  const h = i * 2;
-  return css(mix({ ...EVEN, h }, { ...cusp(h), h }, 0.5));
-});
-hue.style.setProperty('--hues', `conic-gradient(from 90deg, ${hues.join(', ')})`);
+const strip = Array.from({ length: 37 }, (_, i) => css({ l: STRIP_L, c: STRIP_C, h: i * 10 }));
+const inset = 'var(--bar) / 2';
+hue.style.setProperty(
+  '--hues',
+  `linear-gradient(to right, ${strip.map((c, i) => `${c} calc(${inset} + (100% - var(--bar)) * ${i / 36})`).join(', ')})`,
+);
 shape();
 show();
