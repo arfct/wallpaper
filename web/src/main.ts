@@ -176,11 +176,11 @@ function show() {
 function shape() {
   const { w, h } = chosen();
   const narrow = innerWidth < 640;
-  const tall = Math.min(Math.max(innerHeight - 330, 110), narrow && w > h ? 130 : 200);
+  const tall = Math.min(Math.max(innerHeight - 280, 110), narrow && w > h ? 130 : 200);
   const across = Math.max((tall * w) / h, 104);
   preview.style.setProperty('--w', `${across}px`);
   panel.style.setProperty('--h', `${tall}px`);
-  panel.style.setProperty('--panel', `${across + 232}px`);
+  panel.style.setProperty('--panel', `${across + 248}px`);
   redraw();
 }
 
@@ -476,6 +476,7 @@ screen.addEventListener('change', shape);
 
 toggle.addEventListener('click', () => {
   const away = panel.toggleAttribute('data-away');
+  $('#save').toggleAttribute('data-away', away);
   toggle.setAttribute('aria-expanded', String(!away));
 });
 addEventListener('resize', shape);
