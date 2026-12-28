@@ -93,6 +93,11 @@ function slider(id: string, value: number | undefined) {
   row.querySelector('output')!.textContent = percent(value);
 }
 
+function name(button: HTMLElement, does: string) {
+  button.title = does;
+  button.setAttribute('aria-label', does);
+}
+
 /** Shows what the editor holds, everywhere it shows. */
 function show() {
   const { spec, stop, pick, place, photo, texture, wash } = editor;
@@ -135,7 +140,11 @@ function show() {
 
   $('#photo').setAttribute('aria-pressed', String(Boolean(photo)));
   $('#texture').setAttribute('aria-pressed', String(Boolean(texture)));
+  name($('#texture'), texture ? 'Remove Texture' : 'Add Texture');
   $('#remove').hidden = !photo && !texture;
+  name($('#remove'), photo ? 'Remove Photo' : 'Remove Texture');
+  // The two menus of a textured photo don't fit beside the buttons.
+  $('#menus').toggleAttribute('data-below', Boolean(photo && texture));
   $('#kind-menu').hidden = !texture;
   $('#blend-menu').hidden = !photo;
   if (texture) kind.value = texture.kind;
@@ -324,15 +333,17 @@ document.addEventListener('paste', (e) => load(picture(e.clipboardData)));
 $('#texture').addEventListener(
   'click',
   change(() => {
-    if (!editor.texture) editor.addTexture();
+    if (editor.texture) editor.removeTexture();
+    else editor.addTexture();
   }),
 );
 $('#remove').addEventListener(
   'click',
   change(() => {
-    editor.remove();
-    // The button that had the focus goes with what it removed.
-    $('#photo').focus({ focusVisible: false } as FocusOptions);
+    if (editor.photo) editor.removePhoto();
+    else editor.removeTexture();
+    // The button that had the focus goes with the last thing it removed.
+    if (!editor.texture) $('#photo').focus({ focusVisible: false } as FocusOptions);
   }),
 );
 kind.addEventListener(

@@ -146,9 +146,8 @@ export class Editor {
     return this.spec.texture;
   }
 
-  /** Puts a texture in the photo's place: the last one there was. */
+  /** Puts a texture on the colors, or over the photo: the last one there was. */
   addTexture() {
-    this.remove();
     this.spec = { ...this.spec, texture: this.lastTexture };
     this.reflect = KINDS[this.lastTexture.kind].shine;
   }
@@ -183,16 +182,18 @@ export class Editor {
     this.wash = { ...this.wash, amount };
   }
 
-  /** Puts a photo in the texture's place, or another photo's: it starts as Duotone, whole. */
+  /** Puts a photo behind the texture, if there is one, in another photo's place: it starts as Duotone, whole. */
   load(photo: Photo) {
-    this.remove();
+    this.removePhoto();
     this.photo = photo;
   }
 
-  /** Takes off the photo or the texture. */
-  remove() {
+  removeTexture() {
     this.lastTexture = this.spec.texture ?? this.lastTexture;
     this.spec = { ...this.spec, texture: undefined, reflect: undefined };
+  }
+
+  removePhoto() {
     this.photo?.bitmap.close();
     this.photo = undefined;
     this.wash = whole();

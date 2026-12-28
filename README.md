@@ -35,6 +35,8 @@ The "Deploy web" workflow, run by hand from `main`, publishes to the Cloudflare 
 
 Every texture is drawn from shapes by `WallpaperSurface`, in the Kotlin and the Swift, and by `web/src/core/surface.ts`. A surface gives each pixel a height, whose slope the light falls on, a sheen of its own, and, for glass or metal, an aim: the way its light comes from besides the slope's. To add one, draw it in all three, add it to both `WallpaperTexture.Kind`s and the web's `KINDS`, then write the fixture again. A texture's key is kept with the wallpaper, so it can't be renamed later.
 
+A texture over a photo, which it bends as glass does, is in the web version alone: `behind` in `web/src/core/texture.ts`, and the shader. `web/test/glass.test.ts` checks it.
+
 Curve and Lightbox are in the web version, in `web/src/core/curve.ts` and `texture.ts`, and in the Mac, iPhone and iPad apps, in `WallpaperCurve.swift` and `WallpaperTexture.swift` (#23). `web/test/curve.json` holds the two to the same pictures; `CURVE_FIXTURE_WRITE=1 npm test` in `web/` writes it again. Android doesn't have them, and can't read a line that has either.
 
 ## Palettes
