@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { cusp, linearP3, maxChroma, pickColor } from '../src/core/color';
-import { at, hueAt, placeOf, unturned, within } from '../src/core/wheel';
+import { angleAt, at, placeOf, within } from '../src/core/wheel';
 
 const HUES = Array.from({ length: 36 }, (_, i) => i * 10);
 
@@ -43,19 +43,10 @@ test.each(HUES)('higher is lighter at hue %i, and every color is in P3', (h) => 
   }
 });
 
-test.each(HUES)('the purest color is beside hue %i on the ring', (h) => {
-  const angle = (h / 180) * Math.PI;
-  const beside = { x: Math.cos(angle), y: -Math.sin(angle) };
-  expect(hueAt(beside)).toBeCloseTo(h, 6);
-  const place = unturned(beside, h);
-  expect(place.x).toBeCloseTo(1, 9);
-  expect(place.y).toBeCloseTo(0, 9);
-});
-
-test('a point outside the disc comes to its edge, and the ring turns clockwise from the right', () => {
+test('a point outside the disc comes to its edge, and angles go clockwise from the right', () => {
   expect(within({ x: 3, y: 4 })).toEqual({ x: 0.6, y: 0.8 });
-  expect(hueAt({ x: 1, y: 0 })).toBeCloseTo(0);
-  expect(hueAt({ x: 0, y: -1 })).toBeCloseTo(90);
-  expect(hueAt({ x: -1, y: 0 })).toBeCloseTo(180);
-  expect(hueAt({ x: 0, y: 1 })).toBeCloseTo(270);
+  expect(angleAt({ x: 1, y: 0 })).toBeCloseTo(0);
+  expect(angleAt({ x: 0, y: -1 })).toBeCloseTo(90);
+  expect(angleAt({ x: -1, y: 0 })).toBeCloseTo(180);
+  expect(angleAt({ x: 0, y: 1 })).toBeCloseTo(270);
 });

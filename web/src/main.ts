@@ -3,7 +3,7 @@ import { type Curve, needs } from './core/curve';
 import { read, write } from './core/line';
 import { KIND_KEYS, type Kind } from './core/texture';
 import { BLENDS, type Blend, OFFERED } from './core/wash';
-import { disc, hueAt, unturned } from './core/wheel';
+import { angleAt, disc } from './core/wheel';
 import { Editor, type Stop, type Type } from './editor';
 import { cover, put } from './pixels';
 import { photoFrom, Renderer } from './renderer';
@@ -221,6 +221,8 @@ function drag(on: HTMLElement, moved: (e: PointerEvent) => void, ended?: () => v
 
 /** The part of the wheel a drag began on, which it keeps wherever it goes. */
 let turning: boolean | undefined;
+/** Where on the ring a drag last was, and whether it has yet turned it. */
+let grip = { angle: 0, x: 0, y: 0, turned: false };
 drag(
   wheel,
   (e) => {
@@ -228,15 +230,47 @@ drag(
     const inner = picker.clientWidth / 2;
     const x = e.clientX - box.x - box.width / 2;
     const y = box.y + box.height / 2 - e.clientY;
-    // The gap between the two belongs half to each.
-    turning ??= Math.hypot(x, y) > (inner + (box.width / 2) * HOLE) / 2;
-    if (turning) editor.moveHue(hueAt({ x, y }));
-    else editor.move(unturned({ x: x / inner, y: y / inner }, editor.pick.h));
+    const angle = angleAt({ x, y });
+    if (turning === undefined) {
+      // The gap between the two belongs half to each.
+      turning = Math.hypot(x, y) > (inner + (box.width / 2) * HOLE) / 2;
+      grip = { angle, x, y, turned: false };
+    }
+    if (!turning) editor.move({ x: x / inner, y: y / inner });
+    else if (grip.turned || Math.hypot(x - grip.x, y - grip.y) > 3) {
+      // The ring goes with the pointer, so the hue at the dot goes the other way.
+      editor.moveHue(editor.pick.h + grip.angle - angle);
+      grip = { angle, x, y, turned: true };
+    }
     show();
   },
   () => {
+    // A press that didn't turn the ring brings the hue under it to the dot.
+    if (turning && !grip.turned) {
+      editor.moveHue(editor.pick.h + grip.angle);
+      show();
+    }
     turning = undefined;
   },
+);
+
+/** Degrees the ring turns for each pixel scrolled. A mouse's notch is about 100. */
+const SCROLL = 0.15;
+
+wheel.addEventListener(
+  'wheel',
+  (e) => {
+    // A pinch comes as a scroll with Control held, and is the browser's zoom.
+    if (e.ctrlKey) return;
+    e.preventDefault();
+    if (turning !== undefined) return;
+    const by = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+    const pixels = e.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? by : by * 16;
+    // Scrolling down moves the ring up at the dot, as it would a page.
+    editor.moveHue(editor.pick.h + pixels * SCROLL);
+    show();
+  },
+  { passive: false },
 );
 
 /** How far each arrow key moves, right and up. */
@@ -253,9 +287,7 @@ picker.addEventListener('keydown', (e) => {
   e.preventDefault();
   const step = e.shiftKey ? 0.1 : 0.02;
   const { x, y } = editor.place;
-  // The way the arrow points on the screen, whichever way the disc is turned.
-  const by = unturned({ x: arrow[0] * step, y: arrow[1] * step }, editor.pick.h);
-  editor.move({ x: x + by.x, y: y + by.y });
+  editor.move({ x: x + arrow[0] * step, y: y + arrow[1] * step });
   show();
 });
 

@@ -98,21 +98,22 @@
     }
   }
 
-  /* The ring of hues, 0 at the right and round clockwise, with a white dot at the one chosen. */
+  /* The ring of hues, clockwise, turned to bring the one chosen to the white dot at the right. */
   .hue {
-    @apply absolute inset-0 rounded-full;
+    @apply absolute inset-0 cursor-grab rounded-full active:cursor-grabbing;
 
     &::before {
       @apply absolute inset-0 rounded-full;
       background: var(--hues);
+      rotate: calc(-1 * var(--hue));
       mask: radial-gradient(closest-side, transparent calc(80% - 0.5px), #000 calc(80% + 0.5px));
       content: "";
     }
 
     &::after {
       @apply absolute size-[5.4%] rounded-full bg-white shadow-dot;
-      top: calc(50% + 45% * sin(var(--hue)));
-      left: calc(50% + 45% * cos(var(--hue)));
+      top: 50%;
+      left: 95%;
       translate: -50% -50%;
       content: "";
     }
