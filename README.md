@@ -9,6 +9,7 @@ Wallpapers made of color, gradients, textures they light, and washed photos, for
 - `apple/Wallpaper`: the Mac app and its wallpaper extension, and the iPhone and iPad app ([README](apple/Wallpaper/README.md)).
 - `web`: wallpaper.fyi, with a TypeScript port of the same drawing in `web/src/core`.
 - `tools/textures.py`: takes Damask's outlines, Linen's threads and Mosaic's shades from their pictures, and writes them into both kits.
+- `scripts/release.sh`: builds and releases the apps.
 - `docs/plans`: why it is as it is.
 
 The Kotlin, the Swift and the TypeScript draw the same picture. `android/wallpaper-core/src/test/resources/golden.json` holds all three to it; after changing the drawing, write it again with `WALLPAPER_FIXTURE_WRITE=1 ./gradlew :wallpaper-core:test`.
@@ -20,6 +21,8 @@ The Kotlin, the Swift and the TypeScript draw the same picture. `android/wallpap
     cd web && npm ci && npm test && npm run build
 
 Android needs JDK 21 and the SDK's platform 37.
+
+The checks build the Mac and iOS apps too. [docs/releasing.md](docs/releasing.md) has TestFlight, Play and the Mac app's updates.
 
 ## Web
 

@@ -9,6 +9,7 @@ struct WallpaperApp: App {
         func applicationDidFinishLaunching(_ notification: Notification) {
             NSApp.activate(ignoringOtherApps: true)
             WallpaperStore.announce()
+            Updates.shared.start()
         }
         func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     }

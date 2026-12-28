@@ -2,7 +2,7 @@
 
 A standalone Mac app (bundle id `com.artifact.wallpaper`) that adds a row of wallpapers to System Settings › Wallpaper: Custom, and the presets Ink, Paper, Clay, Ocean, Fern and Berry. Each has Motion and Duration rows in the pane, and Custom has its colors there too. The app's window sets the Custom tile: the colors, a photo and its blend, a texture the photo is seen through, the curve they bend with, the Highlight, and the motion (Still, Drift or Hue) with its duration. Right-click the Custom tile and choose Customize… to open it. The app has no Dock icon. Quicksilver isn't needed.
 
-- `App/` is the window. Its editor began as a copy of Quicksilver's `WallpaperWindow.swift`.
+- `App/` is the window, and its updates ([releasing](../../docs/releasing.md#mac)). Its editor began as a copy of Quicksilver's `WallpaperWindow.swift`.
 - `Editor/` is the editor's model and its parts, which the Mac and iPhone apps share.
 - `Phone/` is the iPhone app, and `PhoneTests/` its UI tests.
 - `Extension/` is a `com.apple.wallpaper` extension, which WallpaperAgent runs whether or not the app is open.
@@ -46,4 +46,4 @@ The simulator draws every photo wallpaper black, so look at a set wallpaper on a
 - System Settings lists the tiles. Ink, chosen there, draws on the desktop.
 - WallpaperAgent takes the still image of Ink and finishes its export without an exception. The exported picture itself hasn't been looked at.
 - Customize…, chosen through accessibility, opens the app in front. A right-click by hand hasn't been tried.
-- Not checked: the Lock Screen and the screen saver; the photo file picker; CPU and GPU use; sleep and wake; more than one display; a Developer ID build and notarization.
+- Not checked: the Lock Screen and the screen saver; the photo file picker; CPU and GPU use; sleep and wake; more than one display.
