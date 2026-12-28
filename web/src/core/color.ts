@@ -19,6 +19,8 @@ export interface Oklch {
 }
 
 export type Triple = [number, number, number];
+/** Across and down a picture, 0 to 1. */
+export type Place = [x: number, y: number];
 
 /**
  * `first` alone, or a gradient from it at the top to `second` at the bottom.
@@ -35,6 +37,8 @@ export interface Spec {
   curve?: Curve;
   /** How much the surface reflects the gradient as a room around it with two lightboxes, 0 to 1. */
   reflect?: number;
+  /** Where the light was put, 0 to 1 across and down the picture; without it the gradient places it. The line leaves it out, since an older app refuses a word it doesn't know. */
+  light?: Place;
   wash?: Wash;
 }
 
