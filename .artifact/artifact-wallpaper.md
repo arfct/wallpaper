@@ -30,7 +30,7 @@ credits: [alcor]
 unconfirmed: [date, status, category, tags, media]
 ---
 
-The light on an Artifact Wallpaper texture is the wallpaper's own gradient. Each of the eight textures is drawn from shapes as a surface of heights, and a slope that faces the gradient's lightest color turns toward that color, while one that faces away turns toward the darkest. Hammered, in the first image, is a tile of 190 shallow bowls with a ridge wherever two meet. A photo behind a texture is seen through it as through a pane of glass, so Reeded's ribs cut the mountains in the second image into strips.
+Artifact Wallpaper lights its eight textures with the colors of the gradient. Each texture is drawn from shapes as a surface of heights. A slope that faces the gradient's lightest color turns toward that color, and one that faces away turns toward the darkest. Hammered, in the first image, is a tile of 190 shallow bowls with a ridge wherever two meet. A photo behind a texture is seen through it as through a pane of glass, so Reeded's ribs cut the mountains in the second image into strips.
 
 Random Colors takes the colors from the 299 palettes of two or three colors in Sanzo Wada's A Dictionary of Color Combinations. A photo takes them by one of seven blends, starting on Duotone, which prints it in the colors with the darker one in the shadows.
 
