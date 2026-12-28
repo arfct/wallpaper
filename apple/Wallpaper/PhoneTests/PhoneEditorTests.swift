@@ -144,6 +144,29 @@ final class PhoneEditorTests: XCTestCase {
         XCTAssertGreaterThan(percent(slider), smaller)
     }
 
+    /// A thumb let go near a stop is on it, one brought slowly through a stop gets past it, and one between stops stays there.
+    @MainActor func testASliderStops() {
+        let app = start()
+        app.buttons["Texture"].tap()
+        let slider = app.sliders["Texture depth"]
+        XCTAssert(slider.waitForExistence(timeout: 3))
+        for stop in [50, 75, 0, 100, 25] {
+            slide(slider, to: Double(stop) / 100)
+            XCTAssertEqual(percent(slider), stop)
+        }
+        shoot("1 stopped")
+        slide(slider, to: 0.63)
+        XCTAssertGreaterThan(percent(slider), 53)
+        app.buttons["Bend"].tap()
+        let bend = app.sliders["Curve amount"]
+        XCTAssert(bend.waitForExistence(timeout: 3))
+        slide(bend, to: 0.5)
+        XCTAssertEqual(bend.value as? String, "0% convex")
+        slide(bend, to: 0.25)
+        XCTAssertEqual(bend.value as? String, "50% concave")
+        shoot("2 concave")
+    }
+
     /// A drag up or down bends the sheet that way, one sideways bends it across, and a ball stays one.
     @MainActor func testTheSheetIsBentOnThePreview() {
         let app = start()
@@ -316,6 +339,25 @@ final class PhoneEditorTests: XCTestCase {
     @MainActor private func drag(_ on: XCUIElement, from: (Double, Double), to: (Double, Double)) {
         on.coordinate(withNormalizedOffset: CGVector(dx: from.0, dy: from.1))
             .press(forDuration: 0.05, thenDragTo: on.coordinate(withNormalizedOffset: CGVector(dx: to.0, dy: to.1)), withVelocity: .slow, thenHoldForDuration: 0.1)
+    }
+
+    /// Brings a slider's thumb slowly to `at`, 0 to 1, from a way off. A drag here ends a little past where it is sent, so the next is aimed that much short.
+    @MainActor private func slide(_ slider: XCUIElement, to at: Double) {
+        let thumb = 38 / slider.frame.width
+        func go(_ to: Double) {
+            let now = slider.normalizedSliderPosition
+            let from = thumb / 2 + now * (1 - thumb)
+            func place(_ x: Double) -> XCUICoordinate { slider.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5)) }
+            place(from).press(forDuration: 0.1, thenDragTo: place(from + (to - now) * (1 - thumb)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        var aim = at
+        for _ in 0..<6 {
+            if abs(slider.normalizedSliderPosition - at) < 0.2 { go(at > 0.5 ? at - 0.4 : at + 0.4) }
+            go(aim)
+            let off = slider.normalizedSliderPosition - at
+            if abs(off) < 0.005 { return }
+            aim -= off
+        }
     }
 
     /// The number a value starts with.
