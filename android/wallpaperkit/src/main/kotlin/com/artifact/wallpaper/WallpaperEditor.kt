@@ -78,7 +78,7 @@ class WallpaperEditor(private val context: Context) {
     /** Opens [source] for a photo for the sheet. */
     fun pick(source: WallpaperSource) { picker?.invoke(source) }
 
-    /** Takes the photo off the sheet: it is back on a color, and Apply keeps that color in the photo's place. */
+    /** Takes the photo off the sheet: it is back on a color, with the texture and curve it has, and Apply keeps that in the photo's place. */
     fun removePhoto() { photo = null; photoNew = false; photoMode = false }
 
     /** Closes the sheet and lets its photo go. */
@@ -86,14 +86,14 @@ class WallpaperEditor(private val context: Context) {
 
     /**
      * Keeps the sheet's look: [spec] as the color, or with [onPhoto] the
-     * sheet's photo and [spec]'s wash over it (none without one); then,
+     * sheet's photo and [spec]'s wash and effects on it, if any; then,
      * where it is not the wallpaper yet, opens Android's preview of it.
      */
     fun keep(spec: ColorWallpaper.Spec, onPhoto: Boolean) {
         if (!onPhoto) { keepColor(spec.copy(wash = null)); return }
         val picked = photo.takeIf { photoNew }
         Thread {
-            val kept = OwnWallpaper.savePicture(context, picked, spec.takeIf { it.wash != null })
+            val kept = OwnWallpaper.savePicture(context, picked, spec)
             main.post { close() }
             finish(kept, "photo new=${picked != null} wash=${spec.wash?.let { ColorWallpaper.write(spec) } ?: "none"}")
         }.start()

@@ -13,8 +13,10 @@ import android.util.Log
 import java.io.File
 import com.artifact.wallpaper.core.ColorWallpaper
 import com.artifact.wallpaper.core.PhotoWash
+import com.artifact.wallpaper.core.WallpaperCurve
 import com.artifact.wallpaper.core.WallpaperMotion
 import java.util.concurrent.CopyOnWriteArraySet
+import kotlin.math.roundToInt
 
 /**
  * The app's own wallpaper: a picture the person chose, kept in the app's
@@ -31,7 +33,9 @@ import java.util.concurrent.CopyOnWriteArraySet
  * ([ColorWallpaper]), kept as one line in `wallpaper/color.txt` and drawn
  * at the size asked for: keeping a picture or a color drops the other.
  * A color with a wash ([PhotoWash]) is kept beside the picture instead,
- * and the picture is drawn washed with it ([load]).
+ * and the picture is drawn washed with it, on its curve and behind its
+ * texture ([load]). Such a line always has a wash, one of nothing for a
+ * photo with only a texture, since a line without one is a color.
  */
 object OwnWallpaper {
     /**
@@ -92,14 +96,15 @@ object OwnWallpaper {
 
     /**
      * Keeps a picture's look from the Wallpaper sheet: [photo] as the
-     * picture where it is a new one, and [spec]'s wash over it, or none.
+     * picture where it is a new one, and [spec]'s wash and effects on it, or none.
      * Tells the listeners once. Off the main thread.
      */
     fun savePicture(context: Context, photo: Bitmap?, spec: ColorWallpaper.Spec?): Boolean {
         if (photo != null && !writePicture(context, photo, null)) return false
         if (!file(context).isFile) return false
+        val look = if (spec != null && spec.wash == null && spec.lit) spec.copy(wash = PhotoWash.Wash(PhotoWash.Blend.None)) else spec
         val ok = runCatching {
-            if (spec?.wash != null) { colorFile(context).writeText(ColorWallpaper.write(spec)) } else colorFile(context).delete()
+            if (look?.wash != null) { colorFile(context).writeText(ColorWallpaper.write(look)) } else colorFile(context).delete()
             true
         }.onFailure { Log.e(host.tag, "home own wallpaper wash not kept: $it") }.getOrDefault(false)
         listeners.forEach { it() }
@@ -143,16 +148,22 @@ object OwnWallpaper {
 
     /**
      * [photo] drawn [w] by [h] in Display P3, scaled to cover and centered
-     * as the wallpaper draws it, then washed with [spec] ([PhotoWash]).
+     * as the wallpaper draws it, then on [spec]'s curve, behind its texture,
+     * washed and lit ([PhotoWash.draw]).
      * Drawing it converts its colors from its own space to P3. The wash's
-     * gradient is a screen [across] wide's.
+     * gradient is a screen [across] wide's, and [unit] is the picture's
+     * pixels to a dp of that screen, which sizes the texture.
      */
-    fun washed(photo: Bitmap, spec: ColorWallpaper.Spec?, w: Int, h: Int, across: Double = w.toDouble()): Bitmap {
-        val covered = cover(photo, w, h)
-        if (spec?.wash == null) return covered
-        val bytes = java.nio.ByteBuffer.allocate(w * h * 4)
-        covered.copyPixelsToBuffer(bytes)
-        return p3Bitmap(PhotoWash.apply(bytes.array(), w, h, spec, across = across), w, h)
+    fun washed(photo: Bitmap, spec: ColorWallpaper.Spec?, w: Int, h: Int, across: Double = w.toDouble(), unit: Double = ColorWallpaper.unit(w, h)): Bitmap {
+        if (spec == null || spec.wash == null && !spec.lit) return cover(photo, w, h)
+        val (pw, ph) = WallpaperCurve.needs(spec.curve, w, h).let { (most, tall) ->
+            // A bend shows more of the photo than the screen's pixels, but no more than the photo has.
+            val has = minOf(photo.width.toDouble() / most, photo.height.toDouble() / tall).coerceIn(w.toDouble() / most, 1.0)
+            (most * has).roundToInt() to (tall * has).roundToInt()
+        }
+        val bytes = java.nio.ByteBuffer.allocate(pw * ph * 4)
+        cover(photo, pw, ph).also { it.copyPixelsToBuffer(bytes) }.recycle()
+        return p3Bitmap(PhotoWash.draw(bytes.array(), pw, ph, spec, w, h, unit = unit, across = across), w, h)
     }
 
     /** [photo] [w] by [h] in Display P3, scaled to cover and centered. */
@@ -169,12 +180,13 @@ object OwnWallpaper {
      * [photo] made ready for the wallpaper on a screen [w] by [h]: scaled,
      * cut and washed once, with the width a swipe can show
      * ([WallpaperMotion.fit]), so a frame of a swipe draws it moved and
-     * nothing else. A wash's gradient lies as on the screen. Off the main
-     * thread.
+     * nothing else. A wash's gradient lies as on the screen, and its curve
+     * and texture are part of the picture and slide with it. [unit] is the
+     * screen's pixels to a dp. Off the main thread.
      */
-    fun ready(photo: Bitmap, spec: ColorWallpaper.Spec?, w: Int, h: Int, turning: Boolean, tilting: Boolean): Bitmap {
+    fun ready(photo: Bitmap, spec: ColorWallpaper.Spec?, w: Int, h: Int, turning: Boolean, tilting: Boolean, unit: Double = ColorWallpaper.unit(w, h)): Bitmap {
         val fit = WallpaperMotion.fit(turning, tilting, w.toDouble(), h.toDouble(), photo.width.toDouble(), photo.height.toDouble())
-        return washed(photo, spec, fit.width, fit.height, w * WallpaperMotion.pose(1.0, 0.0, 0.0, 0.0, tilting).scale)
+        return washed(photo, spec, fit.width, fit.height, w * WallpaperMotion.pose(1.0, 0.0, 0.0, 0.0, tilting).scale, unit)
     }
 
     /** [bitmap] in the graphics processor's own memory, or as it is where the phone cannot. */
@@ -351,8 +363,9 @@ object OwnWallpaper {
                 .onFailure { Log.e(host.tag, "home own wallpaper color not drawn: $it") }.getOrNull()
         }
         wash(context)?.let { spec ->
-            val photo = decode(context, w, h) ?: return null
-            return runCatching { washed(photo, spec, w, h) }.onFailure { Log.e(host.tag, "home own wallpaper wash not drawn: $it") }.getOrNull()
+            val (pw, ph) = WallpaperCurve.needs(spec.curve, w, h)
+            val photo = decode(context, pw, ph) ?: return null
+            return runCatching { washed(photo, spec, w, h, unit = unit(context, w)) }.onFailure { Log.e(host.tag, "home own wallpaper wash not drawn: $it") }.getOrNull()
         }
         return decode(context, atLeastW, atLeastH)
     }

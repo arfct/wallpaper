@@ -1,5 +1,6 @@
 package com.artifact.wallpaper.core
 
+import java.util.stream.IntStream
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cbrt
@@ -35,7 +36,10 @@ object ColorWallpaper {
      * have a [mid] color, which the gradient passes through [bias] of the
      * way down ([color]). With a [wash] it is drawn over the kept photo as
      * that wash says ([PhotoWash]), not in place of it. A [texture] is lit by
-     * the color or gradient ([WallpaperTexture]); a photo has none.
+     * the color or gradient ([WallpaperTexture]), and a photo is seen through
+     * it. A [curve] bends the sheet all of it is on ([WallpaperCurve]), and
+     * [reflect], the Highlight, is how much the surface reflects the gradient
+     * and its two lightboxes, 0 to 1.
      */
     data class Spec(
         val first: Oklch,
@@ -45,6 +49,8 @@ object ColorWallpaper {
         val mid: Oklch? = null,
         val bias: Double = 0.5,
         val texture: WallpaperTexture.Texture? = null,
+        val curve: WallpaperCurve.Curve? = null,
+        val reflect: Double? = null,
     ) {
         /** Whether the gradient is Euclid's ramp around [first]. */
         val auto: Boolean get() = gradient && second == null
@@ -57,6 +63,12 @@ object ColorWallpaper {
 
         /** An automatic gradient as one of chosen colors, its ends and its middle; any other as it is. */
         val chosen: Spec get() = if (auto) copy(first = top, second = bottom, mid = first, bias = 0.5) else this
+
+        /** The gradient turned over; one color as it is. An automatic one becomes chosen colors, since its own run from light to dark. */
+        val swapped: Spec get() = if (gradient) chosen.let { it.copy(first = it.bottom, second = it.top, bias = 1.0 - it.bias) } else this
+
+        /** Whether it has a surface to light: a texture, a curve or a Highlight. */
+        val lit: Boolean get() = texture != null || curve != null || (reflect ?: 0.0) > 0.0
 
         /** The middle color where it is drawn: only on a gradient with a chosen bottom. */
         val middle: Oklch? get() = mid?.takeIf { gradient && second != null }
@@ -142,9 +154,21 @@ object ColorWallpaper {
     /** The vividness under which a color counts as gray. */
     const val GRAY = 0.004
 
-    /** The lightness and chroma the picker's strip of hues is drawn at: a chroma Display P3 holds at every hue there, so the strip is even. */
+    /** A lightness, and a chroma Display P3 holds at every hue there: the picker's strip of hues starts from them. */
     const val STRIP_L = 0.76
     const val STRIP_C = 0.125
+
+    /**
+     * The colors a strip of hues is drawn in, from hue 0 round to 360: each
+     * [vivid] of the way from one lightness and chroma for all of them, 0, to
+     * its purest ([cusp]), 1. Close together, since the purest turn sharply
+     * at P3's primaries.
+     */
+    fun hues(vivid: Double): List<Oklch> = List(181) { i ->
+        val h = i * 2.0
+        val (l, c) = cusp(h)
+        Oklch(STRIP_L + (l - STRIP_L) * vivid, STRIP_C + (c - STRIP_C) * vivid, h)
+    }
 
     /**
      * The picker's field for hue [h], [cols] by [rows], as Display P3
@@ -427,45 +451,68 @@ object ColorWallpaper {
      */
     fun render(spec: Spec, w: Int, h: Int, seed: Long = 1L, unit: Double = unit(w, h)): ByteArray {
         val out = ByteArray(w * h * 4)
-        if (!spec.gradient && spec.texture == null) {
+        if (!spec.gradient && !spec.lit) {
             val c = p3(spec.first)
             val r = (c[0] * 255).roundToInt().toByte(); val g = (c[1] * 255).roundToInt().toByte(); val b = (c[2] * 255).roundToInt().toByte()
             var p = 0
             for (i in 0 until w * h) { out[p++] = r; out[p++] = g; out[p++] = b; out[p++] = -1 }
             return out
         }
-        val lut = FloatArray((STEPS + 1) * 3)
-        for (i in 0..STEPS) {
-            val c = p3(color(spec, i / STEPS.toDouble()))
-            for (k in 0..2) lut[i * 3 + k] = (c[k] * 255).toFloat()
-        }
-        val r = 2.0 * w
-        val sags = DoubleArray(w) { x -> val dx = x + 0.5 - w / 2.0; r - sqrt((r * r - dx * dx).coerceAtLeast(0.0)) }
         var state = seed xor 0x5DEECE66DL
         if (state == 0L) state = 1L
         val noise = NOISE.toFloat()
-        val painter = spec.texture?.let { WallpaperTexture.Painter(spec, it, w, h, unit, 255f) }
-        val color = FloatArray(3)
         var p = 0
-        for (y in 0 until h) {
-            val fromBottom = h - (y + 0.5)
-            for (x in 0 until w) {
-                val t = (1.0 - (fromBottom - sags[x]) / h).coerceIn(0.0, 1.0) * STEPS
-                val i = t.toInt().coerceAtMost(STEPS - 1)
-                val f = (t - i).toFloat()
-                for (k in 0..2) color[k] = lut[i * 3 + k] + (lut[(i + 1) * 3 + k] - lut[i * 3 + k]) * f
-                painter?.paint(color, x, y, t / STEPS)
+        bands(spec, w, h, unit, 255f) { colors, pixels ->
+            for (i in 0 until pixels) {
                 for (k in 0..2) {
                     // xorshift64: a fresh number for each channel, so the noise is a different color at every pixel.
                     state = state xor (state shl 13); state = state xor (state ushr 7); state = state xor (state shl 17)
                     val n = ((state ushr 40).toFloat() / (1 shl 24) - 0.5f) * noise
-                    val v = color[k] + n
+                    val v = colors[i * 3 + k] + n
                     out[p++] = (v + 0.5f).toInt().coerceIn(0, 255).toByte()
                 }
                 out[p++] = -1
             }
         }
         return out
+    }
+
+    /** Rows drawn at once, on every core. */
+    private const val BAND = 64
+
+    /**
+     * [spec]'s colors before their noise, three floats a pixel with a
+     * channel's most being [full], given to [use] a band of rows at a time
+     * from the top. The noise is one run of numbers, so it is added in order.
+     */
+    private inline fun bands(spec: Spec, w: Int, h: Int, unit: Double, full: Float, use: (colors: FloatArray, pixels: Int) -> Unit) {
+        val lut = ramp(spec).also { for (i in it.indices) it[i] *= full }
+        val sags = sags(w)
+        val painter = if (spec.lit) WallpaperTexture.Painter(spec, lut, w, h, unit, full) else null
+        val colors = FloatArray(minOf(BAND, h) * w * 3)
+        for (from in 0 until h step BAND) {
+            val rows = minOf(BAND, h - from)
+            IntStream.range(0, rows).parallel().forEach { row ->
+                val y = from + row
+                val fromBottom = h - (y + 0.5)
+                val paint = painter?.Row()
+                for (x in 0 until w) {
+                    val at = (row * w + x) * 3
+                    val t = (1.0 - (fromBottom - sags[x]) / h).coerceIn(0.0, 1.0) * STEPS
+                    val i = t.toInt().coerceAtMost(STEPS - 1)
+                    val f = (t - i).toFloat()
+                    for (k in 0..2) colors[at + k] = lut[i * 3 + k] + (lut[(i + 1) * 3 + k] - lut[i * 3 + k]) * f
+                    paint?.paint(colors, at, x, y, t / STEPS)
+                }
+            }
+            use(colors, rows * w)
+        }
+    }
+
+    /** How far each column's line of one color sags below the middle's, in a picture [w] wide: the arc of a screen [across] wide. */
+    internal fun sags(w: Int, across: Double = w.toDouble()): DoubleArray {
+        val r = 2.0 * across
+        return DoubleArray(w) { x -> val dx = x + 0.5 - w / 2.0; r - sqrt((r * r - dx * dx).coerceAtLeast(0.0)) }
     }
 
     /**
@@ -497,42 +544,28 @@ object ColorWallpaper {
     fun renderDeep(spec: Spec, w: Int, h: Int, seed: Long = 1L, unit: Double = unit(w, h)): IntArray {
         val out = IntArray(w * h)
         fun pack(r: Int, g: Int, b: Int) = r or (g shl 10) or (b shl 20) or (3 shl 30)
-        if (!spec.gradient && spec.texture == null) {
+        if (!spec.gradient && !spec.lit) {
             val c = p3(spec.first)
             out.fill(pack((c[0] * 1023).roundToInt(), (c[1] * 1023).roundToInt(), (c[2] * 1023).roundToInt()))
             return out
         }
-        val lut = FloatArray((STEPS + 1) * 3)
-        for (i in 0..STEPS) {
-            val c = p3(color(spec, i / STEPS.toDouble()))
-            for (k in 0..2) lut[i * 3 + k] = (c[k] * 1023).toFloat()
-        }
-        val r = 2.0 * w
-        val sags = DoubleArray(w) { x -> val dx = x + 0.5 - w / 2.0; r - sqrt((r * r - dx * dx).coerceAtLeast(0.0)) }
         var state = seed xor 0x5DEECE66DL
         if (state == 0L) state = 1L
         val noise = DEEP_NOISE.toFloat()
-        val painter = spec.texture?.let { WallpaperTexture.Painter(spec, it, w, h, unit, 1023f) }
-        val color = FloatArray(3)
         val channel = IntArray(3)
-        for (y in 0 until h) {
-            val fromBottom = h - (y + 0.5)
-            for (x in 0 until w) {
-                val t = (1.0 - (fromBottom - sags[x]) / h).coerceIn(0.0, 1.0) * STEPS
-                val i = t.toInt().coerceAtMost(STEPS - 1)
-                val f = (t - i).toFloat()
-                for (k in 0..2) color[k] = lut[i * 3 + k] + (lut[(i + 1) * 3 + k] - lut[i * 3 + k]) * f
-                painter?.paint(color, x, y, t / STEPS)
+        var p = 0
+        bands(spec, w, h, unit, 1023f) { colors, pixels ->
+            for (i in 0 until pixels) {
                 for (k in 0..2) {
                     state = state xor (state shl 13); state = state xor (state ushr 7); state = state xor (state shl 17)
                     // Two even numbers from one draw's two halves: their sum is triangular.
                     val a = ((state ushr 40) and 0xFFFFFF).toFloat() / (1 shl 24)
                     val b = ((state ushr 16) and 0xFFFFFF).toFloat() / (1 shl 24)
                     val n = (a + b - 1f) * noise
-                    val v = color[k] + n
+                    val v = colors[i * 3 + k] + n
                     channel[k] = (v + 0.5f).toInt().coerceIn(0, 1023)
                 }
-                out[y * w + x] = pack(channel[0], channel[1], channel[2])
+                out[p++] = pack(channel[0], channel[1], channel[2])
             }
         }
         return out
@@ -545,9 +578,10 @@ object ColorWallpaper {
     /**
      * The spec as one line: `solid` or `gradient`, then the colors as
      * L C H, then for a middle color `mid`, its L C H and its bias, then for a
-     * texture `texture`, its key, its depth and its size, then for a wash over
-     * the photo `wash`, its blend's key, its amount, and its saturation where
-     * it is not 1.
+     * texture `texture`, its key, its depth and its size, then for a curve
+     * `curve`, its axis and its amount, then for a Highlight `reflect` and its
+     * amount, then for a wash over the photo `wash`, its
+     * blend's key, its amount, and its saturation where it is not 1.
      */
     fun write(spec: Spec): String = buildString {
         append(if (spec.gradient) "gradient" else "solid")
@@ -555,6 +589,8 @@ object ColorWallpaper {
         spec.second?.let { append(' ').append(lch(it)) }
         spec.mid?.takeIf { spec.second != null }?.let { append(" mid ").append(lch(it)).append(' ').append("%.3f".format(java.util.Locale.ROOT, spec.bias)) }
         spec.texture?.let { append(" texture ").append(it.kind.key).append(' ').append("%.3f %.3f".format(java.util.Locale.ROOT, it.depth, it.size)) }
+        spec.curve?.let { append(" curve ").append(it.axis.key).append(' ').append("%.3f".format(java.util.Locale.ROOT, it.amount)) }
+        spec.reflect?.takeIf { it > 0.0 }?.let { append(" reflect ").append("%.3f".format(java.util.Locale.ROOT, it)) }
         spec.wash?.let {
             append(" wash ").append(it.blend.key).append(' ').append("%.3f".format(java.util.Locale.ROOT, it.amount))
             if (it.saturation != 1.0) append(' ').append("%.3f".format(java.util.Locale.ROOT, it.saturation))
@@ -565,14 +601,22 @@ object ColorWallpaper {
     fun read(text: String): Spec? = runCatching {
         val all = text.trim().split(Regex("\\s+"))
         val at = all.indexOf("wash")
-        val colored = if (at < 0) all else all.subList(0, at)
-        val textureAt = colored.indexOf("texture")
-        val before = if (textureAt < 0) colored else colored.subList(0, textureAt)
-        val texture = if (textureAt < 0) null else {
-            val parts = colored.drop(textureAt + 1).also { if (it.size != 3) return null }
+        // The words before [key], and those after it where it is there.
+        fun List<String>.cut(key: String) = indexOf(key).let { i -> if (i < 0) this to null else subList(0, i) to drop(i + 1) }
+        val (bent, reflected) = (if (at < 0) all else all.subList(0, at)).cut("reflect")
+        val (surfaced, curved) = bent.cut("curve")
+        val (before, textured) = surfaced.cut("texture")
+        val texture = textured?.let { parts ->
+            if (parts.size != 3) return null
             val depth = parts[1].toDouble().coerceIn(0.0, 1.0); val size = parts[2].toDouble().coerceIn(WallpaperTexture.SIZE_MIN, WallpaperTexture.SIZE_MAX)
             WallpaperTexture.Kind.entries.firstOrNull { it.key == parts[0] }?.let { WallpaperTexture.Texture(it, depth, size) }
         }
+        val curve = curved?.let { parts ->
+            val axis = WallpaperCurve.Axis.entries.firstOrNull { it.key == parts.firstOrNull() }
+            if (parts.size != 2 || axis == null) return null
+            WallpaperCurve.Curve(axis, parts[1].toDouble().coerceIn(WallpaperCurve.AMOUNT_MIN, WallpaperCurve.AMOUNT_MAX))
+        }
+        val reflect = reflected?.let { if (it.size != 1) return null else it[0].toDouble().coerceIn(0.0, 1.0) }
         val midAt = before.indexOf("mid")
         val parts = if (midAt < 0) before else before.subList(0, midAt)
         val midNumbers = if (midAt < 0) null else before.drop(midAt + 1).map { it.toDouble() }.also { if (it.size != 4) return null }
@@ -589,7 +633,7 @@ object ColorWallpaper {
         if (numbers.size != 3 && numbers.size != 6) return null
         Spec(
             Oklch(numbers[0], numbers[1], numbers[2]), gradient, if (numbers.size == 6) Oklch(numbers[3], numbers[4], numbers[5]) else null, wash,
-            midNumbers?.let { Oklch(it[0], it[1], it[2]) }, midNumbers?.get(3)?.coerceIn(BIAS_MIN, BIAS_MAX) ?: 0.5, texture,
+            midNumbers?.let { Oklch(it[0], it[1], it[2]) }, midNumbers?.get(3)?.coerceIn(BIAS_MIN, BIAS_MAX) ?: 0.5, texture, curve, reflect,
         )
     }.getOrNull()
 

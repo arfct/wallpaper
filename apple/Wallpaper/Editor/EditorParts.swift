@@ -7,137 +7,159 @@ enum Touch {
     #if os(macOS)
     static let symbol: CGFloat = 15
     static let button: CGFloat = 32
-    static let strip: CGFloat = 24
+    /// How far above and below the hue strip still moves it.
+    static let around = (above: 0.0, below: 0.0)
     #else
     static let symbol: CGFloat = 19
     static let button: CGFloat = 44
-    static let strip: CGFloat = 32
+    static let around = (above: 6.0, below: 14.0)
     #endif
+    /// How far a row of round buttons goes out at each side, so its symbols are under the preview's edge.
+    static let inset: CGFloat = (button - symbol) / 2 - 1
 }
 
-/// Puts one of Sanzo Wada's palettes in the colors' place, another each time.
-struct RandomButton: View {
-    let model: WallpaperEditorModel
-
-    var body: some View {
-        Button { model.randomize() } label: { IconLabel(symbol: "dice") }
-            .buttonStyle(.plain)
-            .help("Random Colors")
-            .accessibilityLabel("Random Colors")
+private extension WallpaperEditorModel.Effect {
+    var symbol: String {
+        switch self {
+        case .curve: "pano"
+        case .photo: "photo"
+        case .texture: "checkerboard.rectangle"
+        case .highlight: "lightbulb"
+        }
     }
 }
 
-/// What the colors lie on, a photo or a texture, each in the other's place,
-/// and the menu of the one there is: a photo's blends or the textures.
-struct ImageMenus: View {
-    @Bindable var model: WallpaperEditorModel
-    @Binding var choosingFile: Bool
-    /// The photo library's picker, where there is one.
+/// Where a photo is chosen from: Files, or also the photo library where there is a picker for it.
+struct PhotoSources {
+    let choosingFile: Binding<Bool>
     var choosingPhoto: Binding<Bool>?
+}
+
+/// Chooses a photo, with a menu of the sources where there are two.
+private struct PhotoButton: View {
+    let name: String
+    let sources: PhotoSources
 
     var body: some View {
-        imageMenu
-        if model.photo != nil { blendMenu } else if model.spec.texture != nil { textureMenu }
-        curveMenu
+        if let choosingPhoto = sources.choosingPhoto {
+            IconMenu(name, symbol: "photo") {
+                Button("Choose Photo…", systemImage: "photo") { choosingPhoto.wrappedValue = true }
+                Button("Choose File…", systemImage: "folder") { sources.choosingFile.wrappedValue = true }
+            }
+        } else {
+            IconButton(name: name, symbol: "photo") { sources.choosingFile.wrappedValue = true }
+        }
     }
+}
 
-    private var imageMenu: some View {
-        IconMenu("Photo or Texture", symbol: "photo.on.rectangle") {
-            Button("Choose File…", systemImage: "folder") { choosingFile = true }
-            if let choosingPhoto { Button("Choose Photo…", systemImage: "photo") { choosingPhoto.wrappedValue = true } }
-            Button("Add Texture", systemImage: "checkerboard.rectangle") { model.addTexture() }
-            if model.photo != nil {
-                Button("Remove", systemImage: "trash", role: .destructive) { model.removePhoto() }
-            } else if model.spec.texture != nil {
-                Button("Remove", systemImage: "trash", role: .destructive) { model.removeTexture() }
+/// The bottom row: a button to add each effect there isn't, and at the right
+/// the die, which puts another of Sanzo Wada's palettes in the colors' place.
+struct EffectButtons: View {
+    let model: WallpaperEditorModel
+    let photos: PhotoSources
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if !model.has(.photo) { PhotoButton(name: "Add Photo", sources: photos) }
+            ForEach([WallpaperEditorModel.Effect.texture, .curve, .highlight].filter { !model.has($0) }, id: \.self) { effect in
+                let off = effect == .highlight && !model.lights
+                IconButton(name: off ? "Highlight needs a texture or a curve" : "Add \(effect.rawValue)", symbol: effect.symbol) { model.add(effect) }
+                    .disabled(off)
+            }
+            Spacer()
+            IconButton(name: "Random Colors", symbol: "dice") { model.randomize() }
+        }
+        .padding(.horizontal, -Touch.inset)
+    }
+}
+
+/// The effects there are, a row for each: its icon, its kind, how much of it, and what takes it off.
+struct EffectRows: View {
+    @Bindable var model: WallpaperEditorModel
+    let photos: PhotoSources
+
+    /// Whether there is a row to show.
+    static func any(_ model: WallpaperEditorModel) -> Bool { WallpaperEditorModel.Effect.allCases.contains(where: model.has) || moves(model) }
+    private static func moves(_ model: WallpaperEditorModel) -> Bool { model.photo == nil && model.motion != .still }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if model.has(.curve) {
+                effect(.curve, slider("Curve amount", $model.bend, in: WallpaperCurve.range, says: "\(percent(abs(model.bend))) \(model.bend < 0 ? "concave" : "convex")")) {
+                    kinds("Curve", $model.axis, WallpaperCurve.Axis.allCases.map(Optional.some)) { $0?.label ?? "" }
+                }
+            }
+            if model.has(.photo) {
+                effect(.photo, slider("Photo strength", $model.strength, in: 0...1)) { kinds("Blend", $model.blend, offered, \.label) }
+            }
+            if model.has(.texture) {
+                effect(.texture, slider("Texture depth", $model.depth, in: 0...1)) { kinds("Texture", $model.texture, WallpaperTexture.Kind.allCases, \.label) }
+                row(slider("Texture size", $model.size, in: WallpaperTexture.sizeRange)) { Color.clear } name: { Text("Size") } end: { Color.clear }
+            }
+            if model.has(.highlight) {
+                effect(.highlight, slider("Highlight strength", $model.reflect, in: 0...1)) { Text("Highlight") }
+            }
+            if Self.moves(model) {
+                let seconds = Int(model.seconds.rounded())
+                row(slider("Duration", $model.seconds, in: WallpaperStore.secondsRange, says: "\(seconds) seconds")) { Color.clear } name: { Text("Duration") } end: {
+                    Text("\(seconds) s").monospacedDigit().foregroundStyle(.secondary).fixedSize()
+                }
             }
         }
+        .padding(.horizontal, -Touch.inset)
     }
 
-    private var blendMenu: some View {
-        IconMenu("Blend: \(model.blend.label)", symbol: "square.3.layers.3d") {
-            Picker("Blend", selection: $model.blend) { ForEach(offered, id: \.self) { Text($0.label) } }
-                .pickerStyle(.inline).labelsHidden()
-        }
-    }
-
-    private var textureMenu: some View {
-        IconMenu("Texture: \(model.texture.label)", symbol: "checkerboard.rectangle") {
-            Picker("Texture", selection: $model.texture) { ForEach(WallpaperTexture.Kind.allCases, id: \.self) { Text($0.label) } }
-                .pickerStyle(.inline).labelsHidden()
-        }
-    }
-
-    private var curveMenu: some View {
-        IconMenu("Curve: \(model.axis?.label ?? "Flat")", symbol: "perspective") {
-            Picker("Curve", selection: $model.axis) {
-                Text("Flat").tag(WallpaperCurve.Axis?.none)
-                ForEach(WallpaperCurve.Axis.allCases, id: \.self) { Text($0.label).tag(Optional($0)) }
+    private func effect(_ effect: WallpaperEditorModel.Effect, _ slider: some View, @ViewBuilder name: () -> some View) -> some View {
+        row(slider) {
+            if effect == .photo {
+                PhotoButton(name: "Choose Another Photo", sources: photos)
+            } else {
+                IconLabel(symbol: effect.symbol).accessibilityHidden(true)
             }
-            .pickerStyle(.inline).labelsHidden()
+        } name: { name() } end: {
+            IconButton(name: "Remove \(effect.rawValue)", symbol: "minus") { model.remove(effect) }
         }
+        .id(effect)
+    }
+
+    private func row(_ slider: some View, @ViewBuilder icon: () -> some View, @ViewBuilder name: () -> some View, @ViewBuilder end: () -> some View) -> some View {
+        HStack(spacing: 8) {
+            icon().frame(width: Touch.button)
+            name().lineLimit(1).minimumScaleFactor(0.7).frame(width: 108, alignment: .leading)
+            slider
+            end().frame(width: Touch.button)
+        }
+        .frame(height: Touch.button)
+    }
+
+    private func percent(_ number: Double) -> String { number.formatted(.percent.precision(.fractionLength(0))) }
+
+    /// `says` is its value in words, a percentage unless given.
+    private func slider(_ name: String, _ number: Binding<Double>, in range: ClosedRange<Double>, says: String? = nil) -> some View {
+        let says = says ?? percent(number.wrappedValue)
+        return Slider(value: number, in: range) { Text(name) }.labelsHidden().accessibilityValue(says).help(says)
+    }
+
+    /// The effect's kind, which opens the menu of them.
+    private func kinds<Kind: Hashable>(_ name: String, _ kind: Binding<Kind>, _ all: [Kind], _ label: @escaping (Kind) -> String) -> some View {
+        Menu {
+            Picker(name, selection: kind) { ForEach(all, id: \.self) { Text(label($0)) } }
+                .pickerStyle(.inline).labelsHidden()
+        } label: {
+            HStack(spacing: 5) {
+                Text(label(kind.wrappedValue))
+                Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(.secondary)
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .accessibilityLabel("\(name): \(label(kind.wrappedValue))")
     }
 
     /// The blends, with one kept from Android that the menu no longer offers.
     private var offered: [PhotoWash.Blend] {
         PhotoWash.Blend.offered.contains(model.blend) ? PhotoWash.Blend.offered : PhotoWash.Blend.offered + [model.blend]
-    }
-}
-
-/// The gradient's type under its preview: a capsule as tall as the hue strip beside it.
-struct TypeMenu: View {
-    @Bindable var model: WallpaperEditorModel
-
-    var body: some View {
-        Menu {
-            Picker("Bottom color", selection: $model.second) { ForEach(WallpaperEditorModel.Second.allCases, id: \.self) { Text($0.rawValue) } }
-                .pickerStyle(.inline).labelsHidden()
-        } label: {
-            HStack {
-                Text(model.second.rawValue)
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 12)
-            .frame(height: HueStrip.height)
-            .background(.primary.opacity(0.08), in: Capsule())
-            .contentShape(Capsule())
-        }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-        .accessibilityLabel("Bottom color")
-        .accessibilityValue(model.second.rawValue)
-        .accessibilityIdentifier("type")
-    }
-}
-
-/// The sliders under the picker, for what there is to set.
-struct EditorSliders: View {
-    @Bindable var model: WallpaperEditorModel
-
-    @ViewBuilder var body: some View {
-        if model.axis != nil { slider("Curve", $model.bend, in: WallpaperCurve.range) }
-        if model.photo != nil {
-            slider("Strength", $model.strength, in: 0...1)
-        } else {
-            if model.spec.texture != nil {
-                slider("Depth", $model.depth, in: 0...1)
-                slider("Size", $model.size, in: WallpaperTexture.sizeRange)
-            }
-            slider("Lightbox", $model.reflect, in: 0...1)
-            if model.motion != .still {
-                slider("Duration", $model.seconds, in: WallpaperStore.secondsRange, value: "\(Int(model.seconds.rounded())) s")
-            }
-        }
-    }
-
-    /// A slider under the picker, with its name at its left and its value, a percentage unless given, at its right.
-    private func slider(_ name: String, _ number: Binding<Double>, in range: ClosedRange<Double>, value: String? = nil) -> some View {
-        HStack(spacing: 12) {
-            Text(name).frame(width: 72, alignment: .leading)
-            Slider(value: number, in: range) { Text(name) }.labelsHidden()
-            Text(value ?? number.wrappedValue.formatted(.percent.precision(.fractionLength(0))))
-                .monospacedDigit().foregroundStyle(.secondary).lineLimit(1).frame(width: 48, alignment: .trailing)
-        }
     }
 }
 
@@ -147,6 +169,20 @@ private struct IconLabel: View {
 
     var body: some View {
         Image(systemName: symbol).font(.system(size: Touch.symbol)).frame(width: Touch.button, height: Touch.button).contentShape(Circle())
+    }
+}
+
+/// A round button with a symbol.
+private struct IconButton: View {
+    let name: String
+    let symbol: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) { IconLabel(symbol: symbol) }
+            .buttonStyle(.plain)
+            .help(name)
+            .accessibilityLabel(name)
     }
 }
 
@@ -200,9 +236,10 @@ private struct Dot: View {
 
 /// The wallpaper itself drawn small. A click on its top or bottom half
 /// chooses that color; Auto's one color is in the middle, and a Custom
-/// bottom adds the middle color's dot.
+/// bottom adds the middle color's dot. In its bottom corners are the menu of
+/// the gradient's types and what turns it over.
 struct WallpaperPreview: View {
-    let model: WallpaperEditorModel
+    @Bindable var model: WallpaperEditorModel
     let size: CGSize
     @State private var slide: CGFloat = 0
     @State private var sideways: Bool?
@@ -219,11 +256,40 @@ struct WallpaperPreview: View {
                 }
             }
             if model.second == .custom { middle }
+            HStack {
+                typeMenu
+                Spacer(minLength: 0)
+                Button { model.swap() } label: { cornerIcon("arrow.up.arrow.down") }
+                    .buttonStyle(.plain)
+                    .disabled(model.second == .solid)
+                    .help("Swap Colors")
+                    .accessibilityLabel("Swap Colors")
+            }
+            .frame(maxHeight: .infinity, alignment: .bottom)
         }
         .frame(width: size.width, height: size.height)
         .coordinateSpace(.named("preview"))
         .clipShape(corner)
         .overlay { corner.strokeBorder(.primary.opacity(0.18)) }
+    }
+
+    private var typeMenu: some View {
+        Menu {
+            Picker("Gradient", selection: $model.second) { ForEach(WallpaperEditorModel.Second.allCases, id: \.self) { Text($0.rawValue) } }
+                .pickerStyle(.inline).labelsHidden()
+        } label: { cornerIcon("a.circle") }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .help("Gradient: \(model.second.rawValue)")
+            .accessibilityLabel("Gradient")
+            .accessibilityValue(model.second.rawValue)
+            .accessibilityIdentifier("type")
+    }
+
+    /// White with a shadow, so that it shows on any color. As high as the bottom color's dot is.
+    private func cornerIcon(_ symbol: String) -> some View {
+        Image(systemName: symbol).font(.system(size: Touch.symbol, weight: .medium)).foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.55), radius: 1.5)
+            .frame(width: Touch.button, height: 48).contentShape(Rectangle())
     }
 
     private func part(_ stop: WallpaperEditorModel.Stop, _ name: String, _ color: ColorWallpaper.Oklch, letter: String?, at edge: Alignment) -> some View {
@@ -357,8 +423,20 @@ extension View {
     }
 }
 
+/// The field with the strip of hues joined under it, together as tall as the preview beside them.
+struct ColorPanel: View {
+    let model: WallpaperEditorModel
+
+    var body: some View {
+        VStack(spacing: 2) {
+            ColorField(model: model)
+            HueStrip(model: model)
+        }
+    }
+}
+
 /// Saturation across and brightness down for one hue, as Okhsv lays it out.
-struct ColorField: View {
+private struct ColorField: View {
     let model: WallpaperEditorModel
 
     var body: some View {
@@ -385,6 +463,7 @@ struct ColorField: View {
     /// Drawn again only when the hue changes.
     struct FieldPicture: View, Equatable {
         let hue: Double
+        private static let edge = UnevenRoundedRectangle(topLeadingRadius: 10, topTrailingRadius: 10, style: .continuous)
 
         var body: some View {
             ZStack {
@@ -392,27 +471,30 @@ struct ColorField: View {
                     Image(decorative: image, scale: 1).resizable().interpolation(.high)
                 }
             }
-            .clipShape(corner)
-            .overlay { corner.strokeBorder(.primary.opacity(0.18)) }
+            .clipShape(Self.edge)
+            .overlay { Self.edge.strokeBorder(.primary.opacity(0.18)) }
         }
     }
 }
 
-/// Every hue at one lightness and chroma, so none stands out.
-struct HueStrip: View {
+/// Every hue at nearly one lightness and chroma, so none stands out.
+private struct HueStrip: View {
     let model: WallpaperEditorModel
-    static let height = Touch.strip
-    private static let hues = (0...36).map { swiftUIColor(ColorWallpaper.Oklch(ColorWallpaper.stripL, ColorWallpaper.stripC, Double($0) * 10)) }
+    private static let height: CGFloat = 24
+    private static let edge = UnevenRoundedRectangle(bottomLeadingRadius: 10, bottomTrailingRadius: 10, style: .continuous)
+    private static let hues = ColorWallpaper.hues(0.15).map(swiftUIColor)
 
     var body: some View {
         GeometryReader { area in
             let inset = Self.height / 2
             let across = area.size.width - 2 * inset
-            Capsule().fill(LinearGradient(colors: Self.hues, startPoint: UnitPoint(x: inset / area.size.width, y: 0), endPoint: UnitPoint(x: 1 - inset / area.size.width, y: 0)))
-                .overlay { Capsule().strokeBorder(.primary.opacity(0.18)) }
-            Dot(color: model.pick.color, size: Self.height).position(x: inset + model.pick.h / 360 * across, y: Self.height / 2)
+            Self.edge.fill(LinearGradient(colors: Self.hues, startPoint: UnitPoint(x: inset / area.size.width, y: 0), endPoint: UnitPoint(x: 1 - inset / area.size.width, y: 0)))
+                .overlay { Self.edge.strokeBorder(.primary.opacity(0.18)) }
+            Circle().fill(.white).frame(width: Self.height * 2 / 3, height: Self.height * 2 / 3)
+                .position(x: inset + model.pick.h / 360 * across, y: Self.height / 2)
             Color.clear.contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0).onChanged { model.move(hue: min(max(($0.location.x - inset) / across, 0), 1) * 360) })
+                .padding(.top, -Touch.around.above).padding(.bottom, -Touch.around.below)
         }
         .frame(height: Self.height)
         .accessibilityElement()

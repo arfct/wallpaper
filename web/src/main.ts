@@ -24,6 +24,12 @@ const screen = $<HTMLSelectElement>('#screen');
 const file = $<HTMLInputElement>('#file');
 const download = $<HTMLButtonElement>('#download');
 const problem = $('#problem');
+const adds = {
+  photo: $<HTMLButtonElement>('#add-photo'),
+  texture: $<HTMLButtonElement>('#add-texture'),
+  curve: $<HTMLButtonElement>('#add-curve'),
+  highlight: $<HTMLButtonElement>('#add-highlight'),
+};
 const stops: Record<Stop, HTMLElement> = {
   top: $('#top'),
   middle: $('#middle'),
@@ -84,13 +90,15 @@ function dot(of: HTMLElement, color: Oklch, letter = '') {
   mark.textContent = letter;
 }
 
-function slider(id: string, value: number | undefined) {
+/** Shows the row of an effect there is, and hides one there isn't. */
+function row(id: string, value: number | undefined, says = percent) {
   const row = $(id);
   row.hidden = value === undefined;
   if (value === undefined) return;
   const input = row.querySelector('input')!;
   if (input.valueAsNumber !== value) input.valueAsNumber = value;
-  row.querySelector('output')!.textContent = percent(value);
+  input.title = says(value);
+  input.setAttribute('aria-valuetext', says(value));
 }
 
 /** Shows what the editor holds, everywhere it shows. */
@@ -133,24 +141,28 @@ function show() {
   if (hue.valueAsNumber !== pick.h) hue.valueAsNumber = pick.h;
   hue.setAttribute('aria-valuetext', `${Math.round(pick.h)} degrees`);
 
-  $('#photo').setAttribute('aria-pressed', String(Boolean(photo)));
-  $('#texture').setAttribute('aria-pressed', String(Boolean(texture)));
-  $('#remove').hidden = !photo && !texture;
-  $('#kind-menu').hidden = !texture;
-  $('#blend-menu').hidden = !photo;
+  $<HTMLButtonElement>('#swap').disabled = editor.type === 'solid';
+
+  const { curve, reflect } = spec;
   if (texture) kind.value = texture.kind;
   blend.value = wash.blend;
-  slider('#strength', photo && wash.amount);
-  slider('#depth', texture?.depth);
-  slider('#size', texture?.size);
-  const { curve } = spec;
-  axis.value = curve?.axis ?? '';
-  slider('#curve', curve?.amount);
-  slider('#reflect', photo ? undefined : (spec.reflect ?? 0));
-  $('#curve input').setAttribute(
-    'aria-valuetext',
-    `${percent(Math.abs(curve?.amount ?? 0))} ${(curve?.amount ?? 0) < 0 ? 'concave' : 'convex'}`,
-  );
+  if (curve) axis.value = curve.axis;
+  row('#curve', curve?.amount, (v) => `${percent(Math.abs(v))} ${v < 0 ? 'concave' : 'convex'}`);
+  row('#strength', photo && wash.amount);
+  row('#depth', texture?.depth);
+  row('#size', texture?.size);
+  row('#highlight', reflect);
+  // An effect moves up from the row of those to add.
+  adds.photo.hidden = Boolean(photo);
+  adds.texture.hidden = Boolean(texture);
+  adds.curve.hidden = Boolean(curve);
+  adds.highlight.hidden = reflect !== undefined;
+  // Light shows on a slope, and a flat sheet has none.
+  adds.highlight.disabled = !texture && !curve;
+  const does = adds.highlight.disabled ? 'Highlight needs a texture or a curve' : 'Add Highlight';
+  adds.highlight.title = does;
+  adds.highlight.setAttribute('aria-label', does);
+  $('#effects').hidden = !(photo || texture || curve || reflect !== undefined);
 
   redraw();
   clearTimeout(saving);
@@ -164,11 +176,11 @@ function show() {
 function shape() {
   const { w, h } = chosen();
   const narrow = innerWidth < 640;
-  const tall = Math.min(Math.max(innerHeight - 330, 110), narrow && w > h ? 130 : 200);
+  const tall = Math.min(Math.max(innerHeight - 280, 110), narrow && w > h ? 130 : 200);
   const across = Math.max((tall * w) / h, 104);
   preview.style.setProperty('--w', `${across}px`);
-  preview.style.setProperty('--h', `${tall}px`);
-  panel.style.setProperty('--panel', `${Math.max(across + 330, 440)}px`);
+  panel.style.setProperty('--h', `${tall}px`);
+  panel.style.setProperty('--panel', `${across + 248}px`);
   redraw();
 }
 
@@ -183,6 +195,10 @@ const change = (make: () => void) => () => {
 $('#random').addEventListener(
   'click',
   change(() => editor.randomize()),
+);
+$('#swap').addEventListener(
+  'click',
+  change(() => editor.swap()),
 );
 type.addEventListener(
   'change',
@@ -308,7 +324,8 @@ async function load(picture?: Blob | null) {
 const picture = (data: DataTransfer | null) =>
   [...(data?.files ?? [])].find((f) => f.type.startsWith('image/'));
 
-$('#photo').addEventListener('click', () => file.click());
+for (const button of [adds.photo, $('#replace')])
+  button.addEventListener('click', () => file.click());
 file.addEventListener('change', async () => {
   await load(file.files?.[0]);
   // So the same file can be chosen again.
@@ -321,19 +338,44 @@ document.addEventListener('drop', (e) => {
 });
 document.addEventListener('paste', (e) => load(picture(e.clipboardData)));
 
-$('#texture').addEventListener(
-  'click',
-  change(() => {
-    if (!editor.texture) editor.addTexture();
-  }),
+/** Adds an effect from its button and takes it off from its row. The focus goes with it, since each hides what was pressed. */
+function effect(add: HTMLElement, id: string, put: (() => void) | undefined, off: () => void) {
+  const less = $(`${id} .less`);
+  if (put) {
+    add.addEventListener('click', () => {
+      put();
+      show();
+      $(`${id} input`).focus({ focusVisible: false } as FocusOptions);
+    });
+  }
+  less.addEventListener('click', () => {
+    off();
+    show();
+    // Highlight's button is off with nothing left to light.
+    const next = add.matches(':disabled') ? $('#random') : add;
+    next.focus({ focusVisible: false } as FocusOptions);
+  });
+}
+effect(adds.photo, '#strength', undefined, () => editor.removePhoto());
+effect(
+  adds.texture,
+  '#depth',
+  () => editor.addTexture(),
+  () => editor.removeTexture(),
 );
-$('#remove').addEventListener(
-  'click',
-  change(() => {
-    editor.remove();
-    // The button that had the focus goes with what it removed.
-    $('#photo').focus({ focusVisible: false } as FocusOptions);
-  }),
+effect(
+  adds.curve,
+  '#curve',
+  () => editor.bend('vertical'),
+  () => editor.bend(),
+);
+effect(
+  adds.highlight,
+  '#highlight',
+  () => editor.addHighlight(),
+  () => {
+    editor.highlight = undefined;
+  },
 );
 kind.addEventListener(
   'change',
@@ -341,7 +383,7 @@ kind.addEventListener(
 );
 axis.addEventListener(
   'change',
-  change(() => editor.bend((axis.value || undefined) as Curve['axis'] | undefined)),
+  change(() => editor.bend(axis.value as Curve['axis'])),
 );
 blend.addEventListener(
   'change',
@@ -361,8 +403,8 @@ slide('#strength', (amount) => {
   editor.strength = amount;
 });
 slide('#depth', (depth) => editor.changeTexture({ depth }));
-slide('#reflect', (amount) => {
-  editor.reflect = amount;
+slide('#highlight', (amount) => {
+  editor.highlight = amount;
 });
 slide('#curve', (amount) => {
   editor.curve = amount;
@@ -434,6 +476,7 @@ screen.addEventListener('change', shape);
 
 toggle.addEventListener('click', () => {
   const away = panel.toggleAttribute('data-away');
+  $('#save').toggleAttribute('data-away', away);
   toggle.setAttribute('aria-expanded', String(!away));
 });
 addEventListener('resize', shape);

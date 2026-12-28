@@ -5,8 +5,9 @@
  * after Android's live wallpaper (`OwnWallpaperService.kt`).
  */
 import { NOISE, P3_TO_SRGB, type Spec, STEPS, unitFor } from './core/color';
-import { AXES, bendOf, lay, needs, PHOTO_LIT, PHOTO_SHADE } from './core/curve';
+import { AXES, bendOf, lay, needs, PHOTO_GLOW, PHOTO_LIT, PHOTO_SHADE } from './core/curve';
 import {
+  bendsBy,
   GLOW,
   KINDS,
   type Kind,
@@ -49,6 +50,7 @@ uniform vec2 photoSize;
 uniform vec2 stretched;
 uniform float place;
 uniform float depth;
+uniform float bends;
 uniform int axis;
 uniform float eye;
 uniform float bow;
@@ -148,17 +150,20 @@ void main() {
   float t = clamp(1.0 - (size.y - xy.y - sag) / size.y, 0.0, 1.0);
   vec2 bent;
   vec2 on = size / 2.0 + spot(xy - size / 2.0, bent);
+  vec3 m = textured ? (texture(tile, (on + start) / tileSize).rgb * 255.0 - 128.0) / 127.0 * depth : vec3(0.0);
   vec3 c;
   if (blend >= 0) {
+    // Seen through the texture: behind in texture.ts. Past the edges of the part that shows, the photo turns back.
+    vec2 part = 0.5 + (on - size / 2.0 - m.xy * bends) / (size * zoom);
+    part = 1.0 - abs(1.0 - mod(part, 2.0));
     float scale = max(size.x / photoSize.x, size.y / photoSize.y);
-    vec3 b = texture(photo, 0.5 + (on - size / 2.0) / (photoSize * scale * zoom)).rgb;
+    vec3 b = texture(photo, 0.5 + (part - 0.5) * size / (photoSize * scale)).rgb;
     c = mix(b, washed(b, t), amount);
     c = mix(vec3(dot(LUMA, c)), c, saturation);
   } else {
     c = along(t);
   }
   if (lit) {
-    vec3 m = textured ? (texture(tile, (on + start) / tileSize).rgb * 255.0 - 128.0) / 127.0 * depth : vec3(0.0);
     m.xy -= bent * dot(m.xy, bent) / (1.0 + sqrt(max(1.0 - dot(bent, bent), 0.0)));
     vec2 calm = m.xy * smoothstep(${SETTLE[0].toFixed(2)}, ${SETTLE[1].toFixed(2)}, length(m.xy)) + bent;
     m.xy += bent;
@@ -167,6 +172,7 @@ void main() {
     float face = clamp((m.x * (ux * q + ${SIDE.toFixed(2)}) - m.y * sqrt(1.0 - ux * ux) * q + m.z), -1.0, 1.0);
     if (blend >= 0) {
       c = face > 0.0 ? c + (1.0 - c) * ${PHOTO_LIT} * face : c * (1.0 + ${PHOTO_SHADE} * face);
+      c = mix(c, vec3(1.0), boxes(calm, q) * reflected * ${PHOTO_GLOW});
     } else {
     if (reflected > 0.0) {
       t = clamp(t + reflected * ${WRAP} * m.y, 0.0, 1.0);
@@ -362,6 +368,7 @@ export class Renderer {
       gl.uniform2f(at.tileSize, width, height);
       gl.uniform2f(at.start, ...start(texture.kind, width, height, w, h));
       gl.uniform1f(at.depth, texture.depth);
+      gl.uniform1f(at.bends, bendsBy(texture, unitFor(w, h)));
     }
     if (texture || curve || reflect) {
       if (made.lights !== colors) {

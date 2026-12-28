@@ -133,8 +133,7 @@ object PhotoWash {
         val saturation = wash.saturation.toFloat().coerceIn(SATURATION_MIN.toFloat(), SATURATION_MAX.toFloat())
         val ramp = ColorWallpaper.ramp(spec)
         val steps = ColorWallpaper.STEPS
-        val r2 = 2.0 * across
-        val sags = DoubleArray(w) { x -> val dx = x + 0.5 - w / 2.0; r2 - sqrt((r2 * r2 - dx * dx).coerceAtLeast(0.0)) }
+        val sags = ColorWallpaper.sags(w, across)
         // Color: for each place down the gradient and each lightness, the gradient's hue and vividness at that lightness.
         val colorTable = if (wash.blend == Blend.Color) FloatArray(PLACES * (LEVELS + 1) * 3).also { table ->
             for (p in 0 until PLACES) {
@@ -215,6 +214,15 @@ object PhotoWash {
         }
         return out
     }
+
+    /**
+     * The photo as the wallpaper has it: laid on [spec]'s curve and seen
+     * through its texture ([WallpaperTexture.behind]), washed ([apply]), then
+     * lit ([WallpaperTexture.shine]). [photo], [pw] by [ph], is in the shape
+     * of the picture drawn, [w] by [h] at [unit] pixels a dp.
+     */
+    fun draw(photo: ByteArray, pw: Int, ph: Int, spec: ColorWallpaper.Spec, w: Int, h: Int, seed: Long = 1L, unit: Double = ColorWallpaper.unit(w, h), across: Double = w.toDouble()): ByteArray =
+        apply(WallpaperTexture.behind(photo, pw, ph, spec, w, h, unit), w, h, spec, seed, across).also { WallpaperTexture.shine(it, spec, w, h, unit, across) }
 
     /**
      * A separable blend of the photo's channel [b] and the color's [s], as

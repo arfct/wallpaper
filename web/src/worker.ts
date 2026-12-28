@@ -1,8 +1,7 @@
 /** The work too long for a frame: a texture's tile, and the wallpaper's picture at its full size. */
 import { render, type Spec } from './core/color';
-import { lay } from './core/curve';
 import { png } from './core/png';
-import { type Kind, shine, tile } from './core/texture';
+import { behind, type Kind, shine, tile } from './core/texture';
 import { applyWash } from './core/wash';
 
 export type Job =
@@ -20,7 +19,7 @@ addEventListener('message', async ({ data }: MessageEvent<Job>) => {
   if ('spec' in data) {
     const { spec, w, h, photo } = data;
     if (photo) {
-      const px = applyWash(lay(photo, spec.curve, w, h), w, h, spec);
+      const px = applyWash(behind(photo, spec, w, h), w, h, spec);
       shine(px, spec, w, h);
       postMessage(await png(px, w, h));
     } else postMessage(await png(render(spec, w, h), w, h));

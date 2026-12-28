@@ -4,7 +4,8 @@ import SwiftUI
 import WallpaperKit
 
 /// The wallpaper across the display with the editor's sheet over it, in the
-/// order of Android's: the menus, the preview and the picker, the sliders.
+/// order of Android's: the preview and the picker, a row for each effect,
+/// and the buttons that add them.
 /// A tap on the wallpaper puts the sheet away, as a swipe down on it does.
 struct PhoneEditor: View {
     @State var model: WallpaperEditorModel
@@ -17,12 +18,12 @@ struct PhoneEditor: View {
     @State private var working = false
     /// The controls' own height, which the sheet takes.
     @State private var height: CGFloat = 400
+    @State private var rows: CGFloat = 0
     /// Whether the shortcut has run to its end once, so is known to be there.
     @AppStorage("shortcutWorks") private var shortcutWorks = false
     @Environment(\.displayScale) private var scale
     @Environment(\.openURL) private var openURL
 
-    private static let gap: CGFloat = 10
     private static let log = Logger(subsystem: "com.artifact.wallpaper", category: "phone")
 
     var body: some View {
@@ -78,13 +79,13 @@ struct PhoneEditor: View {
     }
 
     private func controls(_ full: CGSize, in area: CGSize) -> some View {
-        // Shorter on a phone on its side, so the menus and two sliders fit too.
-        let tall = min(max(area.height - 240, 110), 200)
+        // All but the preview and the rows. On a phone on its side the preview is shorter, so two rows fit too, and the rest scroll.
+        let others: CGFloat = 24 + 44 + 14 + 14 + 14 + 44 + 12
+        let tall = min(max(area.height - others - 2 * Touch.button, 110), 200)
         let preview = CGSize(width: max(tall * full.width / full.height, 104), height: tall)
+        let photos = PhotoSources(choosingFile: $choosingFile, choosingPhoto: $choosingPhoto)
         return VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 2) {
-                RandomButton(model: model)
-                ImageMenus(model: model, choosingFile: $choosingFile, choosingPhoto: $choosingPhoto)
                 Spacer(minLength: 8)
                 IconMenu("More", symbol: "ellipsis") {
                     Button("Save to Photos", systemImage: "square.and.arrow.down") { save() }
@@ -95,18 +96,27 @@ struct PhoneEditor: View {
                     .disabled(working)
             }
             HStack(spacing: 14) {
-                VStack(spacing: Self.gap) {
-                    WallpaperPreview(model: model, size: preview)
-                    TypeMenu(model: model)
-                }
-                .frame(width: preview.width)
-                VStack(spacing: Self.gap) {
-                    ColorField(model: model)
-                    HueStrip(model: model)
-                }
+                WallpaperPreview(model: model, size: preview)
+                ColorPanel(model: model)
             }
-            .frame(height: tall + Self.gap + HueStrip.height)
-            EditorSliders(model: model)
+            .frame(height: tall)
+            if EffectRows.any(model) {
+                ScrollViewReader { scroll in
+                    ScrollView {
+                        // The rows reach past the preview's edges, and the scroll view with them.
+                        EffectRows(model: model, photos: photos)
+                            .padding(.horizontal, Touch.inset)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rows = $0 }
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .onChange(of: effects) { was, now in
+                        if let added = now.first(where: { !was.contains($0) }) { scroll.scrollTo(added) }
+                    }
+                }
+                .padding(.horizontal, -Touch.inset)
+                .frame(height: min(rows, max(area.height - others - tall, Touch.button)))
+            }
+            EffectButtons(model: model, photos: photos)
             if let problem = model.problem {
                 Text(problem).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
@@ -130,6 +140,8 @@ struct PhoneEditor: View {
         }
         .sheet(isPresented: $settingUp) { ShortcutSetup { settingUp = false; set() } }
     }
+
+    private var effects: [WallpaperEditorModel.Effect] { WallpaperEditorModel.Effect.allCases.filter(model.has) }
 
     private func tell(_ text: String) { withAnimation { notice = text } }
 

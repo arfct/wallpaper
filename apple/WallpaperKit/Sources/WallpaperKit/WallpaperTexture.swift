@@ -37,7 +37,7 @@ public enum WallpaperTexture {
         /// How far down its tile the screen's middle is: Damask's is the middle of a figure.
         var middle: Double { self == .damask ? 0.75 : 0.5 }
 
-        /// The Lightbox it starts with: glass and metal shine, and cloth doesn't.
+        /// The Highlight it starts with: glass and metal shine, and cloth doesn't.
         public var shine: Double {
             switch self {
             case .linen, .plaster: 0
@@ -46,6 +46,19 @@ public enum WallpaperTexture {
             case .seeded, .mosaic: 0.4
             case .reeded: 0.8
             case .hammered: 0.9
+            }
+        }
+
+        /// How far in points a slope all the way over moves the photo seen through it.
+        var bends: Double {
+            switch self {
+            case .linen, .mosaic: 6
+            case .herringbone: 7
+            case .damask: 14
+            case .reeded: 20
+            case .plaster: 22
+            case .hammered: 28
+            case .seeded: 30
             }
         }
 
@@ -107,10 +120,11 @@ public enum WallpaperTexture {
     /// `texture`'s tile at `unit` pixels a point: a whole number of pixels
     /// each way, so it repeats with no seam and is drawn unscaled.
     static func tile(_ texture: Texture, unit: Double) -> Tile {
-        let size = min(max(texture.size, sizeRange.lowerBound), sizeRange.upperBound)
-        let w = max(Int((texture.kind.across * size * unit).rounded()), 1)
+        let w = max(Int((texture.kind.across * scale(texture) * unit).rounded()), 1)
         return last.tile(texture.kind, width: w) { WallpaperSurface.tile(texture.kind, width: w) }
     }
+
+    private static func scale(_ texture: Texture) -> Double { min(max(texture.size, sizeRange.lowerBound), sizeRange.upperBound) }
 
     /// The pixel of `kind`'s `tile` at the top left of a picture `w` by `h`.
     /// It puts the tile's middle at the picture's, so a change of size grows
@@ -249,11 +263,13 @@ public enum WallpaperTexture {
         private let light: Double
         private let depth: Double
         private let reflect: Double
+        private let glow: Double
         private let sheet: WallpaperCurve.Sheet?
         private let leans: [Double]
 
-        /// Nil when there is only the gradient.
-        init?(_ spec: ColorWallpaper.Spec, width w: Int, height h: Int, unit: Double) {
+        /// Nil when there is only the gradient. `glow` is how far the brightest of a full Highlight goes.
+        init?(_ spec: ColorWallpaper.Spec, width w: Int, height h: Int, unit: Double, glow: Double = 0.9) {
+            self.glow = glow
             reflect = ColorWallpaper.clamp(spec.reflect ?? 0)
             sheet = WallpaperCurve.Sheet(spec.curve, width: w, height: h)
             guard spec.texture != nil || sheet != nil || reflect > 0 else { return nil }
@@ -293,7 +309,78 @@ public enum WallpaperTexture {
                 // Without a slope's slight waviness, which would ripple the edge of a glow the whole sheet reflects.
                 let s = ColorWallpaper.clamp(((own * own).sum().squareRoot() - settle.0) / (settle.1 - settle.0))
                 let q = min(max((t - light) / rake, -1), 1)
-                row[x].box = Float(boxes(own * (s * s * (3 - 2 * s)) + bent, q) * reflect * 0.9)
+                row[x].box = Float(boxes(own * (s * s * (3 - 2 * s)) + bent, q) * reflect * glow)
+            }
+        }
+    }
+
+    /// The sheet seen through the texture on it, as through a pane of glass
+    /// whose back is flat: a slope shows what is behind its higher side, so a
+    /// bump makes the photo larger.
+    private struct Glass: WallpaperCurve.Seen {
+        var sheet: WallpaperCurve.Sheet?
+        let tile: Tile
+        /// Half the picture, and the tile's place at the picture's middle.
+        let half: SIMD2<Double>
+        let middle: SIMD2<Double>
+        /// How many pixels a slope all the way over moves the photo.
+        let far: Double
+
+        mutating func spot(_ x: Double, _ y: Double) -> WallpaperCurve.Spot {
+            var spot = sheet?.spot(x, y) ?? .init(at: SIMD2(x, y) - half)
+            let p = middle + spot.at - 0.5
+            let corner = p.rounded(.down)
+            let f = SIMD2<Float>(p - corner)
+            let l = (Int(corner.x) % tile.w + tile.w) % tile.w
+            let t = (Int(corner.y) % tile.h + tile.h) % tile.h
+            let r = l + 1 == tile.w ? 0 : l + 1
+            let (up, down) = (t * tile.w, (t + 1 == tile.h ? 0 : t + 1) * tile.w)
+            let top = tile.values[up + l] * (1 - f.x) + tile.values[up + r] * f.x
+            let bottom = tile.values[down + l] * (1 - f.x) + tile.values[down + r] * f.x
+            let lean = top * (1 - f.y) + bottom * f.y
+            spot.at -= SIMD2(Double(lean.x), Double(lean.y)) * far
+            return spot
+        }
+    }
+
+    /// `photo`, at the size `WallpaperCurve.needs`, laid on the sheet and seen through the texture, at `unit` pixels a point.
+    public static func behind(_ photo: [UInt8], _ spec: ColorWallpaper.Spec, width w: Int, height h: Int, unit: Double) -> [UInt8] {
+        guard let texture = spec.texture, texture.depth > 0 else { return WallpaperCurve.lay(photo, spec.curve, width: w, height: h) }
+        let tile = tile(texture, unit: unit)
+        let start = start(texture.kind, tile, width: w, height: h)
+        let half = SIMD2(Double(w), Double(h)) / 2
+        // A larger texture is thicker.
+        let far = ColorWallpaper.clamp(texture.depth) * texture.kind.bends * scale(texture) * unit
+        let glass = Glass(sheet: .init(spec.curve, width: w, height: h), tile: tile, half: half, middle: half + SIMD2(Double(start.x), Double(start.y)), far: far)
+        return WallpaperCurve.lay(photo, spec.curve, width: w, height: h, on: glass)
+    }
+
+    /// How much a photo's own color goes toward white full in the light, and toward black full in the shade.
+    private static let photoLit: Float = 0.3
+    private static let photoShade: Float = 0.55
+    /// How much of the way to white the brightest of a full Highlight takes it.
+    private static let photoGlow = 0.6
+
+    /// Lights a photo already on the sheet as its texture and curve face the gradient's light, in the photo's own colors.
+    public static func shine(_ px: [UInt8], _ spec: ColorWallpaper.Spec, width w: Int, height h: Int, unit: Double) -> [UInt8] {
+        // A Highlight alone has no slope to show on.
+        guard spec.texture != nil || WallpaperCurve.Bend(spec.curve) != nil,
+              let painter = Painter(spec, width: w, height: h, unit: unit, glow: photoGlow) else { return px }
+        let sags = ColorWallpaper.sags(width: w)
+        return WallpaperCurve.filled(w * h * 4, rows: h) { y, out in
+            withUnsafeTemporaryAllocation(of: Look.self, capacity: w) { row in
+                let looks = row.baseAddress!
+                ColorWallpaper.plain(y, sags, height: h, looks)
+                painter.look(y, looks)
+                for x in 0..<w {
+                    let (face, box) = (looks[x].face, looks[x].box)
+                    for k in 0..<3 {
+                        let v = Float(px[(y * w + x) * 4 + k])
+                        let c = face > 0 ? v + (255 - v) * photoLit * face : v * (1 + photoShade * face)
+                        out[x * 4 + k] = WallpaperCurve.byte(c + (255 - c) * box)
+                    }
+                    out[x * 4 + 3] = 255
+                }
             }
         }
     }
@@ -302,9 +389,9 @@ public enum WallpaperTexture {
     /// and in this order over it: the gradient from `reach` further down and
     /// from `reach` further up, `Light.shade`, `Light.lit`, and `Light.lit`
     /// again for the lightboxes. Between the first two the gradient is taken
-    /// as straight, so with a Lightbox this is near `render` and not equal to it.
+    /// as straight, so with a Highlight this is near `render` and not equal to it.
     public struct Masks: Sendable {
-        /// Empty without a Lightbox, as `above` and `box` are.
+        /// Empty without a Highlight, as `above` and `box` are.
         public var below: [UInt8] = []
         public var above: [UInt8] = []
         public var shade: [UInt8]
@@ -312,7 +399,7 @@ public enum WallpaperTexture {
         public var box: [UInt8] = []
     }
 
-    /// How far along the gradient a Lightbox reaches for `Masks.below` and `above`.
+    /// How far along the gradient a Highlight reaches for `Masks.below` and `above`.
     public static func reach(_ spec: ColorWallpaper.Spec) -> Double { ColorWallpaper.clamp(spec.reflect ?? 0) * wrap }
 
     /// Nil when there is only the gradient.
