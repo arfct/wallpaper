@@ -1,156 +1,104 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["numpy", "shapely"]
+# dependencies = ["fonttools", "resvg_py"]
 # ///
-"""Draws the app icon: the app's own damask, in black and white.
+"""Makes the Android and web icons from the Apple one.
 
     uv run .artifact/src/icon.py
 
-The figure is a palmette inside an ogee, repeated at a half drop, as the
-Damask texture's is, with fewer and heavier leaves so it reads small. Writes
-the Mac's `Wallpaper.icon`, Android's adaptive icon and `icon.svg` here, which
-is rendered to `../icon.png`.
+`Wallpaper.icon` is made in Icon Composer, and its two layers are the source: the
+core motif, and the exterior around it. This writes Android's adaptive icon, the
+web's icons, and `icon.svg` here, which `../icon.png` is rendered from.
 """
-import json
+import re
 from pathlib import Path
 
-import numpy as np
-from shapely import affinity
-from shapely.geometry import MultiPolygon, Point, Polygon, box
-from shapely.ops import unary_union
+import resvg_py
+from fontTools.pens.boundsPen import BoundsPen
+from fontTools.pens.svgPathPen import SVGPathPen
+from fontTools.pens.transformPen import TransformPen
+from fontTools.svgLib.path import parse_path
 
 ROOT = Path(__file__).resolve().parents[2]
-RISE = 1.5  # The repeat's height, in its widths.
+SIZE = 256  # The layers' square.
+TOP = -16  # Where the exterior is cut off.
+# How far the pattern goes before it repeats: a half drop.
+REPEATS = [(x, y) for i in (-1, 0, 1) for x, y in ((144 * i, 216 * j) for j in (-2, -1, 0, 1, 2)) if (x // 144 + y // 216) % 2 == 0 and (x, y) != (0, 0)]
+# From top to bottom of the square, as Icon Composer lights the layers on iOS.
+CORE, EXTERIOR = ("#1C1C1C", "#6E6E6E"), ("#5C5C5C", "#D6D6D6")
 
 
-def bezier(p, n=40):
-    t = np.linspace(0, 1, n)[:, None]
-    a, b, c, d = (np.array(q, float) for q in p)
-    return (1 - t) ** 3 * a + 3 * t * (1 - t) ** 2 * b + 3 * t * t * (1 - t) * c + t**3 * d
+def layer(name):
+    return re.findall(r'<path d="([^"]+)"', (ROOT / f"apple/Wallpaper/Wallpaper.icon/Assets/Wallpaper {name}.svg").read_text())
 
 
-def ribbon(spine, width):
-    d = np.gradient(spine, axis=0)
-    n = np.stack([-d[:, 1], d[:, 0]], 1) / np.maximum(np.hypot(*d.T), 1e-9)[:, None]
-    w = np.array([width(t) for t in np.linspace(0, 1, len(spine))])[:, None]
-    return Polygon(np.concatenate([spine + n * w, (spine - n * w)[::-1]])).buffer(0)
+def bounds(d):
+    pen = BoundsPen(None)
+    parse_path(d, pen)
+    return pen.bounds
 
 
-class Ink:
-    """One motif, drawn on its right half and mirrored; each shape adds to it or cuts from it."""
-
-    def __init__(self):
-        self.on = Polygon()
-
-    def add(self, shape, cut=False):
-        both = unary_union([shape, affinity.scale(shape, -1, 1, origin=(0, 0))])
-        self.on = self.on.difference(both) if cut else self.on.union(both)
+def moved(d, by=(0, 0), scale=1.0, places=2):
+    pen = SVGPathPen(None, ntos=lambda v: f"{round(v, places) + 0:g}" if abs(v) < 1e4 else str(round(v, places)))
+    parse_path(d, TransformPen(pen, (scale, 0, 0, scale, by[0] * scale, by[1] * scale)))
+    return pen.getCommands()
 
 
-def bud(wide, foot, top):
-    t = np.linspace(0.001, 0.999, 50)
-    x = wide * np.sin(np.pi * t**0.72) ** 0.9
-    y = foot + (top - foot) * t
-    return Polygon(np.concatenate([np.stack([x, y], 1), np.stack([-x, y], 1)[::-1]])).buffer(0)
+def around(core, exterior, low, high):
+    """The exterior, carried on by the pattern's repeats to a window from `low` to `high`."""
+    # The shapes at the layer's top edge are cut off there. A repeat of a whole one takes the place of each.
+    exterior = [d for d in exterior if abs(bounds(d)[1] - TOP) > 0.01]
+    kept, seen = [], [bounds(d) for d in core]
+    for by in [(0, 0), *REPEATS]:
+        for d in exterior if by == (0, 0) else core + exterior:
+            b = tuple(v + by[i % 2] for i, v in enumerate(bounds(d)))
+            if b[2] <= low or b[3] <= low or b[0] >= high or b[1] >= high: continue
+            if any(max(abs(p - q) for p, q in zip(b, s)) < 1.5 for s in seen): continue
+            seen.append(b)
+            kept.append((d, by))
+    return kept
 
 
-def lobe(at, angle, long, wide, curl=0.0):
-    """A petal, widest near its round tip."""
-    a, b = np.radians(angle), np.radians(angle + curl)
-    p0 = np.array(at, float)
-    p1 = p0 + long * 0.5 * np.array([np.cos(a), np.sin(a)])
-    p3 = p1 + long * 0.5 * np.array([np.cos(b), np.sin(b)])
-    spine = bezier((p0, p0 + (p1 - p0) * 0.7, p1 + (p3 - p1) * 0.3, p3), 60)
-    return ribbon(spine, lambda t: wide * (0.16 + 0.84 * t**1.25) * np.sqrt(max(0.0, 1 - max(0.0, (t - 0.72) / 0.28) ** 2)))
+def svg(core, exterior, box=f"0 0 {SIZE} {SIZE}"):
+    fade = lambda name, ends: f'<linearGradient id="{name}" x1="0" y1="0" x2="0" y2="{SIZE}" gradientUnits="userSpaceOnUse"><stop stop-color="{ends[0]}"/><stop offset="1" stop-color="{ends[1]}"/></linearGradient>'
+    path = lambda name, pieces: f'<path fill="url(#{name})" fill-rule="evenodd" d="{"".join(pieces)}"/>'
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{box}"><defs>{fade("a", EXTERIOR)}{fade("b", CORE)}</defs>'
+            f'<path fill="#fff" d="M0 0H{SIZE}V{SIZE}H0Z"/>{path("a", (moved(d, by) for d, by in exterior))}{path("b", (moved(d) for d in core))}</svg>\n')
 
 
-def scroll(middle, radius, start, turns, wide, eye, inner=0.3):
-    """A volute that winds in from `radius` to a round eye, thinning a little on the way."""
-    t = np.linspace(0, 1, 160)
-    a = np.radians(start) + turns * 2 * np.pi * t
-    r = radius * (1 - (1 - inner) * t**0.85)
-    spine = np.stack([middle[0] + r * np.cos(a), middle[1] + r * np.sin(a)], 1)
-    return unary_union([ribbon(spine, lambda u: wide * (1 - 0.35 * u)), Point(*spine[-1]).buffer(eye)])
+def android(core, exterior):
+    """An adaptive icon is 108 across and shows the middle 72, which is the square."""
+    res = ROOT / "android/app/src/main/res"
+    scale, start = 72 / SIZE, 18 * SIZE / 72
+    place = lambda d, by=(0, 0): moved(d, (by[0] + start, by[1] + start), scale)
+    note = "<!-- Made from Wallpaper.icon by .artifact/src/icon.py. -->\n"
+    head = '<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">\n'
 
+    def write(name, *layers):
+        lines = "".join(f'    <path {fill} android:fillType="evenOdd" android:pathData="{d}" />\n' for fill, pieces in layers for d in pieces)
+        (res / f"drawable/{name}.xml").write_text(f"{note}{head}{lines}</vector>\n")
 
-def motif():
-    ink = Ink()
-    gap = 0.013
-
-    def lay(shape):
-        ink.add(shape.buffer(gap), cut=True)
-        ink.add(shape)
-
-    # The ogee: a band that parts around each motif, beaded where it is widest.
-    ys = np.linspace(-RISE / 2, RISE / 2, 240)
-    ogee = lambda y: 0.25 + 0.215 * np.cos(2 * np.pi * y / RISE)
-    ink.add(ribbon(np.stack([ogee(ys), ys], 1), lambda t: 0.017))
-    for y, r in ((0.0, 0.034), (0.085, 0.026), (-0.085, 0.026), (0.16, 0.020), (-0.16, 0.020)):
-        ink.add(Point(ogee(y), y).buffer(r))
-    # The volutes the palmette stands on, with a leaf off the back of each.
-    lay(lobe((0.03, -0.36), 12, 0.31, 0.042, 62))
-    lay(scroll((0.135, -0.175), 0.108, 235, 0.98, 0.024, 0.036))
-    lay(ribbon(bezier(((0.0, -0.40), (0.02, -0.33), (0.045, -0.29), (0.075, -0.262))), lambda t: 0.030 - 0.007 * t))
-    # The foot: a drop between two small lobes.
-    lay(lobe((0.0, -0.36), -42, 0.15, 0.034, 40))
-    lay(lobe((0.0, -0.36), -90, 0.20, 0.044))
-    # The palmette: rounded lobes in a fan, the outer ones turned down.
-    for angle, long, wide, curl in ((2, 0.30, 0.050, -34), (27, 0.335, 0.056, -20), (50, 0.365, 0.058, -10), (71, 0.40, 0.056, -4)):
-        lay(lobe((0.0, -0.06), angle, long, wide, curl))
-    lay(lobe((0.0, -0.06), 90, 0.50, 0.056))
-    # The heart, of nested petals.
-    for wide, foot, top, cut in ((0.108, -0.150, 0.190, True), (0.095, -0.137, 0.175, False), (0.066, -0.108, 0.125, True), (0.042, -0.085, 0.080, False)):
-        ink.add(bud(wide, foot, top), cut=cut)
-    return ink.on
-
-
-def field(side, middle, size=1024, span=1.0):
-    """The pattern where a window `side` repeats wide, centred `middle` above a motif's middle, fills `size`."""
-    one, reach = motif(), side * span / 2
-    tiles = [affinity.translate(one, x, y) for i in range(-4, 5) for j in (0, 1) for x, y in ((i + j / 2, RISE * (k + j / 2)) for k in range(-3, 4))]
-    window = box(-reach, middle - reach, reach, middle + reach)
-    seen = unary_union([t for t in tiles if t.intersects(window)]).intersection(window)
-    k = size / (2 * reach)
-    seen = affinity.affine_transform(seen, [k, 0, 0, -k, reach * k, (middle + reach) * k])
-    return seen.simplify(size / 5000)
-
-
-def paths(shape, places=1):
-    """One path for each piece, holes and all."""
-    pieces = shape.geoms if isinstance(shape, MultiPolygon) else [g for g in getattr(shape, "geoms", [shape]) if isinstance(g, Polygon)]
-    ring = lambda r: "M" + "L".join(f"{x:.{places}f},{y:.{places}f}" for x, y in list(r.coords)[:-1]) + "Z"
-    return ["".join(ring(r) for r in (p.exterior, *p.interiors)) for p in pieces if p.area > 1e-3]
-
-
-def svg(shape, ink="#fff", ground=None, size=1024):
-    back = f'<path fill="{ground}" d="M0 0H{size}V{size}H0Z"/>' if ground else ""
-    return f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 {size} {size}">{back}<path fill="{ink}" fill-rule="evenodd" d="{"".join(paths(shape))}"/></svg>\n'
-
-
-SIDE, MIDDLE = 1.18, -0.05
+    inner, outer = [place(d) for d in core], [place(d, by) for d, by in exterior]
+    write("ic_launcher_background", ('android:fillColor="#FFF"', ["M0,0H108V108H0Z"]), ('android:fillColor="@color/icon_exterior"', outer))
+    write("ic_launcher_foreground", ('android:fillColor="@color/icon_core"', inner))
+    # The system tints this by its alpha.
+    write("ic_launcher_monochrome", ('android:fillColor="#000" android:fillAlpha="0.35"', outer), ('android:fillColor="#000"', inner))
+    (res / "color").mkdir(exist_ok=True)
+    for name, ends in (("core", CORE), ("exterior", EXTERIOR)):
+        (res / f"color/icon_{name}.xml").write_text(
+            f'{note}<gradient xmlns:android="http://schemas.android.com/apk/res/android" android:type="linear" android:startX="0" android:startY="18" android:endX="0" android:endY="90"\n'
+            f'    android:startColor="{ends[0]}" android:endColor="{ends[1]}" />\n')
 
 
 def main():
-    whole = field(SIDE, MIDDLE)
-    (Path(__file__).parent / "icon.svg").write_text(svg(whole, "#000", "#fff"))
-
-    mac = ROOT / "apple/Wallpaper/Wallpaper.icon"
-    (mac / "Assets").mkdir(parents=True, exist_ok=True)
-    (mac / "Assets/damask.svg").write_text(svg(whole, "#000"))
-    white, black = "srgb:1.00000,1.00000,1.00000,1.00000", "srgb:0.00000,0.00000,0.00000,1.00000"
-    light = [{"appearance": a, "value": {"solid": white}} for a in ("dark", "tinted")]
-    layer = {"fill-specializations": [{"value": {"solid": black}}, *light], "glass": False, "image-name": "damask.svg", "name": "damask"}
-    (mac / "icon.json").write_text(json.dumps({
-        "fill-specializations": [{"value": {"solid": white}}, {"appearance": "dark", "value": {"solid": black}}],
-        "groups": [{"layers": [layer], "shadow": {"kind": "none", "opacity": 0.5}, "translucency": {"enabled": False, "value": 0.5}}],
-        "supported-platforms": {"squares": ["macOS"]},
-    }, indent=2) + "\n")
-
-    # Android shows the middle 72 of an adaptive icon's 108; the pattern runs on past it.
-    res = ROOT / "android/app/src/main/res"
-    lines = "".join(f'    <path android:fillColor="#000" android:fillType="evenOdd" android:pathData="{d}" />\n' for d in paths(field(SIDE, MIDDLE, 108, 1.5), 2))
-    vector = '<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">'
-    (res / "drawable/ic_launcher_foreground.xml").write_text(f"<!-- The damask, drawn by .artifact/src/icon.py. -->\n{vector}\n{lines}</vector>\n")
+    core, exterior = layer("core"), layer("exterior")
+    whole = svg(core, around(core, exterior, 0, SIZE))
+    (ROOT / ".artifact/src/icon.svg").write_text(whole)
+    # A browser's tab shows its icon 16 across, where the exterior is only a blur.
+    tab = svg(core, [], "12 3 232 232")
+    for path, drawing, size in ((".artifact/icon.png", whole, 1024), ("web/public/icon-180.png", whole, 180), ("web/public/icon-96.png", tab, 96)):
+        (ROOT / path).write_bytes(bytes(resvg_py.svg_to_bytes(svg_string=drawing, width=size, height=size)))
+    android(core, around(core, exterior, -SIZE / 4, SIZE * 5 / 4))
 
 
 if __name__ == "__main__":
