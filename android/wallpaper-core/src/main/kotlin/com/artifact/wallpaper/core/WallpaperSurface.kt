@@ -40,8 +40,8 @@ internal object WallpaperSurface {
     /** The pixels a dp that every surface is drawn at, at least; a smaller picture is their mean. */
     private const val LEAST = 2.5
 
-    /** [kind]'s tile, [w] pixels wide. */
-    fun tile(kind: Kind, w: Int): WallpaperTexture.Tile {
+    /** [kind]'s tile, [w] pixels wide, unless it is [stopped] between its bands. */
+    fun tile(kind: Kind, w: Int, stopped: () -> Boolean = ColorWallpaper.NEVER): WallpaperTexture.Tile {
         val h = (w * kind.down / kind.across).roundToInt().coerceAtLeast(1)
         val k = ceil(LEAST * kind.across / w).toInt().coerceAtLeast(1)
         val fw = w * k; val fh = h * k
@@ -51,6 +51,7 @@ internal object WallpaperSurface {
         // Each band draws the rows above and below its own again.
         val bands = min(h, 32)
         IntStream.range(0, bands).parallel().forEach { band ->
+            if (stopped()) return@forEach
             val from = band * h / bands; val to = (band + 1) * h / bands
             fun row(y: Int) = draw((Math.floorMod(y, fh) + 0.5) / sy)
             var above = row(from * k - 1); var here = row(from * k)
@@ -74,6 +75,7 @@ internal object WallpaperSurface {
             val mean = 1f / (k * k)
             for (i in from * w * 3 until to * w * 3) out[i] *= mean
         }
+        ColorWallpaper.check(stopped)
         return WallpaperTexture.Tile(w, h, out)
     }
 

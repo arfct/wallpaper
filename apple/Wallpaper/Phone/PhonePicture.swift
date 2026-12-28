@@ -9,7 +9,7 @@ enum PhonePicture {
 
     private static let key = "display"
 
-    /// The pixels of the display the app was last on. A phone that folds has two.
+    /// The pixels the wallpaper is drawn at: those of the largest screen of the device, held as it was last.
     static var display: CGSize {
         get {
             let kept = UserDefaults.standard.array(forKey: key) as? [Double] ?? []
@@ -42,7 +42,7 @@ enum PhonePicture {
 /// The action the shortcut starts with. The shortcut names it by this type's name, so renaming it breaks the shared one and those already added.
 struct MakeWallpaper: AppIntent {
     static let title: LocalizedStringResource = "Make Wallpaper"
-    static let description = IntentDescription("Returns the wallpaper last made in Artifact Wallpaper as a picture sized for this display.")
+    static let description = IntentDescription("Returns the wallpaper last made in Artifact Wallpaper as a picture sized for this device's largest display.")
 
     func perform() async throws -> some IntentResult & ReturnsValue<IntentFile> {
         let data = try await PhonePicture.png(WallpaperStore.load())

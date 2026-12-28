@@ -4,7 +4,7 @@ import com.artifact.wallpaper.core.WallpaperCurve
 import com.artifact.wallpaper.core.WallpaperTexture
 
 /**
- * The AGSL of a surface on a bent sheet or with a Highlight, for the live
+ * The AGSL of a surface on a bent sheet, with a Highlight or with a light that was put somewhere, for the live
  * wallpaper: `WallpaperTexture.Painter`'s arithmetic, as the web's
  * `renderer.ts` has it in GLSL. It is written for one curve and with or
  * without a texture, so a frame has no work for what isn't there; a texture
@@ -15,18 +15,19 @@ internal object SurfaceShader {
     private const val TAPS = 16
 
     /** What goes before the service's `GRADIENT_START`, whose `main` it adds to. */
-    fun before(axis: WallpaperCurve.Axis?, textured: Boolean): String = buildString {
+    fun before(axis: WallpaperCurve.Axis?, textured: Boolean, put: Boolean): String = buildString {
         append(LIGHTS)
+        if (put) append(LAMP)
         if (textured) append(TILE)
         if (axis != null) append(MEETS).append(spot(axis))
     }
 
     /** What goes between `GRADIENT_START`, where the pixel's color is `c`, and `GRADIENT_END`. */
-    fun inside(axis: WallpaperCurve.Axis?, textured: Boolean): String = buildString {
+    fun inside(axis: WallpaperCurve.Axis?, textured: Boolean, put: Boolean): String = buildString {
         append(if (axis == null) "float2 bent = float2(0.0);\n" else "float2 halves = size / 2.0;\nfloat4 on = spot(xy - halves, halves);\nfloat2 bent = on.zw;\n")
         append(if (!textured) "float3 m = float3(0.0);\n" else if (axis == null) READ_FLAT else READ_BENT)
         if (axis != null && textured) append(LEAN)
-        append(LIT)
+        append(LIT.replace("FACE", if (put) FACE_LAMP else FACE).replace("SHINES", if (put) "shines(calm, away)" else "boxes(calm, q) * reflected"))
     }
 
     private const val LIGHTS = """
@@ -46,6 +47,27 @@ internal object SurfaceShader {
         float boxes(float2 n, float q) {
             return 1.0 - (1.0 - glow(-n.y * sign(q), n.x) * abs(q)) * (1.0 - glow(-n.x, n.y) * ${WallpaperTexture.GLOW_SIDE});
         }
+    """
+
+    /** `WallpaperTexture.Lamp`: `lamp` is where the light is, 0 to 1, and `away` how far a pixel is from it, in heights of the screen. It swings as the gradient's center moves. */
+    private const val LAMP = """
+        uniform float2 lamp;
+
+        float shines(float2 n, float2 away) {
+            float3 to = float3(-away, ${WallpaperTexture.LAMP_OVER});
+            float3 between = to / length(to) + float3(0.0, 0.0, 1.0);
+            float facing = dot(float3(n, sqrt(max(1.0 - dot(n, n), 0.0))), between) / length(between);
+            return pow(max(facing, 0.0), ${WallpaperTexture.LAMP_TIGHT}) * sqrt(reflected);
+        }
+    """
+
+    private const val FACE = "float face = m.x * (ux * q + ${WallpaperTexture.SIDE} + swing * (center / w - 0.5)) - m.y * sqrt(1.0 - ux * ux) * q + m.z;"
+
+    private const val FACE_LAMP = """
+        float2 away = (xy - float2(lamp.x * w + ${WallpaperTexture.LAMP_SWING} * (center - w / 2.0), lamp.y * h)) / h;
+        float dims = min(length(away) / ${WallpaperTexture.LAMP_FAR}, 1.0);
+        float2 rakes = clamp(away / ${WallpaperTexture.RAKE}, -1.0, 1.0);
+        float face = m.z - dot(m.xy, rakes) - ${WallpaperTexture.LAMP_DIMS} * sqrt(reflected) * dims * dims * (3.0 - 2.0 * dims);
     """
 
     private const val TILE = """
@@ -119,7 +141,7 @@ internal object SurfaceShader {
         m.xy += bent;
         float q = clamp((t - place) / ${WallpaperTexture.RAKE}, -1.0, 1.0);
         float ux = -dx / r;
-        float face = m.x * (ux * q + ${WallpaperTexture.SIDE} + swing * (center / w - 0.5)) - m.y * sqrt(1.0 - ux * ux) * q + m.z;
+        FACE
         float2 to = glint.xy - xy;
         float far = length(to) / w;
         face += glint.z * max(1.0 - far, 0.0) * dot(m.xy, to / max(length(to), 1.0));
@@ -130,6 +152,6 @@ internal object SurfaceShader {
         }
         float3 turned = float3(light.eval(float2(t * lightSteps + 0.5, face < 0.0 ? 1.5 : 0.5)).rgb);
         c = mix(c, turned, abs(face));
-        if (reflected > 0.0) c = mix(c, float3(light.eval(float2(t * lightSteps + 0.5, 0.5)).rgb), boxes(calm, q) * reflected * ${WallpaperTexture.GLOW});
+        if (reflected > 0.0) c = mix(c, float3(light.eval(float2(t * lightSteps + 0.5, 0.5)).rgb), SHINES * ${WallpaperTexture.GLOW});
     """
 }

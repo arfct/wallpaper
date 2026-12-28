@@ -34,11 +34,13 @@ enum WallpaperSurface {
             nonisolated(unsafe) let out = buffer
             // Each band draws the rows above and below its own again.
             let bands = min(h, 32)
+            let stop = WallpaperStop.current
             DispatchQueue.concurrentPerform(iterations: bands) { band in
                 let from = band * h / bands, to = (band + 1) * h / bands
                 func row(_ y: Int) -> Row { draw((Double((y + fh) % fh) + 0.5) / sy) }
                 var above = row(from * k - 1), here = row(from * k)
                 for y in from * k..<to * k {
+                    if stop?.isStopped == true { return }
                     let below = row(y + 1)
                     for x in 0..<fw {
                         let left = here.height[x == 0 ? fw - 1 : x - 1], right = here.height[x == fw - 1 ? 0 : x + 1]

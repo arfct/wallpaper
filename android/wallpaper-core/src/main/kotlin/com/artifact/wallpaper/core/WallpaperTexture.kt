@@ -7,6 +7,7 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlin.math.sin
@@ -74,14 +75,19 @@ object WallpaperTexture {
     private const val KEPT_AREA = 1_000_000
 
     /** [texture]'s tile at [unit] pixels a dp: a whole number of pixels each way, so it repeats with no seam and is drawn unscaled. */
-    @Synchronized
-    fun tile(texture: Texture, unit: Double): Tile {
+    fun tile(texture: Texture, unit: Double, stopped: () -> Boolean = ColorWallpaper.NEVER): Tile {
         val w = (texture.kind.across * texture.size.coerceIn(SIZE_MIN, SIZE_MAX) * unit).roundToInt().coerceAtLeast(1)
         val key = texture.kind to w
-        val tile = kept.remove(key) ?: WallpaperSurface.tile(texture.kind, w)
-        while (kept.values.sumOf { it.w * it.h } > KEPT_AREA) kept.remove(kept.keys.first())
-        kept[key] = tile
-        return tile
+        // Drawn outside the lock: a large tile must not hold up a small one.
+        val drawn = if (synchronized(kept) { key in kept }) null else WallpaperSurface.tile(texture.kind, w, stopped)
+        return synchronized(kept) {
+            val tile = kept.remove(key) ?: drawn
+            if (tile != null) {
+                while (kept.values.sumOf { it.w * it.h } > KEPT_AREA) kept.remove(kept.keys.first())
+                kept[key] = tile
+            }
+            tile
+        } ?: tile(texture, unit, stopped)
     }
 
     /**
@@ -214,6 +220,49 @@ object WallpaperTexture {
     private fun face(nx: Double, ny: Double, sheen: Double, q: Double, ux: Double): Double =
         (nx * (ux * q + SIDE) - ny * sqrt(1.0 - ux * ux) * q + sheen).coerceIn(-1.0, 1.0)
 
+    /** How far over the sheet a light that was put somewhere is, in pictures' heights, and how tight its glow. */
+    const val LAMP_OVER = 0.5
+    const val LAMP_TIGHT = 14.0
+
+    /** How much a full Highlight darkens the sheet far from that light, and how far that is, in pictures' heights. */
+    const val LAMP_DIMS = 0.55
+    const val LAMP_FAR = 0.8
+
+    /** How far that light swings as the gradient's center moves, for each screen's width of it. */
+    const val LAMP_SWING = 0.5
+
+    /**
+     * A light put over the sheet at [spec]'s [ColorWallpaper.Spec.light], on
+     * a picture [w] by [h] whose middle [across] is the screen's. A weak
+     * Highlight still shows where it is, so its strength is the root of that.
+     */
+    private class Lamp(light: ColorWallpaper.Point, reflect: Double, w: Int, h: Int, across: Double) {
+        private val x = w / 2.0 + (light.x - 0.5) * across
+        private val y = light.y * h
+        private val h = h.toDouble()
+        private val strength = sqrt(reflect)
+
+        /** From the light to the middle of pixel [px] or [py], in pictures' heights. */
+        fun right(px: Int): Double = (px + 0.5 - x) / h
+        fun below(py: Int): Double = (py + 0.5 - y) / h
+
+        /** As [WallpaperTexture.face], for a slope [ax], [ay] from it. */
+        fun face(nx: Double, ny: Double, sheen: Double, ax: Double, ay: Double): Double {
+            val far = minOf(sqrt(ax * ax + ay * ay) / LAMP_FAR, 1.0)
+            val dim = LAMP_DIMS * strength * far * far * (3 - 2 * far)
+            return (sheen - nx * (ax / RAKE).coerceIn(-1.0, 1.0) - ny * (ay / RAKE).coerceIn(-1.0, 1.0) - dim).coerceIn(-1.0, 1.0)
+        }
+
+        /** How much of it a slope reflects straight out of the screen. */
+        fun glow(nx: Double, ny: Double, ax: Double, ay: Double): Double {
+            val far = sqrt(ax * ax + ay * ay + LAMP_OVER * LAMP_OVER)
+            val hx = -ax / far; val hy = -ay / far; val hz = LAMP_OVER / far + 1
+            val up = sqrt((1 - (nx * nx + ny * ny)).coerceAtLeast(0.0))
+            val facing = (nx * hx + ny * hy + up * hz) / sqrt(hx * hx + hy * hy + hz * hz)
+            return facing.coerceAtLeast(0.0).pow(LAMP_TIGHT) * strength
+        }
+    }
+
     /** A slope as it faces a viewer: the texture's lean on the sheet, what catches the light by itself, and the sheet's own lean. */
     private class Slope {
         var x = 0.0; var y = 0.0; var sheen = 0.0
@@ -221,8 +270,8 @@ object WallpaperTexture {
     }
 
     /** The slopes of [spec]'s texture and curve over a picture [w] by [h], at [unit] pixels a dp. */
-    private class Slopes(spec: ColorWallpaper.Spec, w: Int, h: Int, unit: Double) {
-        private val tile = spec.texture?.let { tile(it, unit) }
+    private class Slopes(spec: ColorWallpaper.Spec, w: Int, h: Int, unit: Double, stopped: () -> Boolean) {
+        private val tile = spec.texture?.let { tile(it, unit, stopped) }
         private val start = if (tile == null) 0 to 0 else start(spec.texture!!.kind, tile, w, h)
         private val depth = spec.texture?.depth?.coerceIn(0.0, 1.0) ?: 0.0
         private val sheet = WallpaperCurve.sheet(spec.curve, w, h)
@@ -263,11 +312,12 @@ object WallpaperTexture {
      * [unit] pixels a dp. [ramp] is the gradient's colors, a channel's most
      * being [full].
      */
-    internal class Painter(spec: ColorWallpaper.Spec, private val ramp: FloatArray, private val w: Int, h: Int, unit: Double, full: Float) {
-        private val slopes = Slopes(spec, w, h, unit)
+    internal class Painter(spec: ColorWallpaper.Spec, private val ramp: FloatArray, private val w: Int, h: Int, unit: Double, full: Float, stopped: () -> Boolean) {
+        private val slopes = Slopes(spec, w, h, unit, stopped)
         private val place: Double
         private val table: FloatArray
         private val reflect = spec.reflect?.coerceIn(0.0, 1.0) ?: 0.0
+        private val lamp = spec.light?.let { Lamp(it, reflect, w, h, w.toDouble()) }
 
         init {
             val light = Light(spec)
@@ -286,7 +336,8 @@ object WallpaperTexture {
                 val q = side(down, place)
                 row.at(x, y, at)
                 val nx = at.x + at.bentX; val ny = at.y + at.bentY
-                val face = face(nx, ny, at.sheen, q, ux)
+                val ax = lamp?.right(x) ?: 0.0; val ay = lamp?.below(y) ?: 0.0
+                val face = lamp?.face(nx, ny, at.sheen, ax, ay) ?: face(nx, ny, at.sheen, q, ux)
                 var t = down
                 if (reflect > 0) {
                     t = (t + reflect * WRAP * ny).coerceIn(0.0, 1.0)
@@ -307,7 +358,8 @@ object WallpaperTexture {
                 toward(((if (face < 0) STEPS + 1 else 0) + i) * 3, abs(face).toFloat())
                 if (reflect > 0) {
                     val own = settled(at.x, at.y)
-                    toward(i * 3, (boxes(at.x * own + at.bentX, at.y * own + at.bentY, q) * reflect * GLOW).toFloat())
+                    val sx = at.x * own + at.bentX; val sy = at.y * own + at.bentY
+                    toward(i * 3, ((lamp?.glow(sx, sy, ax, ay) ?: (boxes(sx, sy, q) * reflect)) * GLOW).toFloat())
                 }
             }
         }
@@ -321,16 +373,16 @@ object WallpaperTexture {
      * picture's shape, at the size [WallpaperCurve.needs] or a smaller one
      * where it has no more detail.
      */
-    fun behind(photo: ByteArray, pw: Int, ph: Int, spec: ColorWallpaper.Spec, w: Int, h: Int, unit: Double = ColorWallpaper.unit(w, h)): ByteArray {
-        val texture = spec.texture?.takeIf { it.depth > 0 } ?: return WallpaperCurve.lay(photo, pw, ph, spec.curve, w, h, null)
-        val tile = tile(texture, unit)
+    fun behind(photo: ByteArray, pw: Int, ph: Int, spec: ColorWallpaper.Spec, w: Int, h: Int, unit: Double = ColorWallpaper.unit(w, h), stopped: () -> Boolean = ColorWallpaper.NEVER): ByteArray {
+        val texture = spec.texture?.takeIf { it.depth > 0 } ?: return WallpaperCurve.lay(photo, pw, ph, spec.curve, w, h, stopped, null)
+        val tile = tile(texture, unit, stopped)
         val values = tile.values; val tw = tile.w; val th = tile.h
         val (startX, startY) = start(texture.kind, tile, w, h)
         // A larger texture is thicker, and moves the photo further.
         val far = texture.depth.coerceAtMost(1.0) * texture.kind.bends * texture.size.coerceIn(SIZE_MIN, SIZE_MAX) * unit
         val sheet = WallpaperCurve.sheet(spec.curve, w, h)
         val midX = startX + w / 2.0 - 0.5; val midY = startY + h / 2.0 - 0.5
-        return WallpaperCurve.lay(photo, pw, ph, spec.curve, w, h) {
+        return WallpaperCurve.lay(photo, pw, ph, spec.curve, w, h, stopped) {
             val on = sheet?.finder()
             WallpaperCurve.Finder { x, y, out ->
                 if (on != null) on.spot(x, y, out) else { out[0] = x - w / 2.0; out[1] = y - h / 2.0 }
@@ -354,14 +406,16 @@ object WallpaperTexture {
      * toward white. The gradient's arc is a screen [across] wide's, as
      * [PhotoWash.apply] has it.
      */
-    fun shine(px: ByteArray, spec: ColorWallpaper.Spec, w: Int, h: Int, unit: Double = ColorWallpaper.unit(w, h), across: Double = w.toDouble()) {
+    fun shine(px: ByteArray, spec: ColorWallpaper.Spec, w: Int, h: Int, unit: Double = ColorWallpaper.unit(w, h), across: Double = w.toDouble(), stopped: () -> Boolean = ColorWallpaper.NEVER) {
         // A flat sheet has no slopes to light.
         if (spec.texture == null && WallpaperCurve.bend(spec.curve) == null) return
         val place = Light(spec).place
         val sags = ColorWallpaper.sags(w, across)
-        val slopes = Slopes(spec, w, h, unit)
+        val slopes = Slopes(spec, w, h, unit, stopped)
         val reflect = spec.reflect?.coerceIn(0.0, 1.0) ?: 0.0
+        val lamp = spec.light?.let { Lamp(it, reflect, w, h, across) }
         IntStream.range(0, h).parallel().forEach { y ->
+            if (stopped()) return@forEach
             val row = slopes.Row()
             val at = Slope()
             var p = y * w * 4
@@ -370,10 +424,12 @@ object WallpaperTexture {
                 val ux = (w / 2.0 - (x + 0.5)) / (2.0 * across)
                 val q = side(t, place)
                 row.at(x, y, at)
-                val face = face(at.x + at.bentX, at.y + at.bentY, at.sheen, q, ux)
+                val ax = lamp?.right(x) ?: 0.0; val ay = lamp?.below(y) ?: 0.0
+                val face = lamp?.face(at.x + at.bentX, at.y + at.bentY, at.sheen, ax, ay) ?: face(at.x + at.bentX, at.y + at.bentY, at.sheen, q, ux)
                 val box = if (reflect > 0) {
                     val own = settled(at.x, at.y)
-                    boxes(at.x * own + at.bentX, at.y * own + at.bentY, q) * reflect * PHOTO_GLOW
+                    val sx = at.x * own + at.bentX; val sy = at.y * own + at.bentY
+                    (lamp?.glow(sx, sy, ax, ay) ?: (boxes(sx, sy, q) * reflect)) * PHOTO_GLOW
                 } else 0.0
                 for (k in 0..2) {
                     val v = px[p + k].toInt() and 0xFF
@@ -383,5 +439,6 @@ object WallpaperTexture {
                 p += 4
             }
         }
+        ColorWallpaper.check(stopped)
     }
 }

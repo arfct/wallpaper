@@ -2,170 +2,387 @@ import XCTest
 
 final class PhoneEditorTests: XCTestCase {
     @MainActor func testATextureIsChosenAndThePictureIsSaved() {
-        let app = XCUIApplication()
-        app.launch()
-        clear(app)
-        shoot(app, "1 start")
-        app.buttons["Add Texture"].tap()
+        let app = start()
+        shoot("1 start")
+        app.buttons["Texture"].tap()
         XCTAssert(app.sliders["Texture depth"].waitForExistence(timeout: 3))
-        XCTAssertFalse(app.buttons["Add Texture"].exists)
+        XCTAssert(app.sliders["Texture size"].exists)
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Texture: '")).firstMatch.tap()
         app.buttons["Seeded"].tap()
+        sleep(2)
+        shoot("2 texture")
+        app.buttons["Color"].firstMatch.tap()
         let field = app.descendants(matching: .any)["Brightness"].firstMatch
+        XCTAssert(field.waitForExistence(timeout: 3))
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7)).press(forDuration: 0.1, thenDragTo: field.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.4)))
+        XCTAssertNotEqual(field.value as? String, "")
         app.descendants(matching: .any)["Hue"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
-        app.buttons["type"].tap()
-        app.buttons["Auto"].firstMatch.tap()
-        sleep(3)
-        shoot(app, "2 texture")
 
-        app.buttons["Hide controls"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+        app.buttons["Close"].tap()
         XCTAssert(app.buttons["Set Wallpaper"].waitForNonExistence(timeout: 3))
-        shoot(app, "3 alone")
-        app.buttons["Show controls"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+        sleep(1)
+        shoot("3 alone")
+        app.buttons["Show controls"].tap()
+        XCTAssert(app.buttons["Set Wallpaper"].waitForExistence(timeout: 3))
 
-        sleep(1) // The sheet is sliding in.
         app.buttons["More"].tap()
         app.buttons["Save to Photos"].tap()
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"].firstMatch
         if allow.waitForExistence(timeout: 5) { allow.tap() }
         XCTAssert(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Saved to Photos'")).firstMatch.waitForExistence(timeout: 20))
-        shoot(app, "4 saved")
+        shoot("4 saved")
 
         app.buttons["More"].tap()
         app.buttons["Set Up Shortcut"].tap()
         XCTAssert(app.links["Add Shortcut"].waitForExistence(timeout: 3))
-        shoot(app, "5 setup")
+        shoot("5 setup")
     }
 
     /// Random Colors makes a gradient of chosen colors, and keeps the texture there is.
     @MainActor func testRandomColorsKeepTheTexture() {
-        let app = XCUIApplication()
+        let app = start()
+        app.buttons["Texture"].tap()
+        app.buttons["Color"].firstMatch.tap()
+        choose("Solid", app)
+        app.buttons["Random Colors"].tap()
+        XCTAssert(app.buttons["Gradient: Custom"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.buttons["Texture"].value as? String, "On")
+        sleep(2)
+        shoot("1 random")
+    }
+
+    /// Choosing an effect adds it, its minus takes it off and goes back to Color, and Lighting needs a slope.
+    @MainActor func testEffectsAreAddedAndTakenOff() {
+        let app = start()
+        XCTAssertFalse(app.buttons["Lighting"].isEnabled)
+        app.buttons["Bend"].tap()
+        XCTAssert(app.buttons["Curve: Vertical"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.sliders["Curve amount"].value as? String, "50% convex")
+        app.buttons["Lighting"].tap()
+        XCTAssert(app.sliders["Highlight strength"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.sliders["Highlight strength"].value as? String, "50%")
+        sleep(2)
+        shoot("1 lighting")
+        app.buttons["Remove Lighting"].tap()
+        XCTAssert(app.buttons["Swap Colors"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.buttons["Lighting"].value as? String, "Off")
+        app.buttons["Bend"].tap()
+        app.buttons["Remove Bend"].tap()
+        XCTAssertEqual(app.buttons["Bend"].value as? String, "Off")
+        XCTAssertFalse(app.buttons["Lighting"].isEnabled)
+    }
+
+    /// Moving the middle color or turning Auto over makes it Custom, and Solid has neither.
+    @MainActor func testTheColorRow() {
+        let app = start()
+        choose("Solid", app)
+        XCTAssertFalse(app.buttons["Swap Colors"].isEnabled)
+        XCTAssertFalse(app.sliders["Middle color position"].isEnabled)
+        choose("Auto", app)
+        app.buttons["Swap Colors"].tap()
+        XCTAssert(app.buttons["Gradient: Custom"].waitForExistence(timeout: 3))
+        XCTAssert(app.buttons["Top color"].exists && app.buttons["Bottom color"].exists)
+        choose("Auto", app)
+        app.sliders["Middle color position"].adjust(toNormalizedSliderPosition: 0.9)
+        XCTAssert(app.buttons["Gradient: Custom"].waitForExistence(timeout: 3))
+        XCTAssert(app.descendants(matching: .any)["Middle color"].firstMatch.exists)
+        sleep(1)
+        shoot("1 middle")
+    }
+
+    /// A photo from the library starts as Duotone at its full strength, and goes behind the texture there is.
+    @MainActor func testAPhotoStartsAsDuotone() {
+        let app = start()
+        app.buttons["Texture"].tap()
+        app.buttons["Image"].tap()
+        XCTAssert(app.buttons["Choose File…"].waitForExistence(timeout: 3))
+        app.buttons["Choose Photo…"].tap()
+        sleep(4)
+        app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo, '")).firstMatch.tap()
+        XCTAssert(app.buttons["Blend: Duotone"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.sliders["Photo strength"].normalizedSliderPosition, 1, accuracy: 0.01)
+        XCTAssertEqual(app.buttons["Texture"].value as? String, "On")
+        sleep(2)
+        shoot("1 duotone")
+        let photo = app.descendants(matching: .any)["Photo position"].firstMatch
+        XCTAssertEqual(photo.value as? String, "50% across, 50% down, 100% size")
+        photo.pinch(withScale: 2, velocity: 2)
+        let zoomed = photo.value as! String
+        XCTAssertFalse(zoomed.hasSuffix(" 100% size"), zoomed)
+        drag(photo, from: (0.3, 0.3), to: (0.7, 0.6))
+        let moved = photo.value as! String
+        XCTAssertLessThan(across(moved), across(zoomed))
+        XCTAssertEqual(moved.components(separatedBy: ", ").last, zoomed.components(separatedBy: ", ").last)
+        sleep(2)
+        shoot("2 moved")
+        app.terminate()
         app.launch()
-        if app.buttons["Add Texture"].exists { app.buttons["Add Texture"].tap() }
-        app.buttons["type"].tap()
-        app.buttons["Solid"].firstMatch.tap()
-        for n in 1...3 {
-            app.buttons["Random Colors"].tap()
-            XCTAssertEqual(app.buttons["type"].value as? String, "Custom")
-            XCTAssert(app.sliders["Texture depth"].exists)
+        app.buttons["Image"].tap()
+        XCTAssertEqual(app.descendants(matching: .any)["Photo position"].firstMatch.value as? String, moved)
+        app.buttons["Remove Image"].tap()
+        XCTAssertEqual(app.buttons["Texture"].value as? String, "On")
+    }
+
+    /// A drag from the middle and a pinch make the texture larger, and a drag toward it smaller.
+    @MainActor func testTheTextureIsSizedOnThePreview() {
+        let app = start()
+        app.buttons["Texture"].tap()
+        let slider = app.sliders["Texture size"]
+        XCTAssert(slider.waitForExistence(timeout: 3))
+        sleep(1)
+        let preview = app.descendants(matching: .any)["Preview"].firstMatch
+        slider.adjust(toNormalizedSliderPosition: 0.3)
+        let first = percent(slider)
+        drag(preview, from: (0.5, 0.75), to: (0.5, 0.9))
+        let larger = percent(slider)
+        XCTAssertGreaterThan(larger, first)
+        shoot("1 larger")
+        drag(preview, from: (0.5, 0.9), to: (0.5, 0.6))
+        let smaller = percent(slider)
+        XCTAssertLessThan(smaller, larger)
+        preview.pinch(withScale: 1.5, velocity: 1)
+        XCTAssertGreaterThan(percent(slider), smaller)
+    }
+
+    /// A thumb let go near a stop is on it, one brought slowly through a stop gets past it, and one between stops stays there.
+    @MainActor func testASliderStops() {
+        let app = start()
+        app.buttons["Texture"].tap()
+        let slider = app.sliders["Texture depth"]
+        XCTAssert(slider.waitForExistence(timeout: 3))
+        for stop in [50, 75, 0, 100, 25] {
+            slide(slider, to: Double(stop) / 100)
+            XCTAssertEqual(percent(slider), stop)
+        }
+        shoot("1 stopped")
+        slide(slider, to: 0.63)
+        XCTAssertGreaterThan(percent(slider), 53)
+        app.buttons["Bend"].tap()
+        let bend = app.sliders["Curve amount"]
+        XCTAssert(bend.waitForExistence(timeout: 3))
+        slide(bend, to: 0.5)
+        XCTAssertEqual(bend.value as? String, "0% convex")
+        slide(bend, to: 0.25)
+        XCTAssertEqual(bend.value as? String, "50% concave")
+        shoot("2 concave")
+    }
+
+    /// A drag up or down bends the sheet that way, one sideways bends it across, and a ball stays one.
+    @MainActor func testTheSheetIsBentOnThePreview() {
+        let app = start()
+        app.buttons["Bend"].tap()
+        let slider = app.sliders["Curve amount"]
+        XCTAssert(slider.waitForExistence(timeout: 3))
+        sleep(1)
+        let preview = app.descendants(matching: .any)["Preview"].firstMatch
+        drag(preview, from: (0.5, 0.3), to: (0.5, 0.7))
+        XCTAssert(app.buttons["Curve: Vertical"].exists)
+        XCTAssert((slider.value as! String).hasSuffix("concave"), slider.value as! String)
+        drag(preview, from: (0.3, 0.5), to: (0.7, 0.5))
+        XCTAssert(app.buttons["Curve: Horizontal"].waitForExistence(timeout: 3))
+        XCTAssert((slider.value as! String).hasSuffix("convex"), slider.value as! String)
+        sleep(1)
+        shoot("1 across")
+        app.buttons["Curve: Horizontal"].tap()
+        app.buttons["Spherical"].tap()
+        drag(preview, from: (0.5, 0.3), to: (0.5, 0.5))
+        XCTAssert(app.buttons["Curve: Spherical"].exists)
+    }
+
+    /// The light goes where the finger is and is kept, and one taken off starts where it did.
+    @MainActor func testTheLightIsMovedOnThePreview() {
+        let app = start()
+        app.buttons["Texture"].tap()
+        app.buttons["Lighting"].tap()
+        let light = app.descendants(matching: .any)["Light"].firstMatch
+        XCTAssert(light.waitForExistence(timeout: 3))
+        sleep(1)
+        let first = light.value as! String
+        // A Duo's outer screen shows the middle of a wallpaper drawn for the inner one.
+        let shown = app.buttons["Show Inner Screen"].exists ? (466.0 / 678) / (951.0 / 669) : 1
+        for (i, at) in [(0.75, 0.25), (0.3, 0.7)].enumerated() {
+            drag(light, from: (0.5, 0.5), to: at)
+            XCTAssertEqual(Double(across(light.value as! String)), (0.5 + (at.0 - 0.5) * shown) * 100, accuracy: 3)
+            sleep(2)
+            shoot("\(i + 1) moved")
+        }
+        let moved = light.value as! String
+        app.terminate()
+        app.launch()
+        app.buttons["Lighting"].tap()
+        XCTAssertEqual(app.descendants(matching: .any)["Light"].firstMatch.value as? String, moved)
+        app.buttons["Remove Lighting"].tap()
+        app.buttons["Lighting"].tap()
+        XCTAssertEqual(app.descendants(matching: .any)["Light"].firstMatch.value as? String, first)
+    }
+
+    /// A tap beside the dots puts the picker away and brings it back, and one on a dot brings it.
+    @MainActor func testTheColorPickerIsPutAway() {
+        let app = start()
+        choose("Auto", app)
+        app.buttons["Swap Colors"].tap()
+        let field = app.descendants(matching: .any)["Brightness"].firstMatch
+        XCTAssert(field.waitForExistence(timeout: 3))
+        let beside = CGVector(dx: 0.9, dy: 0.03)
+        app.buttons["Hide color picker"].coordinate(withNormalizedOffset: beside).tap()
+        XCTAssert(field.waitForNonExistence(timeout: 3))
+        sleep(1)
+        shoot("1 hidden")
+        app.buttons["Show color picker"].coordinate(withNormalizedOffset: beside).tap()
+        XCTAssert(field.waitForExistence(timeout: 3))
+        app.buttons["Hide color picker"].coordinate(withNormalizedOffset: beside).tap()
+        XCTAssert(field.waitForNonExistence(timeout: 3))
+        app.buttons["Bottom color"].tap()
+        XCTAssert(field.waitForExistence(timeout: 3))
+        XCTAssert(app.buttons["Bottom color"].isSelected)
+    }
+
+    /// A Duo's button previews its other screen, and full screen goes back to the one the app is on. A device with one screen has no button.
+    @MainActor func testTheOtherScreenIsPreviewed() {
+        let app = start()
+        app.buttons["Texture"].tap()
+        let preview = app.descendants(matching: .any)["Preview"].firstMatch
+        XCTAssert(preview.waitForExistence(timeout: 3))
+        sleep(1)
+        let inner = app.buttons["Show Inner Screen"]
+        guard ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4" else { return XCTAssertFalse(inner.exists) }
+        shoot("1 outer")
+        XCTAssertEqual(preview.frame.width / preview.frame.height, 466.0 / 678, accuracy: 0.01)
+        inner.tap()
+        let outer = app.buttons["Show Outer Screen"]
+        XCTAssert(outer.waitForExistence(timeout: 3))
+        sleep(2)
+        // On its side.
+        XCTAssertEqual(preview.frame.width / preview.frame.height, 951.0 / 669, accuracy: 0.01)
+        XCTAssertFalse(preview.frame.intersects(outer.frame))
+        shoot("2 inner")
+        app.buttons["Color"].firstMatch.tap()
+        let hue = app.descendants(matching: .any)["Hue"].firstMatch
+        XCTAssert(hue.waitForExistence(timeout: 3) && hue.isHittable)
+        sleep(1)
+        shoot("2 inner color")
+        app.buttons["Texture"].tap()
+        app.buttons["Full screen preview"].tap()
+        XCTAssert(inner.waitForExistence(timeout: 3))
+        sleep(2)
+        XCTAssertEqual(preview.frame.width / preview.frame.height, 466.0 / 678, accuracy: 0.01)
+        shoot("3 full")
+        inner.tap()
+        XCTAssert(app.buttons["Full screen preview"].waitForExistence(timeout: 3))
+        outer.tap()
+    }
+
+    /// Every part is on the display and apart from the others, upright and on its side, with one slider and with two.
+    @MainActor func testThePartsFit() { partsFit(start()) }
+
+    /// The same with the preview filling the display, which a drag still reaches.
+    @MainActor func testThePartsFitOnAFullPreview() {
+        let app = start()
+        app.buttons["Full screen preview"].tap()
+        app.buttons["Texture"].tap()
+        sleep(1)
+        let preview = app.descendants(matching: .any)["Preview"].firstMatch
+        let (whole, window) = (preview.frame, app.windows.firstMatch.frame)
+        XCTAssert(whole.insetBy(dx: -1, dy: -1).contains(window), "\(whole) \(window)")
+        // The last size is kept, and may be the largest.
+        app.sliders["Texture size"].adjust(toNormalizedSliderPosition: 0.3)
+        let first = percent(app.sliders["Texture size"])
+        drag(preview, from: (0.5, 0.4), to: (0.5, 0.2))
+        XCTAssertGreaterThan(percent(app.sliders["Texture size"]), first)
+        app.buttons["Color"].firstMatch.tap()
+        choose("Auto", app)
+        app.buttons["Swap Colors"].tap()
+        for dot in ["Top color", "Bottom color"] {
+            app.buttons[dot].tap()
+            XCTAssert(app.buttons[dot].isSelected)
             sleep(1)
-            shoot(app, "\(n) random")
+            shoot(dot)
+        }
+        defer { XCUIDevice.shared.orientation = .portrait }
+        for way in [UIDeviceOrientation.portrait, .landscapeLeft] {
+            XCUIDevice.shared.orientation = way
+            sleep(3)
+            app.sliders["Middle color position"].adjust(toNormalizedSliderPosition: 1)
+            let middle = app.descendants(matching: .any)["Middle color"].firstMatch
+            XCTAssert(middle.waitForExistence(timeout: 3) && middle.isHittable)
+            XCTAssertGreaterThan(app.buttons["Bottom color"].frame.midY - middle.frame.midY, 24)
+            shoot("middle low \(way.rawValue)")
+        }
+        partsFit(app)
+        // It is still turning upright.
+        sleep(3)
+        app.buttons["Inset preview"].tap()
+        XCTAssert(app.buttons["Full screen preview"].waitForExistence(timeout: 3))
+    }
+
+    @MainActor private func partsFit(_ app: XCUIApplication) {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        for (name, way) in [("upright", UIDeviceOrientation.portrait), ("side", .landscapeLeft)] {
+            XCUIDevice.shared.orientation = way
+            sleep(3)
+            let window = app.windows.firstMatch.frame
+            for effect in ["Color", "Texture"] {
+                app.buttons[effect].firstMatch.tap()
+                sleep(2)
+                shoot("\(name) \(effect)")
+                let parts = ["Close", "Set Wallpaper", "More", "Full screen preview", "Inset preview", "Show Inner Screen", "Image", "Bend", "Lighting"].map { app.buttons[$0].firstMatch }.filter(\.exists) + [app.sliders.firstMatch]
+                XCTAssertGreaterThan(app.buttons["Color"].firstMatch.frame.minX - window.minX, 20)
+                XCTAssertGreaterThan(window.maxX - app.buttons["Lighting"].frame.maxX, 20)
+                for (i, part) in parts.enumerated() {
+                    XCTAssert(window.contains(part.frame) && part.isHittable, "\(name) \(effect) \(part.debugDescription)")
+                    for other in parts[(i + 1)...] { XCTAssertFalse(part.frame.intersects(other.frame), "\(name) \(effect) \(part.label) \(other.label)") }
+                }
+            }
         }
     }
 
-    /// Each effect is added from the bottom row and taken off from its own, and Highlight needs a slope.
-    @MainActor func testEffectsAreAddedAndTakenOff() {
+    @MainActor private func drag(_ on: XCUIElement, from: (Double, Double), to: (Double, Double)) {
+        on.coordinate(withNormalizedOffset: CGVector(dx: from.0, dy: from.1))
+            .press(forDuration: 0.05, thenDragTo: on.coordinate(withNormalizedOffset: CGVector(dx: to.0, dy: to.1)), withVelocity: .slow, thenHoldForDuration: 0.1)
+    }
+
+    /// Brings a slider's thumb slowly to `at`, 0 to 1, from a way off. A drag here ends a little past where it is sent, so the next is aimed that much short.
+    @MainActor private func slide(_ slider: XCUIElement, to at: Double) {
+        let thumb = 38 / slider.frame.width
+        func go(_ to: Double) {
+            let now = slider.normalizedSliderPosition
+            let from = thumb / 2 + now * (1 - thumb)
+            func place(_ x: Double) -> XCUICoordinate { slider.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5)) }
+            place(from).press(forDuration: 0.1, thenDragTo: place(from + (to - now) * (1 - thumb)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        var aim = at
+        for _ in 0..<6 {
+            if abs(slider.normalizedSliderPosition - at) < 0.2 { go(at > 0.5 ? at - 0.4 : at + 0.4) }
+            go(aim)
+            let off = slider.normalizedSliderPosition - at
+            if abs(off) < 0.005 { return }
+            aim -= off
+        }
+    }
+
+    /// The number a value starts with.
+    private func across(_ value: String) -> Int { Int(value.prefix { $0.isNumber })! }
+    @MainActor private func percent(_ slider: XCUIElement) -> Int { across(slider.value as! String) }
+
+    /// Opens the editor with nothing on the colors.
+    @MainActor private func start() -> XCUIApplication {
         let app = XCUIApplication()
         app.launch()
-        clear(app)
-        XCTAssertFalse(app.buttons["Highlight needs a texture or a curve"].isEnabled)
-        app.buttons["Add Curve"].tap()
-        XCTAssert(app.buttons["Curve: Vertical"].waitForExistence(timeout: 3))
-        XCTAssertEqual(app.sliders["Curve amount"].value as? String, "50% convex")
-        app.buttons["Add Highlight"].tap()
-        XCTAssertEqual(app.sliders["Highlight strength"].value as? String, "50%")
-        app.buttons["Remove Highlight"].tap()
-        app.buttons["Add Texture"].tap()
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Texture: '")).firstMatch.tap()
-        app.buttons["Reeded"].tap()
-        app.buttons["Add Highlight"].tap()
-        XCTAssertEqual(app.sliders["Highlight strength"].value as? String, "80%")
-        app.buttons["Remove Texture"].tap()
-        app.buttons["Remove Curve"].tap()
-        XCTAssert(app.sliders["Highlight strength"].exists)
-        app.buttons["Remove Highlight"].tap()
-        XCTAssert(app.buttons["Add Texture"].exists && app.buttons["Add Curve"].exists)
-        XCTAssertFalse(app.buttons["Highlight needs a texture or a curve"].isEnabled)
+        XCTAssert(app.buttons["Color"].firstMatch.waitForExistence(timeout: 10))
+        for effect in ["Bend", "Image", "Texture", "Lighting"] where app.buttons[effect].value as? String == "On" {
+            app.buttons[effect].tap()
+            app.buttons["Remove \(effect)"].tap()
+        }
+        return app
     }
 
-    /// Turning Auto over makes it Custom, and Solid has nothing to turn over.
-    @MainActor func testSwapTurnsTheColorsOver() {
-        let app = XCUIApplication()
-        app.launch()
-        app.buttons["type"].tap()
-        app.buttons["Solid"].firstMatch.tap()
-        XCTAssertFalse(app.buttons["Swap Colors"].isEnabled)
-        app.buttons["type"].tap()
-        app.buttons["Auto"].firstMatch.tap()
-        app.buttons["Swap Colors"].tap()
-        XCTAssertEqual(app.buttons["type"].value as? String, "Custom")
-        XCTAssert(app.buttons["Top color"].exists && app.buttons["Bottom color"].exists)
-        shoot(app, "1 swapped")
+    @MainActor private func choose(_ gradient: String, _ app: XCUIApplication) {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Gradient: '")).firstMatch.tap()
+        app.buttons[gradient].firstMatch.tap()
+        XCTAssert(app.buttons["Gradient: \(gradient)"].waitForExistence(timeout: 3))
     }
 
-    /// A photo from the library starts as Duotone at its full strength.
-    @MainActor func testAPhotoStartsAsDuotone() {
-        let app = XCUIApplication()
-        app.launch()
-        clear(app)
-        choosePhoto(app)
-        XCTAssertEqual(app.sliders["Photo strength"].normalizedSliderPosition, 1, accuracy: 0.01)
-        sleep(2)
-        shoot(app, "2 duotone")
-        app.buttons["Choose Another Photo"].tap()
-        app.buttons["Choose File…"].tap()
-        sleep(4)
-        shoot(app, "3 files")
-    }
-
-    /// A photo goes behind the texture there is, each is taken off by itself, and all four effects fit.
-    @MainActor func testAPhotoAndATextureAreTogether() {
-        let app = XCUIApplication()
-        app.launch()
-        clear(app)
-        app.buttons["Add Texture"].tap()
-        choosePhoto(app)
-        XCTAssert(app.sliders["Texture depth"].exists)
-        app.buttons["Add Curve"].tap()
-        app.buttons["Add Highlight"].tap()
-        sleep(3)
-        shoot(app, "2 all")
-        let window = app.windows.firstMatch.frame
-        for part in [app.buttons["Set Wallpaper"], app.buttons["Random Colors"], app.sliders["Highlight strength"]] { XCTAssert(window.contains(part.frame) && part.isHittable, part.debugDescription) }
-        app.buttons["Remove Texture"].tap()
-        XCTAssert(app.sliders["Photo strength"].exists)
-        app.buttons["Add Texture"].tap()
-        XCTAssert(app.sliders["Photo strength"].exists)
-        app.buttons["Remove Photo"].tap()
-        XCTAssert(app.sliders["Texture depth"].exists)
-        XCTAssert(app.buttons["Add Photo"].exists)
-    }
-
-    /// On its side, the whole sheet is still on the display, and the rows that don't fit scroll.
-    @MainActor func testTheSheetFitsOnItsSide() {
-        let app = XCUIApplication()
-        app.launch()
-        for add in ["Add Texture", "Add Curve", "Add Highlight"] where app.buttons[add].exists { app.buttons[add].tap() }
-        XCUIDevice.shared.orientation = .landscapeLeft
-        defer { XCUIDevice.shared.orientation = .portrait }
-        sleep(3)
-        shoot(app, "1 side")
-        let window = app.windows.firstMatch.frame
-        for part in [app.buttons["Set Wallpaper"], app.buttons["type"], app.buttons["Swap Colors"], app.buttons["Random Colors"], app.sliders["Curve amount"]] { XCTAssert(window.contains(part.frame) && part.isHittable, part.debugDescription) }
-        app.buttons["Curve: Vertical"].firstMatch.swipeUp()
-        sleep(1)
-        shoot(app, "2 scrolled")
-        XCTAssert(app.sliders["Highlight strength"].isHittable)
-    }
-
-    /// Takes off what an earlier test left.
-    @MainActor private func clear(_ app: XCUIApplication) {
-        for effect in ["Curve", "Photo", "Texture", "Highlight"] where app.buttons["Remove \(effect)"].exists { app.buttons["Remove \(effect)"].tap() }
-    }
-
-    /// Adds the library's first photo.
-    @MainActor private func choosePhoto(_ app: XCUIApplication) {
-        app.buttons["Add Photo"].tap()
-        XCTAssert(app.buttons["Choose File…"].exists)
-        app.buttons["Choose Photo…"].tap()
-        sleep(4)
-        shoot(app, "1 library")
-        app.images.matching(NSPredicate(format: "label CONTAINS 'Photo' OR label CONTAINS 'photo'")).firstMatch.tap()
-        XCTAssert(app.buttons["Blend: Duotone"].waitForExistence(timeout: 10))
-    }
-
-    @MainActor private func shoot(_ app: XCUIApplication, _ name: String) {
+    @MainActor private func shoot(_ name: String) {
         let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         picture.name = name
         picture.lifetime = .keepAlways

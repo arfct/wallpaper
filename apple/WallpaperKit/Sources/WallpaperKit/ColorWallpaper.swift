@@ -40,6 +40,8 @@ public enum ColorWallpaper {
         public var curve: WallpaperCurve.Curve?
         /// Highlight: how much the surface reflects the gradient as a room around it with two soft lights, 0 to 1.
         public var reflect: Double?
+        /// Where the light was put, 0 to 1 across and down the picture; nil has the gradient place it. `write` leaves it out, since the web and Android have no such light: an app keeps it beside the line.
+        public var light: SIMD2<Double>?
 
         public init(first: Oklch, gradient: Bool = false, second: Oklch? = nil, wash: PhotoWash.Wash? = nil, mid: Oklch? = nil, bias: Double = 0.5, texture: WallpaperTexture.Texture? = nil, curve: WallpaperCurve.Curve? = nil, reflect: Double? = nil) {
             self.first = first
@@ -70,7 +72,7 @@ public enum ColorWallpaper {
         /// This one's colors on the texture, curve and lightboxes of `other`.
         public func surfaced(as other: Spec?) -> Spec {
             var spec = self
-            (spec.texture, spec.curve, spec.reflect) = (other?.texture, other?.curve, other?.reflect)
+            (spec.texture, spec.curve, spec.reflect, spec.light) = (other?.texture, other?.curve, other?.reflect, other?.light)
             return spec
         }
 
@@ -442,7 +444,12 @@ public enum ColorWallpaper {
                 var noise = Noise(seed: seed)
                 var p = out.baseAddress!
                 // The noise is one run of numbers down the picture, so only the looks are shared out by row.
+                let stop = WallpaperStop.current
                 for top in stride(from: 0, to: h, by: band) {
+                    if stop?.isStopped == true {
+                        p.initialize(repeating: 0, count: (h - top) * w * 4)
+                        break
+                    }
                     let rows = min(band, h - top)
                     DispatchQueue.concurrentPerform(iterations: rows) { i in
                         plain(top + i, sags, height: h, looks + i * w)

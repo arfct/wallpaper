@@ -1,5 +1,6 @@
 package com.artifact.wallpaper.core
 
+import java.util.concurrent.CancellationException
 import java.util.stream.IntStream
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -28,6 +29,20 @@ object ColorWallpaper {
     /** OKLCH: lightness 0 to 1, chroma 0 to about 0.37, hue in degrees. */
     data class Oklch(val l: Double, val c: Double, val h: Double)
 
+    /** A place on the picture, 0 to 1 across and down. */
+    data class Point(val x: Double, val y: Double) {
+        /** The place as it is kept, two numbers. */
+        fun write(): String = "%.5f %.5f".format(java.util.Locale.ROOT, x, y)
+
+        companion object {
+            /** The place [text] keeps; null when it isn't one. */
+            fun read(text: String): Point? {
+                val n = text.trim().split(" ").map { it.toDoubleOrNull()?.takeIf(Double::isFinite) ?: return null }
+                return if (n.size == 2) Point(n[0].coerceIn(0.0, 1.0), n[1].coerceIn(0.0, 1.0)) else null
+            }
+        }
+    }
+
     /**
      * What is drawn: [first] alone, or with [gradient] a gradient from
      * [first] at the top to [second] at the bottom. With no [second] the
@@ -39,7 +54,10 @@ object ColorWallpaper {
      * the color or gradient ([WallpaperTexture]), and a photo is seen through
      * it. A [curve] bends the sheet all of it is on ([WallpaperCurve]), and
      * [reflect], the Highlight, is how much the surface reflects the gradient
-     * and its two lightboxes, 0 to 1.
+     * and its two lightboxes, 0 to 1. [light] is where the light was put;
+     * null has the gradient place it. [write] leaves it out, since an app
+     * that reads a word it doesn't know refuses the whole line: an app keeps
+     * it beside the line.
      */
     data class Spec(
         val first: Oklch,
@@ -51,6 +69,7 @@ object ColorWallpaper {
         val texture: WallpaperTexture.Texture? = null,
         val curve: WallpaperCurve.Curve? = null,
         val reflect: Double? = null,
+        val light: Point? = null,
     ) {
         /** Whether the gradient is Euclid's ramp around [first]. */
         val auto: Boolean get() = gradient && second == null
@@ -447,9 +466,10 @@ object ColorWallpaper {
      * The picture, [w] by [h], as Display P3 pixels: four bytes each, red,
      * green, blue and 255, as a bitmap's memory holds them. [seed] fixes
      * the noise. [unit] is the picture's pixels to a dp of the screen it is
-     * a picture of, which sizes a texture.
+     * a picture of, which sizes a texture. It is asked between bands of rows
+     * whether it is [stopped], and then throws a [CancellationException].
      */
-    fun render(spec: Spec, w: Int, h: Int, seed: Long = 1L, unit: Double = unit(w, h)): ByteArray {
+    fun render(spec: Spec, w: Int, h: Int, seed: Long = 1L, unit: Double = unit(w, h), stopped: () -> Boolean = NEVER): ByteArray {
         val out = ByteArray(w * h * 4)
         if (!spec.gradient && !spec.lit) {
             val c = p3(spec.first)
@@ -462,7 +482,7 @@ object ColorWallpaper {
         if (state == 0L) state = 1L
         val noise = NOISE.toFloat()
         var p = 0
-        bands(spec, w, h, unit, 255f) { colors, pixels ->
+        bands(spec, w, h, unit, 255f, stopped) { colors, pixels ->
             for (i in 0 until pixels) {
                 for (k in 0..2) {
                     // xorshift64: a fresh number for each channel, so the noise is a different color at every pixel.
@@ -478,19 +498,26 @@ object ColorWallpaper {
     }
 
     /** Rows drawn at once, on every core. */
-    private const val BAND = 64
+    internal const val BAND = 64
+
+    /** For a drawing nothing stops. */
+    val NEVER: () -> Boolean = { false }
+
+    /** Ends a drawing that is [stopped]. Not called on a stream's threads, which would wrap what it throws. */
+    internal fun check(stopped: () -> Boolean) { if (stopped()) throw CancellationException("the drawing was stopped") }
 
     /**
      * [spec]'s colors before their noise, three floats a pixel with a
      * channel's most being [full], given to [use] a band of rows at a time
      * from the top. The noise is one run of numbers, so it is added in order.
      */
-    private inline fun bands(spec: Spec, w: Int, h: Int, unit: Double, full: Float, use: (colors: FloatArray, pixels: Int) -> Unit) {
+    private inline fun bands(spec: Spec, w: Int, h: Int, unit: Double, full: Float, noinline stopped: () -> Boolean, use: (colors: FloatArray, pixels: Int) -> Unit) {
         val lut = ramp(spec).also { for (i in it.indices) it[i] *= full }
         val sags = sags(w)
-        val painter = if (spec.lit) WallpaperTexture.Painter(spec, lut, w, h, unit, full) else null
+        val painter = if (spec.lit) WallpaperTexture.Painter(spec, lut, w, h, unit, full, stopped) else null
         val colors = FloatArray(minOf(BAND, h) * w * 3)
         for (from in 0 until h step BAND) {
+            check(stopped)
             val rows = minOf(BAND, h - from)
             IntStream.range(0, rows).parallel().forEach { row ->
                 val y = from + row
@@ -554,7 +581,7 @@ object ColorWallpaper {
         val noise = DEEP_NOISE.toFloat()
         val channel = IntArray(3)
         var p = 0
-        bands(spec, w, h, unit, 1023f) { colors, pixels ->
+        bands(spec, w, h, unit, 1023f, NEVER) { colors, pixels ->
             for (i in 0 until pixels) {
                 for (k in 0..2) {
                     state = state xor (state shl 13); state = state xor (state ushr 7); state = state xor (state shl 17)

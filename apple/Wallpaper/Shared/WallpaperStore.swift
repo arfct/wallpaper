@@ -37,6 +37,7 @@ enum WallpaperStore {
     struct Kept {
         var spec = ColorWallpaper.Spec(first: .init(0.74, 0.15, 250), gradient: true, second: .init(0.42, 0.14, 310))
         var photo: Data?
+        var place = WallpaperPicture.Place()
         var motion = Motion.drift
         /// Seconds the motion takes to come round.
         var seconds = 60.0
@@ -65,6 +66,10 @@ enum WallpaperStore {
         var seconds: Double
         /// Missing for automatic, as in a file from before there was a choice.
         var dark: String?
+        /// Where the light was put, across and down. Missing where the gradient places it.
+        var light: [Double]?
+        /// The photo's `Place`: x, y and zoom. Missing for the middle, whole.
+        var place: [Double]?
     }
 
     static let secondsRange = 10.0...180.0
@@ -87,6 +92,8 @@ enum WallpaperStore {
         kept.motion = file.motion
         kept.seconds = min(max(file.seconds, secondsRange.lowerBound), secondsRange.upperBound)
         kept.dark = Dark(kept: file.dark)
+        if let at = file.light, at.count == 2 { kept.spec.light = SIMD2(at[0], at[1]).clamped(lowerBound: SIMD2(), upperBound: SIMD2(repeating: 1)) }
+        if let at = file.place, at.count == 3 { kept.place = .init(x: at[0], y: at[1], zoom: at[2]) }
         if spec.wash != nil { kept.photo = try? Data(contentsOf: folder.appendingPathComponent("photo")) }
         return kept
     }
@@ -97,10 +104,17 @@ enum WallpaperStore {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let photo = folder.appendingPathComponent("photo")
         if photoChanged, let data = kept.photo { try data.write(to: photo, options: .atomic) }
-        let file = File(colors: ColorWallpaper.write(kept.spec), motion: kept.motion, seconds: kept.seconds, dark: kept.dark.kept)
+        let (light, place) = (kept.spec.light, kept.place)
+        let file = File(colors: ColorWallpaper.write(kept.spec), motion: kept.motion, seconds: kept.seconds, dark: kept.dark.kept,
+                        light: light.map { [$0.x, $0.y] }, place: kept.photo == nil || place == .init() ? nil : [place.x, place.y, place.zoom])
         try JSONEncoder().encode(file).write(to: folder.appendingPathComponent("settings.json"), options: .atomic)
         if kept.photo == nil { try? FileManager.default.removeItem(at: photo) }
         announce()
+    }
+
+    /// Saves one after another, off the main actor.
+    actor Saver {
+        func save(_ kept: Kept, photoChanged: Bool) throws { try WallpaperStore.save(kept, photoChanged: photoChanged) }
     }
 
     /// Has the extension draw again, or quit if the app was updated under it.

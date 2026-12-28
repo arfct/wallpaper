@@ -174,7 +174,12 @@ public enum PhotoWash {
         var random = ColorWallpaper.Noise(seed: seed)
         return [UInt8](unsafeUninitializedCapacity: w * h * 4) { out, count in
             var p = 0
+            let stop = WallpaperStop.current
             for y in 0..<h {
+                if y & 63 == 0, stop?.isStopped == true {
+                    (out.baseAddress! + p).initialize(repeating: 0, count: (h - y) * w * 4)
+                    break
+                }
                 let fromBottom = Double(h) - (Double(y) + 0.5)
                 for x in 0..<w {
                     let px = SIMD3<Float>(Float(photo[p]), Float(photo[p + 1]), Float(photo[p + 2])) / 255
