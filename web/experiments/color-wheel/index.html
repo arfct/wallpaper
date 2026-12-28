@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Color wheel experiment</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main>
+      <div id="wheel">
+        <div id="hue" role="slider" tabindex="0" aria-label="Hue" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0"></div>
+        <div id="disc" role="slider" tabindex="0" aria-label="Lightness and chroma" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <canvas width="320" height="320"></canvas>
+          <i></i>
+        </div>
+      </div>
+      <output></output>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

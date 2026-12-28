@@ -110,9 +110,9 @@ export function pick(color: Oklch, hue: number): Pick {
   return { l: clamp(color.l), vivid: v, h: v < 0.004 ? hue : color.h };
 }
 
-/** The lightness and chroma of the strip of hues: a chroma P3 holds at every hue there. */
-export const STRIP_L = 0.76;
-export const STRIP_C = 0.125;
+/** A lightness, and a chroma P3 holds at every hue there. */
+const STRIP_L = 0.76;
+const STRIP_C = 0.125;
 
 export interface Hsv {
   s: number;
@@ -139,12 +139,13 @@ const TOE_1 = 0.206;
 const TOE_2 = 0.03;
 const TOE_3 = (1 + TOE_1) / (1 + TOE_2);
 
-function toe(x: number): number {
+/** OKLab's lightness in even steps to the eye, near CIELAB's (Ottosson's `toe`). */
+export function toe(x: number): number {
   const a = TOE_3 * x - TOE_1;
   return 0.5 * (a + Math.sqrt(a * a + 4 * TOE_2 * TOE_3 * x));
 }
 
-const toeInverse = (x: number) => (x * x + TOE_1 * x) / (TOE_3 * (x + TOE_2));
+export const toeInverse = (x: number) => (x * x + TOE_1 * x) / (TOE_3 * (x + TOE_2));
 
 function hsvScale(lvt: number, cvt: number, h: number): number {
   const most = Math.max(...linearP3({ l: lvt, c: cvt, h }));
@@ -208,6 +209,18 @@ export function cusp(h: number): Cusp {
   const l = Math.cbrt(1 / Math.max(...linearP3({ l: 1, c: low, h })));
   return { l, c: l * low };
 }
+
+/**
+ * The colors a strip of hues is drawn in, from hue 0 round to 360: each `vivid` of the way
+ * from one lightness and chroma for all of them, 0, to its purest, 1. Close together, since
+ * the purest turn sharply at P3's primaries.
+ */
+export const hues = (vivid: number): Oklch[] =>
+  Array.from({ length: 181 }, (_, i) => {
+    const h = i * 2;
+    const { l, c } = cusp(h);
+    return { l: STRIP_L + (l - STRIP_L) * vivid, c: STRIP_C + (c - STRIP_C) * vivid, h };
+  });
 
 export const maxChroma = (l: number, h: number): number => fit({ l, c: 0.5, h }).c;
 
