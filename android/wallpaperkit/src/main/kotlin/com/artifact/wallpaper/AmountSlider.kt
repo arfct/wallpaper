@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -164,5 +165,5 @@ private fun Value(percent: () -> Int, stops: SliderStops) {
     val measure = rememberTextMeasurer()
     val density = LocalDensity.current
     val width = remember(style, stops, density) { with(density) { ceil(stops.stops.maxOf { measure.measure(shown(it), style, maxLines = 1).size.width } + 1f).toDp() } }
-    Text(shown(percent()), Modifier.width(width).clearAndSetSemantics {}, color = MaterialTheme.colorScheme.onSurface, style = style, maxLines = 1, softWrap = false)
+    Text(shown(percent()), Modifier.padding(start = 8.dp).width(width).clearAndSetSemantics {}, color = MaterialTheme.colorScheme.onSurface, style = style, maxLines = 1, softWrap = false)
 }

@@ -371,7 +371,12 @@ private fun Preview(editor: WallpaperEditor, model: EditorModel, layout: EditorL
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val image = model.picture.value ?: return@Canvas
-            drawImage(image, dstOffset = IntOffset(((this.size.width - picture.width) / 2).roundToInt(), ((this.size.height - picture.height) / 2).roundToInt()), dstSize = picture, filterQuality = FilterQuality.Medium)
+            // One from before the window turned covers the new shape until the next is drawn. A rough one is off by less than a pixel of its own, and fills it.
+            val across = picture.width / image.width.toFloat()
+            val down = picture.height / image.height.toFloat()
+            val turned = abs(across / down - 1) > 0.05f
+            val drawn = if (turned) maxOf(across, down).let { IntSize((image.width * it).roundToInt(), (image.height * it).roundToInt()) } else picture
+            drawImage(image, dstOffset = IntOffset(((this.size.width - drawn.width) / 2).roundToInt(), ((this.size.height - drawn.height) / 2).roundToInt()), dstSize = drawn, filterQuality = FilterQuality.Medium)
         }
         val selected = model.selected
         if (selected != null) PreviewTouch(model, selected, picture)
