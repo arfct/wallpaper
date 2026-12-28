@@ -7,8 +7,11 @@ settings:
     CODE_SIGN_IDENTITY: "Apple Development"
     DEVELOPMENT_TEAM: TVA9Z8LD95
     MARKETING_VERSION: "0.2"
+    # scripts/release.sh gives both of these: the number from git, and the commit it was built from.
     CURRENT_PROJECT_VERSION: "6"
+    WALLPAPER_COMMIT: ""
 packages:
+  Sparkle: {url: "https://github.com/sparkle-project/Sparkle", exactVersion: 2.10.1}
   WallpaperKit: {path: ../WallpaperKit}
 targets:
   ArtifactWallpaper:
@@ -32,8 +35,18 @@ targets:
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
         LSApplicationCategoryType: public.app-category.utilities
         LSUIElement: true
+        WallpaperCommit: $(WALLPAPER_COMMIT)
+        # Sparkle (App/Updates.swift). The key is the public half of the one release.sh signs with.
+        SUFeedURL: https://arfct.github.io/wallpaper/appcast.xml
+        SUPublicEDKey: pQjhXiZMagFQbNL6Px4ykVsXapcfNQ5TlxD/5zZop4g=
+        SUEnableAutomaticChecks: true
+        SUAutomaticallyUpdate: true
+        # The app is sandboxed and has no network access of its own, so Sparkle's services install and download.
+        SUEnableInstallerLauncherService: true
+        SUEnableDownloaderService: true
     dependencies:
       - {target: WallpaperExtension, embed: true}
+      - {package: Sparkle}
       - {package: WallpaperKit, product: WallpaperKit}
   WallpaperExtension:
     type: extensionkit-extension
@@ -74,6 +87,8 @@ targets:
         CFBundleDisplayName: Wallpaper
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        WallpaperCommit: $(WALLPAPER_COMMIT)
+        ITSAppUsesNonExemptEncryption: false
         CFBundleURLTypes: [{CFBundleURLName: com.artifact.wallpaper, CFBundleURLSchemes: [artifactwallpaper]}]
         LSApplicationCategoryType: public.app-category.utilities
         NSPhotoLibraryAddUsageDescription: Artifact Wallpaper adds the wallpapers you save to your photo library.
@@ -94,6 +109,8 @@ targets:
     dependencies:
       - {target: WallpaperPhone}
 schemes:
+  ArtifactWallpaper:
+    build: {targets: {ArtifactWallpaper: all}}
   WallpaperPhone:
     build: {targets: {WallpaperPhone: all}}
     test: {targets: [WallpaperPhoneTests]}
