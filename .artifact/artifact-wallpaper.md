@@ -1,31 +1,39 @@
 ---
 title: Artifact Wallpaper
 date: 2026-12
-status: wip
+status: released
 category: product
 tags:
   - android
+  - ios
+  - ipados
   - macos
+  - web
+url: https://wallpaper.fyi
+links:
+  source: https://github.com/arfct/wallpaper
 media:
   - src: three-wallpapers.png
-    caption: "The Android sheet open over three wallpapers: a gradient from orange through pink to violet, a photo in Duotone and a gradient in blue"
-    alt: Three phone screens side by side on pale grey. The first runs from orange at the top through pink to violet, the second is a mountain range in orange and violet, the third runs from pale to deep blue. A white sheet at the bottom of each holds a small copy of the wallpaper with three dots on it, a square color field and a rainbow strip
+    caption: "The Android editor open over three wallpapers: Hammered in orange, pink and violet, a photo in Duotone, and Damask in green"
+    alt: Three phone screens side by side on pale grey. The first is a surface of small dented facets that runs from orange at the top through pink to violet, the second is a mountain range under cloud in pink and violet, and the third is a damask pattern in relief in two greens. A pale sheet covers the lower part of each, with a small copy of the wallpaper carrying white-ringed dots, a square color field above a rainbow strip, and sliders labelled Hammered, Size and Highlight on the first, Duotone on the second, and Damask, Size and Highlight on the third
+  - src: reeded.png
+    caption: The same photo seen through Reeded on an Android home screen, where each rib of the glass shows a strip of the mountains out of line with the next
+    alt: A phone home screen whose wallpaper is a mountain scene in orange, pink and violet, cut into narrow vertical strips that each sit a little higher or lower than the one beside them. The date Mon, Dec 28 is at the top left, and at the bottom are four round app icons above a search bar
   - src: duotone.png
-    caption: Ansel Adams's The Tetons and the Snake River (1942, public domain, National Archives) in Duotone, its lightness mapped onto the three colors dotted on the preview
-    alt: A phone screen filled by a photograph of snow-covered peaks under cloud, printed in pale yellow, orange and violet. On a white sheet below, a small copy of the photograph carries a pale yellow dot, a red dot and a navy dot, beside a yellow color field, a rainbow strip and a slider marked Strength at its right end
-  - src: gradient.png
-    caption: A gradient with a middle color, the third dot on the preview, and the Okhsv field on the top color's hue
-    alt: A phone screen filled from orange at the top through pink to violet at the bottom. On a white sheet below, a small copy of the gradient carries an orange, a pink and a violet dot, beside a field that runs from white at its top left to orange at its top right and black along its bottom, above a rainbow strip
+    caption: Ansel Adams's The Tetons and the Snake River (1942, public domain, National Archives) in Duotone, printed in the three colors dotted on the preview with the navy in the shadows
+    alt: A phone screen filled by a photograph of snow-covered peaks under cloud, printed in pale orange, pink and violet. On a pale sheet below, a small copy of the photograph shows the river in its foreground and carries a pale orange dot, a pink dot and a navy dot, beside a color field that runs from white through blue to black, above a rainbow strip. Under them is a slider labelled Duotone, at its right end, and a row of four small icons
+  - src: hammered.png
+    caption: Hammered on an Android home screen, in a gradient from orange through pink to violet
+    alt: A phone home screen whose wallpaper is a surface of small irregular facets with raised edges between them, orange at the top, pink in the middle and deep violet at the bottom, each facet lighter on one side. The date Mon, Dec 28 is at the top left, and at the bottom are four round app icons above a search bar
+summary: Wallpapers made of colors, textures those colors light, and photos printed in them, for Android, iPhone, iPad, the Mac and the web.
 credits: [alcor]
 unconfirmed: [date, status, category, tags, media]
 ---
 
-Each line of one color in an Artifact Wallpaper gradient is an arc that sags at the sides, because the gradient is a circle twice the screen's width across that slides from the bottom edge to the top, as light rakes down a wall. The colors are chosen and mixed in OKLCH and drawn in Display P3. Every channel of every pixel then gets its own noise before it is rounded, so the steps between neighboring values never line up into bands. The construction is gradient.bitty.site's.
+Artifact Wallpaper lights its eight textures with the colors of the gradient. Each texture is drawn from shapes as a surface of heights. A slope that faces the gradient's lightest color turns toward that color, and one that faces away turns toward the darkest. Hammered, in the first image, is a tile of 190 shallow bowls with a ridge wherever two meet. A photo behind a texture is seen through it as through a pane of glass, so Reeded's ribs cut the mountains in the second image into strips.
 
-The images show the sheet that edits the wallpaper on Android, which dims nothing behind it and redraws the wallpaper there as the colors change. At the sheet's left is the wallpaper drawn small, with a dot for its top color and a dot for its bottom, which is the top color again, an automatic darker shade of it, or a color chosen for it. A chosen bottom puts a third dot between the two for a middle color, and the gradient bends through that color with no corner. Beside the preview is a field for one hue, laid out as Björn Ottosson's Okhsv over Display P3 with white at its top left, the hue's purest color at its top right and black along its bottom. A photo takes the same colors by one of seven blends. Duotone stretches the photo's lightness between its own 1st and 99th percentiles and maps it onto the two colors, the darker one to the shadows; a middle color makes it a tritone.
+Random Colors takes the colors from the 299 palettes of two or three colors in Sanzo Wada's A Dictionary of Color Combinations. A photo takes them by one of seven blends, starting on Duotone, which prints it in the colors with the darker one in the shadows.
 
-On Android it is a live wallpaper. Waking the screen slides it up and brings it to full brightness over 900 milliseconds, and with Tilt-lighting on the gradient's center moves toward the side of the phone tipped down. The gradient's center and brightness move and its colors do not, so the noise stays where it is and nothing shimmers.
+On Android it is a live wallpaper, and with Tilt-lighting on, tipping the phone moves the light over the texture. The Mac app adds its tiles to the Wallpaper pane of System Settings. iOS lets no app set the wallpaper, so on iPhone and iPad the app makes a picture that a shortcut sets or that is saved to Photos, and wallpaper.fyi offers the picture as a download. The Kotlin, the Swift and the TypeScript draw the same picture, to within one 8-bit step. Artifact Wallpaper began in December 2026 inside Quicksilver for Android, which embeds it.
 
-Artifact Wallpaper began in December 2026 inside Quicksilver for Android, which embeds it, and became a repository of its own on the 26th. A Mac app adds a row of tiles to the Wallpaper pane of System Settings: Custom, and the presets Ink, Paper, Clay, Ocean, Fern and Berry, which are gradient.bitty.site's six colors, each over its automatic darker shade. A tile stays still, drifts or turns through the hues. The Mac's colors and washes are a Swift port, and 22 pictures drawn by the Kotlin hold the Swift to within one 8-bit step of them. Neither the Android app nor the Mac one has a public release.
-
-Kotlin and Compose for Android; Swift for the Mac. 2026.
+Kotlin and Compose for Android; Swift for iPhone, iPad and the Mac; TypeScript and WebGL for the web. 2026.
