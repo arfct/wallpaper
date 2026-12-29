@@ -213,6 +213,5 @@ Everything in the copy was read in the code at `fe99d7a`. None of it was seen ru
 - **The dice and the arrows** have no visible name. Their accessibility labels are Random Colors and Swap Colors.
 - **Lighting's row** is named Highlight inside the app, under a button named Lighting. The copy uses Lighting.
 - **299 palettes** is the count of entries with two or three colors in `sanzo-wada.json`, counted in code for this listing.
-- **Damask.** The repo's README says Damask's artwork is not under the repo's MIT license, and the repo records no source or license for it. The Content Rights answer above names only the palettes. Settle where Damask's artwork comes from before relying on that answer.
 - **The privacy policy** at the Privacy Policy URL wasn't read for this file. The Play listing records that it was read on 2026-12-28 and says the app collects, stores and shares nothing.
 - **Add for Review** hasn't been tried, so App Store Connect may still name something missing.
