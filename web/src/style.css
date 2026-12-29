@@ -61,7 +61,15 @@
   }
 }
 
+/* The wallpaper's lowest color, spread out behind the words. A filter, since a text-shadow this wide would be over the line before it. Edit has a background of its own, and is over Download's. */
+#words,
+#save {
+  filter: drop-shadow(0 0 3px var(--lowest)) drop-shadow(0 0 12px var(--lowest))
+    drop-shadow(0 0 28px var(--lowest));
+}
+
 #edit {
+  position: relative;
   color: var(--paper);
   background: var(--ink);
 }

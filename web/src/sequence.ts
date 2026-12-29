@@ -16,15 +16,18 @@ const WORDS = [0.55, 0.7, 0.85, 1];
 
 export type Ink = 'black' | 'white';
 
-/** The better of black and white for words on `spec`, and its least contrast there. */
+/** The better of black and white on the lowest color of `spec`, which the words are nearest and their shadow is made of, and its least contrast behind them. */
 export function ink(spec: Spec): { ink: Ink; contrast: number } {
   const lights = WORDS.map((t) => {
     const [r, g, b] = linearP3(colorAt(spec, t));
     return 0.229 * r + 0.6917 * g + 0.0793 * b;
   });
-  const white = 1.05 / (Math.max(...lights) + 0.05);
-  const black = (Math.min(...lights) + 0.05) / 0.05;
-  return white > black ? { ink: 'white', contrast: white } : { ink: 'black', contrast: black };
+  const white = (light: number) => 1.05 / (light + 0.05);
+  const black = (light: number) => (light + 0.05) / 0.05;
+  const lowest = lights[lights.length - 1];
+  return white(lowest) > black(lowest)
+    ? { ink: 'white', contrast: white(Math.max(...lights)) }
+    : { ink: 'black', contrast: black(Math.min(...lights)) };
 }
 
 /** `colors` from top to bottom. All have a middle color, so that any two can be mixed. */

@@ -1,5 +1,5 @@
 import { readAddress, writeAddress } from './core/address';
-import { css, hues, type Oklch, pickColor, type Spec } from './core/color';
+import { colorAt, css, hues, type Oklch, pickColor, type Spec } from './core/color';
 import type { Curve } from './core/curve';
 import { read } from './core/line';
 import { KIND_KEYS, type Kind } from './core/texture';
@@ -287,6 +287,7 @@ function show() {
   );
   if (opened) {
     attribute(home, 'data-ink', ink(spec).ink);
+    property(home, '--lowest', css(colorAt(spec, 1)));
     if (!turning) edit.href = `./edit#${writeAddress(spec)}`;
   }
   alone.hidden = !bare;

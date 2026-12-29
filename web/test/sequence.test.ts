@@ -18,6 +18,14 @@ test('ink is white on black, and black on white', () => {
   expect(ink(solid(1))).toEqual({ ink: 'black', contrast: expect.closeTo(21, 1) });
 });
 
+test('ink goes by the lowest color', () => {
+  const light = { l: 0.95, c: 0, h: 0 };
+  const dark = { l: 0.2, c: 0, h: 0 };
+  const spec = { gradient: true, bias: 0.5 };
+  expect(ink({ ...spec, first: light, second: dark }).ink).toBe('white');
+  expect(ink({ ...spec, first: dark, second: light }).ink).toBe('black');
+});
+
 test('each wallpaper differs from the one before it', () => {
   const look = ({ first, second, texture }: Spec) => JSON.stringify([first, second, texture]);
   let now = next();
