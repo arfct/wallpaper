@@ -79,18 +79,8 @@ test('values are kept as whole percents, inside their ranges', () => {
   made.add('curve');
   made.curve = -0.12345;
   expect(made.spec.curve?.amount).toBe(-0.12);
-  made.slide(0.3333);
+  made.moveBias(0.3333);
   expect(made.spec.bias).toBe(0.33);
-});
-
-test('the middle slider makes Auto Custom, with the colors it had', () => {
-  const made = editor('gradient 0.66000 0.23500 12.000');
-  const was = made.spec;
-  made.slide(0.6);
-  expect(made.type).toBe('custom');
-  expect(made.spec.first).toEqual(top(was));
-  expect(made.spec.second).toEqual(bottom(was));
-  expect(made.spec.bias).toBe(0.6);
 });
 
 test('bending the other way starts from flat', () => {

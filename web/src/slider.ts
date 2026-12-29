@@ -14,7 +14,6 @@ export const RANGES = {
   highlight: PART,
   size: { min: 0.5, max: 2, stops: [0.5, 1, 1.5, 2] },
   curve: { min: -1, max: 1, stops: [-1, -0.5, 0, 0.5, 1] },
-  bias: { min: 0.25, max: 0.75, stops: [0.25, 0.5, 0.75] },
 } as const satisfies Record<string, Range>;
 
 /** How near a stop catches the thumb, as a share of the slider's length. */

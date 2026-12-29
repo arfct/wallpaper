@@ -106,12 +106,6 @@ function dot(of: HTMLElement, color: Oklch, letter = '') {
 }
 
 const sliders = {
-  bias: new Slider(
-    $('[data-slider=bias]'),
-    RANGES.bias,
-    changing((bias) => editor.slide(bias)),
-    (v) => `${percent(v)} down`,
-  ),
   strength: new Slider(
     $('[data-slider=strength]'),
     RANGES.strength,
@@ -163,7 +157,7 @@ let laidFor = '';
 
 function place() {
   const { w, h, corner } = chosen();
-  const rows = selected === 'texture' ? 2 : 1;
+  const rows = selected === 'texture' || (!selected && editor.has('photo')) ? 2 : 1;
   const over = full || bare;
   const [across, down, ratio] = [innerWidth, innerHeight, devicePixelRatio];
   const key = [w, h, corner, rows, over, across, down, ratio].join();
@@ -220,7 +214,10 @@ function show() {
   // Light shows only on a slope.
   effects.highlight.disabled = !editor.lights && !editor.has('highlight');
   effects.highlight.title = effects.highlight.disabled ? 'Lighting needs a texture or a bend' : '';
-  for (const row of $$('[data-row]')) row.hidden = row.dataset.row !== (selected ?? 'color');
+  for (const row of $$('[data-row]')) {
+    const needs = row.dataset.with as Effect | undefined;
+    row.hidden = row.dataset.row !== (selected ?? 'color') || Boolean(needs && !editor.has(needs));
+  }
 
   if (selected) showEffect(selected);
   else showColors();
@@ -245,12 +242,13 @@ function show() {
 }
 
 function showColors() {
-  const { spec, stop, pick, place } = editor;
+  const { spec, stop, pick, place, wash } = editor;
   const auto = editor.type === 'auto';
   const custom = editor.type === 'custom';
   type.value = editor.type;
-  sliders.bias.show(spec.bias, editor.type === 'solid');
   $<HTMLButtonElement>('#swap').disabled = editor.type === 'solid';
+  blend.value = wash.blend;
+  sliders.strength.show(wash.amount);
 
   const [low, high] = laid.middles;
   const middle = low + spec.bias * (high - low);
@@ -290,7 +288,7 @@ function showColors() {
 }
 
 function showEffect(effect: Effect) {
-  const { spec, wash, photoPlace } = editor;
+  const { spec, photoPlace } = editor;
   const { texture, curve, reflect } = spec;
   if (texture) {
     kind.value = texture.kind;
@@ -302,8 +300,6 @@ function showEffect(effect: Effect) {
     sliders.curve.show(curve.amount);
   }
   if (reflect !== undefined) sliders.highlight.show(reflect);
-  blend.value = wash.blend;
-  sliders.strength.show(wash.amount);
 
   // A texture's size and a curve's bend have sliders, so only these two are moved by keys here.
   const says = (x: number, y: number) => `${percent(x)} across, ${percent(y)} down`;

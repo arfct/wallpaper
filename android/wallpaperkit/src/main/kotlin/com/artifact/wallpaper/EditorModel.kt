@@ -109,10 +109,9 @@ internal class EditorModel(private val editor: WallpaperEditor, start: ColorWall
         }
     }
 
-    /** Moves the middle color, in whole percents. Auto becomes the three colors it was made of. */
+    /** Moves the middle color, in whole percents. */
     fun bias(percent: Int) {
         if (!spec.gradient) return
-        spec = spec.chosen
         if (stop != Stop.Middle) choose(Stop.Middle)
         spec = spec.copy(bias = SliderStops.MIDDLE.whole(percent.toDouble()) / 100.0)
     }

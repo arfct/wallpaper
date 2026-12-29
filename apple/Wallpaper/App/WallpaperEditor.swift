@@ -20,7 +20,7 @@ struct WallpaperEditor: View {
 
     var body: some View {
         GeometryReader { area in
-            ZStack(alignment: .topLeading) { editor(EditorLayout(area.size, shape: shape, rows: selected == .texture ? 2 : 1, full: full)) }
+            ZStack(alignment: .topLeading) { editor(EditorLayout(area.size, shape: shape, rows: EffectControls.rows(selected, model), full: full)) }
         }
         .background(.black)
         .ignoresSafeArea()

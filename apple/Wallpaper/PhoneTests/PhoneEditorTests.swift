@@ -123,20 +123,20 @@ final class PhoneEditorTests: XCTestCase {
         XCTAssertFalse(app.buttons["Lighting"].isEnabled)
     }
 
-    /// Moving the middle color or turning Auto over makes it Custom, and Solid has neither.
+    /// Turning Auto over makes it Custom, with a middle color to move, and Solid can't be turned.
     @MainActor func testTheColorRow() {
         let app = start()
         choose("Solid", app)
         XCTAssertFalse(app.buttons["Swap Colors"].isEnabled)
-        XCTAssertFalse(app.sliders["Middle color position"].isEnabled)
         choose("Auto", app)
         app.buttons["Swap Colors"].tap()
         XCTAssert(app.buttons["Gradient: Custom"].waitForExistence(timeout: 3))
         XCTAssert(app.buttons["Top color"].exists && app.buttons["Bottom color"].exists)
-        choose("Auto", app)
-        app.sliders["Middle color position"].adjust(toNormalizedSliderPosition: 0.9)
-        XCTAssert(app.buttons["Gradient: Custom"].waitForExistence(timeout: 3))
-        XCTAssert(app.descendants(matching: .any)["Middle color"].firstMatch.exists)
+        XCTAssertFalse(app.sliders["Photo strength"].exists)
+        let middle = app.descendants(matching: .any)["Middle color"].firstMatch
+        XCTAssert(middle.waitForExistence(timeout: 3))
+        moveMiddle(app, by: 60)
+        XCTAssertGreaterThan(across(middle.value as! String), 50)
         sleep(1)
         shoot("1 middle")
     }
@@ -150,11 +150,18 @@ final class PhoneEditorTests: XCTestCase {
         app.buttons["Choose Photo…"].tap()
         sleep(4)
         app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo, '")).firstMatch.tap()
-        XCTAssert(app.buttons["Blend: Duotone"].waitForExistence(timeout: 10))
-        XCTAssertEqual(app.sliders["Photo strength"].normalizedSliderPosition, 1, accuracy: 0.01)
+        XCTAssert(app.buttons["Remove Image"].waitForExistence(timeout: 10))
+        XCTAssert(app.buttons["Choose Photo…"].isHittable && app.buttons["Choose File…"].isHittable)
+        XCTAssertFalse(app.sliders["Photo strength"].exists)
         XCTAssertEqual(app.buttons["Texture"].value as? String, "On")
         sleep(2)
-        shoot("1 duotone")
+        shoot("1 image")
+        app.buttons["Color"].firstMatch.tap()
+        XCTAssert(app.buttons["Blend: Duotone"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.sliders["Photo strength"].normalizedSliderPosition, 1, accuracy: 0.01)
+        sleep(1)
+        shoot("1 color")
+        app.buttons["Image"].tap()
         let photo = app.descendants(matching: .any)["Photo position"].firstMatch
         XCTAssertEqual(photo.value as? String, "50% across, 50% down, 100% size")
         photo.pinch(withScale: 2, velocity: 2)
@@ -353,7 +360,7 @@ final class PhoneEditorTests: XCTestCase {
         for way in [UIDeviceOrientation.portrait, .landscapeLeft] {
             XCUIDevice.shared.orientation = way
             sleep(3)
-            app.sliders["Middle color position"].adjust(toNormalizedSliderPosition: 1)
+            moveMiddle(app, by: 1000)
             let middle = app.descendants(matching: .any)["Middle color"].firstMatch
             XCTAssert(middle.waitForExistence(timeout: 3) && middle.isHittable)
             XCTAssertGreaterThan(app.buttons["Bottom color"].frame.midY - middle.frame.midY, 24)
@@ -376,7 +383,7 @@ final class PhoneEditorTests: XCTestCase {
                 app.buttons[effect].firstMatch.tap()
                 sleep(2)
                 shoot("\(name) \(effect)")
-                let parts = ["Close", "Set Wallpaper", "More", "Full screen preview", "Inset preview", "Show Inner Screen", "Image", "Bend", "Lighting"].map { app.buttons[$0].firstMatch }.filter(\.exists) + [app.sliders.firstMatch]
+                let parts = ["Close", "Set Wallpaper", "More", "Full screen preview", "Inset preview", "Show Inner Screen", "Image", "Bend", "Lighting"].map { app.buttons[$0].firstMatch }.filter(\.exists) + [effect == "Color" ? app.buttons["Swap Colors"] : app.sliders.firstMatch]
                 XCTAssertGreaterThan(app.buttons["Color"].firstMatch.frame.minX - window.minX, 20)
                 XCTAssertGreaterThan(window.maxX - app.buttons["Lighting"].frame.maxX, 20)
                 for (i, part) in parts.enumerated() {
@@ -385,6 +392,12 @@ final class PhoneEditorTests: XCTestCase {
                 }
             }
         }
+    }
+
+    /// Drags the middle color's dot down the preview, as far as it goes.
+    @MainActor private func moveMiddle(_ app: XCUIApplication, by down: CGFloat) {
+        let dot = app.descendants(matching: .any)["Middle color"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        dot.press(forDuration: 0.05, thenDragTo: dot.withOffset(CGVector(dx: 0, dy: min(down, app.windows.firstMatch.frame.maxY - 20 - dot.screenPoint.y))), withVelocity: .slow, thenHoldForDuration: 0.1)
     }
 
     @MainActor private func drag(_ on: XCUIElement, from: (Double, Double), to: (Double, Double)) {

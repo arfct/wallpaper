@@ -18,6 +18,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +37,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -223,7 +225,8 @@ fun WallpaperEditorScreen(editor: WallpaperEditor) {
             val taken = WindowInsets.systemBars.union(WindowInsets.displayCutout)
             val insets = with(density) { DpRect(taken.getLeft(this, LayoutDirection.Ltr).toDp(), taken.getTop(this).toDp(), taken.getRight(this, LayoutDirection.Ltr).toDp(), taken.getBottom(this).toDp()) }
             val names = with(density) { 14.sp.toDp() }
-            val rows = if (model.selected == Effect.Texture) 2 else 1
+            // A texture has its size too, and the colors how they lie over a photo.
+            val rows = if (model.selected == Effect.Texture || model.selected == null && model.has(Effect.Photo)) 2 else 1
             val layout = EditorLayout(DpSize(maxWidth, maxHeight), insets, display(), rows, names, model.full)
             Preview(editor, model, layout)
             AnimatedVisibility(model.full, Modifier.at(layout.sheet), enter = fadeIn(), exit = fadeOut()) {
@@ -270,18 +273,25 @@ private fun Round(icon: Int, label: String, tag: String, over: Boolean, fill: Co
 @Composable
 private fun Controls(editor: WallpaperEditor, model: EditorModel, modifier: Modifier) = Column(modifier) {
     when (model.selected) {
-        null -> Setting({
-            KindMenu("Gradient", "editor-gradient", Second.entries, model.second, { it.label }, { it.tag }, inset = 0.dp) { model.second = it }
-        }, {
-            AmountSlider("Middle color position", { SliderStops.MIDDLE.whole(model.spec.bias * 100) }, SliderStops.MIDDLE, "middle-position", it, enabled = model.second != Second.Solid, says = { p -> "$p% down" }) { p -> model.bias(p) }
-        }, name = 84.dp) {
-            Plain(R.drawable.wallpaper_ic_swap, "Swap colors", "color-swap", enabled = model.second != Second.Solid) { model.swap() }
-            Plain(R.drawable.wallpaper_ic_random, "Random Colors", "color-random") { model.randomize() }
-        }
-        Effect.Photo -> Setting({
+        null -> {
+            Setting({ KindMenu("Gradient", "editor-gradient", Second.entries, model.second, { it.label }, { it.tag }, inset = 0.dp) { model.second = it } }, { Spacer(it) }) {
+                Plain(R.drawable.wallpaper_ic_swap, "Swap colors", "color-swap", enabled = model.second != Second.Solid) { model.swap() }
+                Plain(R.drawable.wallpaper_ic_random, "Random Colors", "color-random") { model.randomize() }
+            }
             // A blend kept from before it left the menu is still there for its own wallpaper.
-            KindMenu("Blend", "wallpaper-blend", if (model.blend in BLENDS) BLENDS else BLENDS + model.blend, model.blend, { it.label }, { "wash-${it.key}" }, inset = 0.dp, more = { close -> HorizontalDivider(); PhotoSources(editor, close) }) { model.blend = it }
-        }, { AmountSlider("Photo strength", { model.strength }, SliderStops.AMOUNT, "wash-amount", it) { p -> model.strength = p } }) { Remove(model) }
+            if (model.has(Effect.Photo)) Setting({ KindMenu("Blend", "wallpaper-blend", if (model.blend in BLENDS) BLENDS else BLENDS + model.blend, model.blend, { it.label }, { "wash-${it.key}" }, inset = 0.dp) { model.blend = it } },
+                { AmountSlider("Photo strength", { model.strength }, SliderStops.AMOUNT, "wash-amount", it) { p -> model.strength = p } }) { Spacer(Modifier.size(48.dp)) }
+        }
+        Effect.Photo -> Row(Modifier.fillMaxWidth().height(ROW), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            BoxWithConstraints(Modifier.weight(1f)) {
+                // Three with their pictures don't fit on a narrow phone. Larger type can still run past the end, so they scroll.
+                val pictures = maxWidth >= 300.dp
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    photoSources().forEach { (source, icon) -> Choice(icon.takeIf { pictures }, source.name, source.title, "photo-${source.name.lowercase()}") { editor.pick(source) } }
+                }
+            }
+            Remove(model)
+        }
         Effect.Texture -> {
             Setting({ KindMenu("Texture", "wallpaper-texture", WallpaperTexture.Kind.entries, model.texture, { it.label }, { "texture-${it.key}" }, inset = 0.dp) { model.texture = it } },
                 { AmountSlider("Texture depth", { model.depth }, SliderStops.AMOUNT, "texture-depth", it) { p -> model.depth = p } }) { Remove(model) }
@@ -310,10 +320,10 @@ private fun Controls(editor: WallpaperEditor, model: EditorModel, modifier: Modi
     }
 }
 
-/** A row: what is set, [name] wide, its slider, and the buttons at its end. */
+/** A row: what is set, its slider, and the buttons at its end. */
 @Composable
-private fun Setting(title: @Composable () -> Unit, slider: @Composable (Modifier) -> Unit, name: Dp = 104.dp, end: @Composable () -> Unit) = Row(Modifier.fillMaxWidth().height(ROW), verticalAlignment = Alignment.CenterVertically) {
-    Box(Modifier.width(name), contentAlignment = Alignment.CenterStart) { title() }
+private fun Setting(title: @Composable () -> Unit, slider: @Composable (Modifier) -> Unit, end: @Composable () -> Unit) = Row(Modifier.fillMaxWidth().height(ROW), verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.width(104.dp), contentAlignment = Alignment.CenterStart) { title() }
     slider(Modifier.weight(1f))
     end()
 }
@@ -323,6 +333,17 @@ private fun Name(name: String) = Text(name, style = MaterialTheme.typography.bod
 
 @Composable
 private fun Remove(model: EditorModel) = Plain(R.drawable.wallpaper_ic_remove, "Remove ${model.selected?.title?.lowercase()}", "effect-remove") { model.remove() }
+
+/** A button with its name beside its picture. A screen reader says [says]. */
+@Composable
+private fun Choice(icon: Int?, name: String, says: String, tag: String, onClick: () -> Unit) = Row(
+    Modifier.height(ROW).clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClick = onClick).semantics { contentDescription = says }.testTag(tag).padding(vertical = 6.dp)
+        .background(Color.White.copy(alpha = 0.22f), CircleShape).padding(horizontal = 12.dp),
+    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+) {
+    if (icon != null) Icon(painterResource(icon), contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+    Text(name, Modifier.clearAndSetSemantics {}, color = Color.White, fontSize = 14.sp, maxLines = 1)
+}
 
 @Composable
 private fun Plain(icon: Int, label: String, tag: String, enabled: Boolean = true, onClick: () -> Unit) = Box(

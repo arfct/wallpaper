@@ -40,7 +40,7 @@ struct PhoneEditor: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel("Show controls")
                 } else if display.size.width > 0 {
-                    ZStack(alignment: .topLeading) { editor(EditorLayout(display, rows: selected == .texture ? 2 : 1, full: full, other: other ? Screens.other(display.size) : nil)) }
+                    ZStack(alignment: .topLeading) { editor(EditorLayout(display, rows: EffectControls.rows(selected, model), full: full, other: other ? Screens.other(display.size) : nil)) }
                         .containerShape(UnevenRoundedRectangle(cornerRadii: display.radii, style: .continuous))
                 }
             }

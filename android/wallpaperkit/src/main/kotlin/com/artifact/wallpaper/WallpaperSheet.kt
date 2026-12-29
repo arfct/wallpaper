@@ -427,9 +427,9 @@ private fun RowIcon(icon: Int) = Icon(painterResource(icon), contentDescription 
 @Composable
 private fun RowName(name: String) = Text(name, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
 
-/** An effect's kind in its row, a menu of [kinds] with the one in use checked. [what] is what they are kinds of, [inset] how far its name is from its left, and [more] what is under them in the menu. */
+/** An effect's kind in its row, a menu of [kinds] with the one in use checked. [what] is what they are kinds of and [inset] how far its name is from its left. */
 @Composable
-internal fun <T> KindMenu(what: String, tag: String, kinds: List<T>, selected: T, label: (T) -> String, tagOf: (T) -> String, inset: Dp = 8.dp, more: @Composable (close: () -> Unit) -> Unit = {}, onChoose: (T) -> Unit) {
+internal fun <T> KindMenu(what: String, tag: String, kinds: List<T>, selected: T, label: (T) -> String, tagOf: (T) -> String, inset: Dp = 8.dp, onChoose: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     Box {
@@ -442,13 +442,13 @@ internal fun <T> KindMenu(what: String, tag: String, kinds: List<T>, selected: T
             Text(label(selected), Modifier.weight(1f, fill = false), autoSize = TextAutoSize.StepBased(11.sp, style.fontSize, 0.5.sp), style = style, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Icon(painterResource(R.drawable.wallpaper_ic_expand), contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
         }
-        Kinds(open, { open = false }, kinds, selected, label, tagOf, more, onChoose)
+        Kinds(open, { open = false }, kinds, selected, label, tagOf, onChoose)
     }
 }
 
 /** A menu of [kinds], the one in use checked. */
 @Composable
-private fun <T> Kinds(open: Boolean, onClose: () -> Unit, kinds: List<T>, selected: T, label: (T) -> String, tagOf: (T) -> String, more: @Composable (close: () -> Unit) -> Unit = {}, onChoose: (T) -> Unit) =
+private fun <T> Kinds(open: Boolean, onClose: () -> Unit, kinds: List<T>, selected: T, label: (T) -> String, tagOf: (T) -> String, onChoose: (T) -> Unit) =
     DropdownMenu(expanded = open, onDismissRequest = onClose, shape = RoundedCornerShape(16.dp)) {
         kinds.forEach { kind ->
             DropdownMenuItem(
@@ -458,7 +458,6 @@ private fun <T> Kinds(open: Boolean, onClose: () -> Unit, kinds: List<T>, select
                 modifier = Modifier.testTag(tagOf(kind)).semantics { this.selected = kind == selected },
             )
         }
-        more(onClose)
     }
 
 /** The sheet [WallpaperSheet] stands in by itself: whole at once, no handle, and nothing dimmed, so the wallpaper behind it shows as it is. */
@@ -479,10 +478,14 @@ private fun PhotoMenu(editor: WallpaperEditor, icon: Int, label: String) {
     }
 }
 
-/** A menu's items for each place a photo can come from. */
+/** Each place a photo can come from, and its icon. */
+internal fun photoSources(): List<Pair<WallpaperSource, Int>> =
+    listOf(WallpaperSource.Files to R.drawable.wallpaper_ic_folder, WallpaperSource.Photos to R.drawable.wallpaper_ic_photo, WallpaperSource.Camera to R.drawable.wallpaper_ic_camera).filter { it.first != WallpaperSource.Camera || OwnWallpaper.host.files != null }
+
+/** A menu's items for those places. */
 @Composable
 internal fun PhotoSources(editor: WallpaperEditor, close: () -> Unit) =
-    listOf(WallpaperSource.Files to R.drawable.wallpaper_ic_folder, WallpaperSource.Photos to R.drawable.wallpaper_ic_photo, WallpaperSource.Camera to R.drawable.wallpaper_ic_camera).filter { it.first != WallpaperSource.Camera || OwnWallpaper.host.files != null }.forEach { (source, icon) ->
+    photoSources().forEach { (source, icon) ->
         DropdownMenuItem(
             text = { Text(source.title) },
             leadingIcon = { Icon(painterResource(icon), contentDescription = null) },
