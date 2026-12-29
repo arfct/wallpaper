@@ -47,10 +47,13 @@ class PlayStore(context: Context, private val manager: AppUpdateManager = AppUpd
             .addOnFailureListener { state = State.Failed }
     }
 
-    /** Opens the app's page, in the Play Store app where there is one. */
+    /** The app's page. */
+    val page = "https://play.google.com/store/apps/details?id=${context.packageName}"
+
+    /** Opens [page], in the Play Store app where there is one. */
     fun open() {
-        val page = Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { context.startActivity(Intent(page).setPackage(PLAY)) }.onFailure { runCatching { context.startActivity(page) } }
+        val view = Intent(Intent.ACTION_VIEW, Uri.parse(page)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(Intent(view).setPackage(PLAY)) }.onFailure { runCatching { context.startActivity(view) } }
     }
 
     private companion object { const val PLAY = "com.android.vending" }
