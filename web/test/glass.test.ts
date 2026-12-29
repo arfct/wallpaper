@@ -56,7 +56,7 @@ test('a photo turns back at its edges', () => {
   const look = spec('texture hammered 1 2');
   const texture = look.texture!;
   // The blur evens the turn itself, so only what is well past it is held to its place.
-  const clear = 2 * blursBy(texture, UNIT)[0];
+  const clear = 2 * blursBy(texture, UNIT);
   const px = behind(places(W, H), look, W, H, UNIT);
   const { w: tw, h: th, values } = tile('hammered', tileWidth(texture, UNIT));
   const [sx, sy] = start('hammered', tw, th, W, H);

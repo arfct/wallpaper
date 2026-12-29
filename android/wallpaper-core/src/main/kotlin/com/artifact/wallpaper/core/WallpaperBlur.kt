@@ -22,16 +22,16 @@ internal object WallpaperBlur {
     private const val LEAST = 0.9
 
     /**
-     * [photo], [w] by [h], blurred by [across] and [down], each a Gaussian's
-     * standard deviation in its pixels. Past its edges it turns back.
+     * [photo], [w] by [h], blurred both ways, [by] a Gaussian's standard
+     * deviation in its pixels. Past its edges it turns back.
      */
-    fun soften(photo: ByteArray, w: Int, h: Int, across: Double, down: Double, stopped: () -> Boolean = ColorWallpaper.NEVER): Soft {
-        val k = floor(min(across, down) / LEAST).toInt().coerceAtLeast(1)
+    fun soften(photo: ByteArray, w: Int, h: Int, by: Double, stopped: () -> Boolean = ColorWallpaper.NEVER): Soft {
+        val k = floor(by / LEAST).toInt().coerceAtLeast(1)
         val small = if (k > 1) shrink(photo, w, h, k, stopped) else Soft(photo, w, h, 1)
         // Taking the mean of k pixels and reading between the results blur it a little already.
-        fun left(s: Double) = max(s * s - (k * k - 1) / 4.0, 0.0) / (k * k)
-        val turned = lines(small.px, small.w, small.h, left(across), stopped)
-        return Soft(lines(turned, small.h, small.w, left(down), stopped), small.w, small.h, k)
+        val left = max(by * by - (k * k - 1) / 4.0, 0.0) / (k * k)
+        val turned = lines(small.px, small.w, small.h, left, stopped)
+        return Soft(lines(turned, small.h, small.w, left, stopped), small.w, small.h, k)
     }
 
     /** The mean of each [k] by [k] pixels, or of those there are at the far edges. */

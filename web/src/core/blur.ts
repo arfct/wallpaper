@@ -15,24 +15,22 @@ export interface Soft {
 const LEAST = 0.9;
 
 /** How many times fewer pixels each way a blur is done at. */
-export const shrinks = (across: number, down: number): number =>
-  Math.max(Math.floor(Math.min(across, down) / LEAST), 1);
+export const shrinks = (by: number): number => Math.max(Math.floor(by / LEAST), 1);
 
-/** `photo` blurred by `across` and `down`, each a Gaussian's standard deviation in its pixels. Past its edges it turns back. */
+/** `photo` blurred both ways, `by` a Gaussian's standard deviation in its pixels. Past its edges it turns back. */
 export function soften(
   photo: Uint8ClampedArray<ArrayBuffer>,
   w: number,
   h: number,
-  across: number,
-  down: number,
+  by: number,
 ): Soft {
-  const k = shrinks(across, down);
+  const k = shrinks(by);
   const small = k > 1 ? shrink(photo, w, h, k) : { px: photo, w, h };
   // Taking the mean of k pixels and reading between the results blur it a little already.
-  const left = (s: number) => Math.max(s * s - (k * k - 1) / 4, 0) / (k * k);
-  const turned = blurLines(small.px, small.w, small.h, left(across));
+  const left = Math.max(by * by - (k * k - 1) / 4, 0) / (k * k);
+  const turned = blurLines(small.px, small.w, small.h, left);
   return {
-    px: blurLines(turned, small.h, small.w, left(down)),
+    px: blurLines(turned, small.h, small.w, left),
     w: small.w,
     h: small.h,
     shrunk: k,

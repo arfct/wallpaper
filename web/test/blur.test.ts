@@ -11,19 +11,13 @@ function block() {
 
 test('an even photo stays as it is, to its edges', () => {
   const even = new Uint8ClampedArray(W * H * 4).fill(200);
-  const { px } = soften(even, W, H, 9, 4);
+  const { px } = soften(even, W, H, 9);
   for (let p = 0; p < px.length; p += 4) expect(px[p]).toBe(200);
 });
 
-test.each([
-  [1, 1],
-  [2, 2],
-  [3.3, 3.3],
-  [9, 3],
-  [7, 7],
-])('blurs by %d across and %d down', (across, down) => {
-  const { px, w, h, shrunk } = soften(block(), W, H, across, down);
-  expect(shrunk).toBe(shrinks(across, down));
+test.each([1, 2, 3.3, 7, 9])('blurs by %d', (by) => {
+  const { px, w, h, shrunk } = soften(block(), W, H, by);
+  expect(shrunk).toBe(shrinks(by));
   expect([w, h]).toEqual([Math.ceil(W / shrunk), Math.ceil(H / shrunk)]);
   let [sum, x1, x2, y1, y2] = [0, 0, 0, 0, 0];
   for (let y = 0; y < h; y++)
@@ -36,13 +30,13 @@ test.each([
       y1 += v * py0;
       y2 += v * py0 * py0;
     }
-  // It stays where it was, and is as much wider as was asked, less what reading between its pixels adds.
+  // It stays where it was, and is as much wider as was asked, less what lies within its pixels and reading between them adds.
   expect(x1 / sum).toBeCloseTo(90, 0);
   expect(y1 / sum).toBeCloseTo(70, 0);
   const own = (20 * 20 - 1) / 12;
-  const later = (shrunk * shrunk - 1) / 6;
+  const later = (shrunk * shrunk - 1) / 4;
   const wide = (m1: number, m2: number) =>
     Math.sqrt(Math.max(m2 / sum - (m1 / sum) ** 2 - own + later, 0));
-  expect(Math.abs(wide(x1, x2) - across) / across).toBeLessThan(0.08);
-  expect(Math.abs(wide(y1, y2) - down) / down).toBeLessThan(0.08);
+  expect(Math.abs(wide(x1, x2) - by) / by).toBeLessThan(0.08);
+  expect(Math.abs(wide(y1, y2) - by) / by).toBeLessThan(0.08);
 });

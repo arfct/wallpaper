@@ -467,36 +467,36 @@ function plaster(w: number, scale: number): Surface {
   };
 }
 
-/** Beaten metal: every blow a shallow bowl, with ridges where the bowls meet. */
+/** Beaten metal: round blows, each a shallow bowl over the edges of those before it. */
 function hammered(w: number, scale: number): Surface {
   const { across } = KINDS.hammered;
-  const blows: { x: number; y: number; deep: number }[] = [];
-  for (let n = 0; blows.length < 190; n++) {
+  const count = 360;
+  const blows: { x: number; y: number; r: number }[] = [];
+  for (let n = 0; blows.length < count; n++) {
     const x = roll(61, n) * across;
     const y = roll(62, n) * across;
-    const deep = (0.9 + 0.25 * roll(63, n)) / 29.3;
+    // The widest first, so the small ones on top are whole.
+    const r = 22 - (9 * blows.length) / count + 4 * (roll(63, n) - 0.5);
     const clear = blows.every((other) => {
       const dx = apart(x, other.x, across);
       const dy = apart(y, other.y, across);
-      return dx * dx + dy * dy > 16 * 16;
+      return dx * dx + dy * dy > 10.5 * 10.5;
     });
-    if (clear) blows.push({ x, y, deep });
+    if (clear) blows.push({ x, y, r });
   }
-  const reach = 34;
-  const ridge = 1.1;
   return (y) => {
-    const row = blank(w, 40);
-    for (const blow of blows) {
-      const down = apart(y, blow.y, across);
-      if (Math.abs(down) >= reach) continue;
-      near(blow.x, reach, w, scale, (i, right) => {
-        const bowl = (right * right + down * down) * blow.deep;
-        // The lower of the two, rounded where they are nearly level.
-        const level = Math.max(ridge - Math.abs(bowl - row.height[i]), 0);
-        row.height[i] = Math.min(bowl, row.height[i]) - (level * level) / (4 * ridge);
+    // Only slopes are drawn, as aims: heights would leave a cliff where one blow cuts another.
+    const aim = { x: new Float64Array(w), y: new Float64Array(w) };
+    for (const { x, y: center, r } of blows) {
+      const down = apart(y, center, across);
+      if (Math.abs(down) >= r) continue;
+      near(x, r, w, scale, (i, right) => {
+        const cover = smooth(r - Math.sqrt(right * right + down * down), 0, 3);
+        aim.x[i] += ((-0.7 * right) / r - aim.x[i]) * cover;
+        aim.y[i] += ((-0.7 * down) / r - aim.y[i]) * cover;
       });
     }
-    return row;
+    return { ...blank(w), aim };
   };
 }
 

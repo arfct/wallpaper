@@ -403,36 +403,38 @@ internal object WallpaperSurface {
         }
     }
 
-    private class Blow(val x: Double, val y: Double, val deep: Double)
+    private class Blow(val x: Double, val y: Double, val r: Double)
 
-    /** Beaten metal: every blow a shallow bowl, with ridges where the bowls meet. */
+    /** Beaten metal: round blows, each a shallow bowl over the edges of those before it. */
     private fun hammered(w: Int, scale: Double): (Double) -> Row {
         val across = Kind.Hammered.across
+        val count = 360
         val blows = ArrayList<Blow>()
         var n = 0
-        while (blows.size < 190) {
-            val blow = Blow(roll(61, n) * across, roll(62, n) * across, (0.9 + 0.25 * roll(63, n)) / 29.3)
+        while (blows.size < count) {
+            // The widest first, so the small ones on top are whole.
+            val blow = Blow(roll(61, n) * across, roll(62, n) * across, 22 - 9.0 * blows.size / count + 4 * (roll(63, n) - 0.5))
             n++
             val clear = blows.all { other ->
                 val dx = apart(blow.x, other.x, across); val dy = apart(blow.y, other.y, across)
-                dx * dx + dy * dy > 16 * 16
+                dx * dx + dy * dy > 10.5 * 10.5
             }
             if (clear) blows += blow
         }
-        val reach = 34.0; val ridge = 1.1
         return { y ->
-            val row = Row(DoubleArray(w) { 40.0 }, DoubleArray(w))
+            // Only slopes are drawn, as aims: heights would leave a cliff where one blow cuts another.
+            val aim = Aim(w)
             for (blow in blows) {
+                val r = blow.r
                 val down = apart(y, blow.y, across)
-                if (abs(down) >= reach) continue
-                near(blow.x, reach, w, scale) { i, right ->
-                    val bowl = (right * right + down * down) * blow.deep
-                    // The lower of the two, rounded where they are nearly level.
-                    val level = max(ridge - abs(bowl - row.height[i]), 0.0)
-                    row.height[i] = min(bowl, row.height[i]) - level * level / (4 * ridge)
+                if (abs(down) >= r) continue
+                near(blow.x, r, w, scale) { i, right ->
+                    val cover = smooth(r - sqrt(right * right + down * down), 0.0, 3.0)
+                    aim.x[i] += (-0.7 * right / r - aim.x[i]) * cover
+                    aim.y[i] += (-0.7 * down / r - aim.y[i]) * cover
                 }
             }
-            row
+            Row(DoubleArray(w), DoubleArray(w), aim)
         }
     }
 

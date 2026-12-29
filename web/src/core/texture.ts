@@ -34,7 +34,7 @@ import {
 } from './curve';
 import { drawTile } from './surface';
 
-/** Each surface by the key a wallpaper is kept with: its tile's size in points, and the fall that leans as far as 0.7 of the most a normal can, and how far down the tile the screen's middle is: Damask's is the middle of a figure. `shine` is the Lightbox it starts with, and `bends` how far in points a slope all the way over moves the photo seen through it. `blurs` is how far in points, across and down, it scatters that photo: a rib smears it across, plaster soaks it up, and clear glass hardly does. */
+/** Each surface by the key a wallpaper is kept with: its tile's size in points, and the fall that leans as far as 0.7 of the most a normal can, and how far down the tile the screen's middle is: Damask's is the middle of a figure. `shine` is the Lightbox it starts with, and `bends` how far in points a slope all the way over moves the photo seen through it. `blurs` is how far in points it scatters that photo: plaster soaks it up, and clear glass hardly does. */
 export const KINDS = {
   damask: {
     across: 190,
@@ -43,9 +43,9 @@ export const KINDS = {
     middle: 0.75,
     shine: 0.2,
     bends: 14,
-    blurs: [1.5, 1.5],
+    blurs: 1.5,
   },
-  linen: { across: 125, down: 125, slope: 1, middle: 0.5, shine: 0, bends: 6, blurs: [1.2, 1.2] },
+  linen: { across: 125, down: 125, slope: 1, middle: 0.5, shine: 0, bends: 6, blurs: 1.2 },
   herringbone: {
     across: 80,
     down: 80,
@@ -53,7 +53,7 @@ export const KINDS = {
     middle: 0.5,
     shine: 0.1,
     bends: 7,
-    blurs: [1.6, 1.6],
+    blurs: 1.6,
   },
   reeded: {
     across: 72,
@@ -61,11 +61,11 @@ export const KINDS = {
     slope: 1.05,
     middle: 0.5,
     shine: 0.8,
-    bends: 20,
-    blurs: [7, 2.5],
+    bends: 16,
+    blurs: 1.8,
   },
-  seeded: { across: 240, down: 240, slope: 0.8, middle: 0.5, shine: 0.4, bends: 30, blurs: [1, 1] },
-  plaster: { across: 300, down: 300, slope: 0.24, middle: 0.5, shine: 0, bends: 22, blurs: [5, 5] },
+  seeded: { across: 240, down: 240, slope: 0.8, middle: 0.5, shine: 0.4, bends: 30, blurs: 1 },
+  plaster: { across: 300, down: 300, slope: 0.24, middle: 0.5, shine: 0, bends: 22, blurs: 5 },
   hammered: {
     across: 300,
     down: 300,
@@ -73,7 +73,7 @@ export const KINDS = {
     middle: 0.5,
     shine: 0.9,
     bends: 28,
-    blurs: [3, 3],
+    blurs: 3,
   },
   mosaic: {
     across: 256,
@@ -82,12 +82,15 @@ export const KINDS = {
     middle: 0.5,
     shine: 0.4,
     bends: 0,
-    blurs: [1.6, 1.6],
+    blurs: 1.6,
   },
 } as const;
 
 /** Mosaic's squares and the lines between are this many points, and the square's middle is this much of the way across. Each shows one color of the photo. */
 export const SQUARE = { across: 4, middle: 0.375 } as const;
+
+/** Reeded bends the photo by its slope and not its lean, so the most at a rib's edges, where the glass is steep. This is the least of `1 - lean²` it is divided by the root of. */
+export const STEEP = 0.04;
 
 export type Kind = keyof typeof KINDS;
 export const KIND_KEYS = Object.keys(KINDS) as Kind[];
@@ -358,6 +361,7 @@ export function behind(
   const depth = clamp(texture.depth);
   const far = depth * bendsBy(texture, unit);
   const square = texture.kind === 'mosaic' ? (SQUARE.across * tw) / KINDS.mosaic.across : 0;
+  const steep = texture.kind === 'reeded';
   const soft = softened(photo, texture, curve, w, h, unit);
   const on = sheet(curve, w, h);
   const through: Sheet = (x, y, out) => {
@@ -386,7 +390,8 @@ export function behind(
     for (let k = 0; k < 2; k++) {
       const top = values[(t * tw + l) * 3 + k] * (1 - fx) + values[(t * tw + r) * 3 + k] * fx;
       const bottom = values[(d + l) * 3 + k] * (1 - fx) + values[(d + r) * 3 + k] * fx;
-      out[k] -= (top * (1 - fy) + bottom * fy) * far;
+      const lean = top * (1 - fy) + bottom * fy;
+      out[k] -= (steep ? lean / Math.sqrt(Math.max(1 - lean * lean, STEEP)) : lean) * far;
     }
   };
   return lay(photo, curve, w, h, through, soft);
@@ -396,11 +401,9 @@ export function behind(
 export const bendsBy = ({ kind, size }: Texture, unit: number): number =>
   KINDS[kind].bends * clamp(size, SIZE_MIN, SIZE_MAX) * unit;
 
-/** How many pixels across and down `texture` blurs the photo behind it: more the deeper it is, and the larger. */
-export const blursBy = ({ kind, depth, size }: Texture, unit: number): [number, number] => {
-  const by = clamp(depth) * clamp(size, SIZE_MIN, SIZE_MAX) * unit;
-  return [KINDS[kind].blurs[0] * by, KINDS[kind].blurs[1] * by];
-};
+/** How many pixels `texture` blurs the photo behind it: more the deeper it is, and the larger. */
+export const blursBy = ({ kind, depth, size }: Texture, unit: number): number =>
+  KINDS[kind].blurs * clamp(depth) * clamp(size, SIZE_MIN, SIZE_MAX) * unit;
 
 /** `photo`, at the size `curve` needs, blurred as `texture` does in a picture `w` by `h`. */
 export function softened(
@@ -414,8 +417,7 @@ export function softened(
   const [pw, ph] = needs(curve, w, h);
   // The photo's pixels to the picture's.
   const scale = pw / (w * (bendOf(curve)?.zoom ?? 1));
-  const [across, down] = blursBy(texture, unit);
-  return soften(photo, pw, ph, across * scale, down * scale);
+  return soften(photo, pw, ph, blursBy(texture, unit) * scale);
 }
 
 /** Lights a photo already on the sheet as its texture and curve face the gradient's light, in the photo's own colors. */

@@ -427,36 +427,38 @@ enum WallpaperSurface {
         }
     }
 
-    /// Beaten metal: every blow a shallow bowl, with ridges where the bowls meet.
+    /// Beaten metal: round blows, each a shallow bowl over the edges of those before it.
     private static func hammered(_ w: Int, _ scale: Double) -> @Sendable (Double) -> Row {
         let across = WallpaperTexture.Kind.hammered.across
-        struct Blow { let x, y, deep: Double }
+        struct Blow { let x, y, r: Double }
+        let count = 360
         var blows: [Blow] = []
         var n = 0
-        while blows.count < 190 {
-            let (x, y, deep) = (roll(61, n) * across, roll(62, n) * across, (0.9 + 0.25 * roll(63, n)) / 29.3)
+        while blows.count < count {
+            let (x, y) = (roll(61, n) * across, roll(62, n) * across)
+            // The widest first, so the small ones on top are whole.
+            let r = 22 - 9 * Double(blows.count) / Double(count) + 4 * (roll(63, n) - 0.5)
             n += 1
             let clear = blows.allSatisfy { other in
                 let (dx, dy) = (apart(x, other.x, across), apart(y, other.y, across))
-                return dx * dx + dy * dy > 16 * 16
+                return dx * dx + dy * dy > 10.5 * 10.5
             }
-            if clear { blows.append(Blow(x: x, y: y, deep: deep)) }
+            if clear { blows.append(Blow(x: x, y: y, r: r)) }
         }
         let all = blows
-        let reach = 34.0, ridge = 1.1
         return { y in
-            var row = Row(height: .init(repeating: 40, count: w), sheen: .init(repeating: 0, count: w))
+            // Only slopes are drawn, as aims: heights would leave a cliff where one blow cuts another.
+            var aim = [SIMD2<Double>](repeating: .zero, count: w)
             for blow in all {
                 let down = apart(y, blow.y, across)
-                guard abs(down) < reach else { continue }
-                near(blow.x, reach, w, scale) { i, right in
-                    let bowl = (right * right + down * down) * blow.deep
-                    // The lower of the two, rounded where they are nearly level.
-                    let level = max(ridge - abs(bowl - row.height[i]), 0)
-                    row.height[i] = min(bowl, row.height[i]) - level * level / (4 * ridge)
+                guard abs(down) < blow.r else { continue }
+                near(blow.x, blow.r, w, scale) { i, right in
+                    let cover = smooth(blow.r - (right * right + down * down).squareRoot(), 0, 3)
+                    aim[i] += (SIMD2(right, down) * -0.7 / blow.r - aim[i]) * cover
                 }
             }
-            return row
+            let flat = [Double](repeating: 0, count: w)
+            return Row(height: flat, sheen: flat, aim: aim)
         }
     }
 

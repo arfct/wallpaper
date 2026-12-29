@@ -16,14 +16,14 @@ enum WallpaperBlur {
     /// Lines blurred at a time, which share their room and are written side by side.
     private static let band = 16
 
-    /// `photo` blurred by `across` and `down`, each a Gaussian's standard deviation in its pixels. Past its edges it turns back.
-    static func soften(_ photo: [UInt8], width w: Int, height h: Int, across: Double, down: Double) -> Soft {
-        let k = max(Int(min(across, down) / least), 1)
+    /// `photo` blurred both ways, `by` a Gaussian's standard deviation in its pixels. Past its edges it turns back.
+    static func soften(_ photo: [UInt8], width w: Int, height h: Int, by: Double) -> Soft {
+        let k = max(Int(by / least), 1)
         let small = k > 1 ? shrink(photo, width: w, height: h, by: k) : Soft(px: photo, w: w, h: h, shrunk: 1)
         // Taking the mean of k pixels and reading between the results blur it a little already.
-        func left(_ s: Double) -> Double { max(s * s - Double(k * k - 1) / 4, 0) / Double(k * k) }
-        let turned = lines(small.px, width: small.w, height: small.h, variance: left(across))
-        return Soft(px: lines(turned, width: small.h, height: small.w, variance: left(down)), w: small.w, h: small.h, shrunk: k)
+        let left = max(by * by - Double(k * k - 1) / 4, 0) / Double(k * k)
+        let turned = lines(small.px, width: small.w, height: small.h, variance: left)
+        return Soft(px: lines(turned, width: small.h, height: small.w, variance: left), w: small.w, h: small.h, shrunk: k)
     }
 
     @inline(__always)

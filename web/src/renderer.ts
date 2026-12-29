@@ -30,6 +30,7 @@ import {
   SETTLE,
   SIDE,
   SQUARE,
+  STEEP,
   softened,
   start,
   type Texture,
@@ -73,6 +74,7 @@ uniform float place;
 uniform float depth;
 uniform float bends;
 uniform float square;
+uniform bool steep;
 uniform int axis;
 uniform float eye;
 uniform float bow;
@@ -191,7 +193,9 @@ void main() {
   vec3 c;
   if (blend >= 0) {
     // Seen through the texture: behind in texture.ts. Past the edges of the part that shows, the photo turns back.
-    vec2 seen = on - m.xy * bends;
+    vec2 lean = depth > 0.0 ? m.xy / depth : m.xy;
+    vec2 slope = steep ? m.xy * inversesqrt(max(1.0 - lean * lean, ${STEEP})) : m.xy;
+    vec2 seen = on - slope * bends;
     if (square > 0.0) seen = mix(on, (floor((on + start) / square) + ${SQUARE.middle}) * square - start, depth);
     vec2 part = 0.5 + (seen - size / 2.0) / (size * zoom);
     part = 1.0 - abs(1.0 - mod(part, 2.0));
@@ -457,10 +461,10 @@ export class Renderer {
     const { gl, made, blur, soft } = this;
     const [pw, ph] = needs(curve, w, h);
     const scale = pw / (w * (bendOf(curve)?.zoom ?? 1));
-    const [across, down] = blursBy(texture, unitFor(w, h)).map((s) => s * scale);
-    const fewer = Math.max(Math.min(across, down) / BLUR_LEAST, 1);
+    const by = blursBy(texture, unitFor(w, h)) * scale;
+    const fewer = Math.max(by / BLUR_LEAST, 1);
     const [sw, sh] = [Math.ceil(pw / fewer), Math.ceil(ph / fewer)];
-    const key = [pw, ph, across, down, ...part].join();
+    const key = [pw, ph, by, ...part].join();
     if (made.soft !== key) {
       made.soft = key;
       gl.useProgram(blur.program);
@@ -474,7 +478,7 @@ export class Renderer {
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
         gl.bindTexture(gl.TEXTURE_2D, i ? soft[0].texture : this.textures.photo);
         gl.uniform4fv(blur.at.part, i ? [0.5, 0.5, 1, 1] : part);
-        gl.uniform2f(blur.at.way, i ? 0 : across / pw, i ? down / ph : 0);
+        gl.uniform2f(blur.at.way, i ? 0 : by / pw, i ? by / ph : 0);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         gl.bindTexture(gl.TEXTURE_2D, texture);
       });
@@ -530,6 +534,7 @@ export class Renderer {
       gl.uniform1f(at.bends, bendsBy(texture, unitFor(w, h)));
       const square = texture.kind === 'mosaic' ? (SQUARE.across * width) / across : 0;
       gl.uniform1f(at.square, square);
+      gl.uniform1i(at.steep, texture.kind === 'reeded' ? 1 : 0);
     } else gl.uniform1f(at.square, 0);
     if (texture || curve || reflect) {
       if (made.lights !== colors) {
