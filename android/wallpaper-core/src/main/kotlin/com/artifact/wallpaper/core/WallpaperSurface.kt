@@ -405,36 +405,34 @@ internal object WallpaperSurface {
 
     private class Blow(val x: Double, val y: Double, val r: Double)
 
-    /** Beaten metal: round blows, each a shallow bowl over the edges of those before it. */
+    /** Beaten metal: round blows into a flat sheet. One alone keeps its round edge, and two that meet share a straight ridge. */
     private fun hammered(w: Int, scale: Double): (Double) -> Row {
         val across = Kind.Hammered.across
-        val count = 360
         val blows = ArrayList<Blow>()
-        var n = 0
-        while (blows.size < count) {
-            // The widest first, so the small ones on top are whole.
-            val blow = Blow(roll(61, n) * across, roll(62, n) * across, 22 - 9.0 * blows.size / count + 4 * (roll(63, n) - 0.5))
-            n++
+        for (n in 0 until 6000) {
+            val blow = Blow(roll(61, n) * across, roll(62, n) * across, 12.5 + 3.5 * (roll(63, n) - 0.5))
+            // Nearer than two of them are wide, so some meet and some leave the sheet between.
             val clear = blows.all { other ->
                 val dx = apart(blow.x, other.x, across); val dy = apart(blow.y, other.y, across)
-                dx * dx + dy * dy > 10.5 * 10.5
+                dx * dx + dy * dy > 19.5 * 19.5
             }
             if (clear) blows += blow
         }
         return { y ->
-            // Only slopes are drawn, as aims: heights would leave a cliff where one blow cuts another.
-            val aim = Aim(w)
+            val row = Row(DoubleArray(w), DoubleArray(w))
             for (blow in blows) {
                 val r = blow.r
                 val down = apart(y, blow.y, across)
-                if (abs(down) >= r) continue
-                near(blow.x, r, w, scale) { i, right ->
-                    val cover = smooth(r - sqrt(right * right + down * down), 0.0, 3.0)
-                    aim.x[i] += (-0.7 * right / r - aim.x[i]) * cover
-                    aim.y[i] += (-0.7 * down / r - aim.y[i]) * cover
+                // As far as its rounded rim goes.
+                val reach = r * 1.05
+                if (abs(down) >= reach) continue
+                near(blow.x, reach, w, scale) { i, right ->
+                    val bowl = 3.4 * ((right * right + down * down) / (r * r) - 1)
+                    val level = max(0.3 - abs(bowl - row.height[i]), 0.0)
+                    row.height[i] = min(bowl, row.height[i]) - level * level / 1.2
                 }
             }
-            Row(DoubleArray(w), DoubleArray(w), aim)
+            row
         }
     }
 

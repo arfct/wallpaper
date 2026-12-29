@@ -467,36 +467,36 @@ function plaster(w: number, scale: number): Surface {
   };
 }
 
-/** Beaten metal: round blows, each a shallow bowl over the edges of those before it. */
+/** Beaten metal: round blows into a flat sheet. One alone keeps its round edge, and two that meet share a straight ridge. */
 function hammered(w: number, scale: number): Surface {
   const { across } = KINDS.hammered;
-  const count = 360;
   const blows: { x: number; y: number; r: number }[] = [];
-  for (let n = 0; blows.length < count; n++) {
+  for (let n = 0; n < 6000; n++) {
     const x = roll(61, n) * across;
     const y = roll(62, n) * across;
-    // The widest first, so the small ones on top are whole.
-    const r = 22 - (9 * blows.length) / count + 4 * (roll(63, n) - 0.5);
+    const r = 12.5 + 3.5 * (roll(63, n) - 0.5);
+    // Nearer than two of them are wide, so some meet and some leave the sheet between.
     const clear = blows.every((other) => {
       const dx = apart(x, other.x, across);
       const dy = apart(y, other.y, across);
-      return dx * dx + dy * dy > 10.5 * 10.5;
+      return dx * dx + dy * dy > 19.5 * 19.5;
     });
     if (clear) blows.push({ x, y, r });
   }
   return (y) => {
-    // Only slopes are drawn, as aims: heights would leave a cliff where one blow cuts another.
-    const aim = { x: new Float64Array(w), y: new Float64Array(w) };
+    const row = blank(w);
     for (const { x, y: center, r } of blows) {
       const down = apart(y, center, across);
-      if (Math.abs(down) >= r) continue;
-      near(x, r, w, scale, (i, right) => {
-        const cover = smooth(r - Math.sqrt(right * right + down * down), 0, 3);
-        aim.x[i] += ((-0.7 * right) / r - aim.x[i]) * cover;
-        aim.y[i] += ((-0.7 * down) / r - aim.y[i]) * cover;
+      // As far as its rounded rim goes.
+      const reach = r * 1.05;
+      if (Math.abs(down) >= reach) continue;
+      near(x, reach, w, scale, (i, right) => {
+        const bowl = 3.4 * ((right * right + down * down) / (r * r) - 1);
+        const level = Math.max(0.3 - Math.abs(bowl - row.height[i]), 0);
+        row.height[i] = Math.min(bowl, row.height[i]) - (level * level) / 1.2;
       });
     }
-    return { ...blank(w), aim };
+    return row;
   };
 }
 
