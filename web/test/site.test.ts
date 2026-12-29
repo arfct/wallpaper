@@ -28,3 +28,21 @@ test('www goes to the bare domain', async () => {
   expect(response.status).toBe(301);
   expect(response.headers.get('Location')).toBe('https://wallpaper.fyi/privacy?a=1');
 });
+
+test('/edit is the page, and /edit/ goes to it', async () => {
+  const asked: string[] = [];
+  const env = {
+    ASSETS: {
+      fetch: async (request: Request) => {
+        asked.push(request.url);
+        return new Response('page');
+      },
+    },
+  };
+  const page = await site.fetch(new Request('https://wallpaper.fyi/edit?a=1'), env);
+  expect(await page.text()).toBe('page');
+  expect(asked).toEqual(['https://wallpaper.fyi/?a=1']);
+  const slash = await site.fetch(new Request('https://wallpaper.fyi/edit/'), env);
+  expect(slash.status).toBe(301);
+  expect(slash.headers.get('Location')).toBe('https://wallpaper.fyi/edit');
+});

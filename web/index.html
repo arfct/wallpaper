@@ -14,12 +14,13 @@
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" type="image/png" href="./icon-96.png" />
     <link rel="apple-touch-icon" href="./icon-180.png" />
+    <!-- Before anything is shown, so that neither page is seen on the way to the other. -->
+    <script>document.documentElement.toggleAttribute("data-home", !/\/edit\/?$/.test(location.pathname))</script>
     <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body class="fixed inset-0 touch-manipulation overflow-hidden bg-black font-[system-ui,sans-serif] text-base/5 text-white select-none">
-    <h1 class="sr-only">Artifact Wallpaper</h1>
     <!-- Where each part goes is worked out by layout.ts and put there by main.ts. -->
-    <main id="editor" data-part="color">
+    <main id="editor" data-part="color" aria-label="Editor">
       <section id="preview" class="absolute isolate" aria-label="Preview">
         <canvas id="picture" class="absolute size-full"></canvas>
         <div id="touch" class="absolute inset-0 touch-none focus-visible:outline-offset-4" hidden>
@@ -128,6 +129,29 @@
         </fieldset>
       </section>
     </main>
+    <!-- The opening page's words, on the wallpaper. -->
+    <section id="home" class="fixed inset-0 flex flex-col justify-end gap-6 pt-[max(24px,env(safe-area-inset-top))] pr-[max(24px,env(safe-area-inset-right))] pb-[max(24px,env(safe-area-inset-bottom))] pl-[max(24px,env(safe-area-inset-left))] sm:flex-row sm:items-end sm:justify-between sm:p-12" aria-labelledby="title">
+      <div id="words" class="flex max-w-[420px] flex-col gap-3">
+        <div>
+          <!-- The Artifact eyebrow, primer/assets/artifact-eyebrow.svg in arfct/ops. With it, the name sets only its other word. -->
+          <a id="eyebrow" class="flex h-8 w-fit items-center" href="https://artifact.com/"><span class="sr-only">Artifact</span><svg class="h-[13px] w-auto" aria-hidden="true" viewBox="-0.5 -4.5 1055.1 159" fill="currentColor" stroke="currentColor" stroke-width="9"><path d="M31.2 98.8V91.6H104.4V98.8H31.2ZM63.6 2H71.8L131.2 148H122.4L67.6 11.8L12.6 148H4L63.6 2Z"/><path d="M201.756 79.2L210.756 79L257.356 148H247.956L201.756 79.2ZM159.556 81.6V148H151.556V2H205.956C215.156 2 223.223 3.46666 230.156 6.4C237.223 9.33333 242.69 13.8 246.556 19.8C250.423 25.6667 252.356 33 252.356 41.8C252.356 50.4667 250.423 57.8 246.556 63.8C242.69 69.6667 237.223 74.1333 230.156 77.2C223.223 80.1333 215.156 81.6 205.956 81.6H159.556ZM205.756 9.2H159.556V74.4H205.756C217.756 74.4 227.156 71.7333 233.956 66.4C240.89 60.9333 244.356 52.7333 244.356 41.8C244.356 30.8667 240.89 22.7333 233.956 17.4C227.156 11.9333 217.756 9.2 205.756 9.2Z" transform="translate(16 0)"/><path d="M385.827 9.4H328.627V148H320.427V9.4H263.227V2H385.827V9.4Z" transform="translate(32 0)"/><path d="M412.397 2V148H404.197V2H412.397Z" transform="translate(48 0)"/><path d="M471.413 148H463.212V2H555.413V9.4H471.413V69.8H545.013V77.2H471.413V148Z" transform="translate(64 0)"/><path d="M583.036 98.8V91.6H656.236V98.8H583.036ZM615.436 2H623.636L683.036 148H674.236L619.436 11.8L564.436 148H555.836L615.436 2Z" transform="translate(80 0)"/><path d="M690.891 75C690.891 63.8 692.491 53.6667 695.691 44.6C698.891 35.4 703.424 27.4667 709.291 20.8C715.157 14.1333 722.024 8.99999 729.891 5.39999C737.757 1.79999 746.291 -1.90735e-06 755.491 -1.90735e-06C764.291 -1.90735e-06 772.224 1.53333 779.291 4.6C786.491 7.66667 792.624 12.1333 797.691 18C802.757 23.7333 806.491 30.7333 808.891 39H800.291C796.957 29.1333 791.424 21.4667 783.691 16C776.091 10.4 766.624 7.6 755.291 7.6C744.224 7.6 734.491 10.5333 726.091 16.4C717.691 22.1333 711.091 30.0667 706.291 40.2C701.624 50.3333 699.291 61.9333 699.291 75C699.291 88.0667 701.624 99.6667 706.291 109.8C711.091 119.933 717.691 127.933 726.091 133.8C734.491 139.533 744.224 142.4 755.291 142.4C766.624 142.4 776.091 139.667 783.691 134.2C791.424 128.6 796.957 120.867 800.291 111H808.891C806.491 119.133 802.757 126.133 797.691 132C792.624 137.867 786.491 142.333 779.291 145.4C772.224 148.467 764.291 150 755.491 150C746.291 150 737.757 148.2 729.891 144.6C722.024 141 715.157 135.867 709.291 129.2C703.424 122.533 698.891 114.667 695.691 105.6C692.491 96.4 690.891 86.2 690.891 75Z" transform="translate(96 0)"/><path d="M938.053 9.4H880.853V148H872.653V9.4H815.453V2H938.053V9.4Z" transform="translate(112 0)"/></svg></a>
+          <h1 id="title" class="text-[32px]/9 font-semibold tracking-tight sm:text-[40px]/11"><span class="sr-only">Artifact </span>Wallpaper</h1>
+        </div>
+        <p class="text-lg/6">Make a wallpaper from colors, gradients, textures and photos. Get the app, or edit this one.</p>
+        <!-- As in the editor's Get the App, below. -->
+        <p class="flex flex-wrap gap-x-6 gap-y-1">
+          <a class="app" href="https://testflight.apple.com/join/cFj1AHVS" target="_blank" rel="noopener">iOS → <span>TestFlight</span></a>
+          <a class="app" href="https://play.google.com/store/apps/details?id=com.artifact.wallpaper" target="_blank" rel="noopener">Android → <span>Play Store testing</span></a>
+        </p>
+      </div>
+      <div class="flex flex-none gap-3 max-[389px]:gap-2">
+        <div id="plain" class="flex gap-[inherit]">
+          <button id="save" class="big border-2 border-current" type="button"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M480-320 280-520l56-58 104 104v-326h80v326l104-104 56 58-200 200ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z" /></svg>Download</button>
+          <button id="shuffle" class="big border-2 border-current" type="button" title="Shuffle" aria-label="Shuffle"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M560-160v-80h104L537-367l57-57 126 126v-102h80v240H560Zm-344 0-56-56 504-504H560v-80h240v240h-80v-104L216-160Zm151-377L160-744l56-56 207 207-56 56Z" /></svg></button>
+        </div>
+        <a id="edit" class="big flex-1 sm:px-10" href="./edit"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M200-200h57l391-391-57-57-391 391v57Zm-80 80v-170l528-527q12-11 26.5-17t30.5-6q16 0 31 6t26 18l55 56q12 11 17.5 26t5.5 30q0 16-5.5 30.5T817-647L290-120H120Zm640-584-56-56 56 56Zm-141 85-28-29 57 57-29-28Z" /></svg>Edit</a>
+      </div>
+    </section>
     <button id="alone" class="fixed inset-0 size-full focus-visible:-outline-offset-6" type="button" aria-label="Show Controls" hidden></button>
     <div id="stores" class="m-auto w-[min(300px,100%-32px)] flex-col gap-2 rounded-continuous-[28px] bg-sheet p-5 text-white backdrop-blur-[30px] backdrop-saturate-160 open:flex" popover role="dialog" aria-labelledby="stores-title">
       <h2 id="stores-title" class="mb-1 text-center font-semibold">Get the App</h2>
