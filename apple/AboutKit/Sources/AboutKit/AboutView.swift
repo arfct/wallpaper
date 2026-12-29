@@ -1,27 +1,28 @@
 import SwiftUI
 
-/// An app's icon, version and build, as its Info.plist has them, and its links, for a sheet. Share sends the site.
+/// An app's icon, version and build, as its Info.plist has them, and its links, for a sheet. The site's row opens the share sheet, where iOS has Open in Safari, and the button at the top shares the app's page on the App Store.
 public struct AboutView: View {
     private let name: String
     private let site: URL
     private let support: String
     private let privacy: URL
+    private let store: URL?
     @Environment(\.dismiss) private var dismiss
 
-    /// `support` is an email address.
-    public init(name: String, site: URL, support: String, privacy: URL) {
+    /// `support` is an email address, and `appStoreID` the number in the app's App Store address, or nil for an app that isn't there.
+    public init(name: String, site: URL, support: String, privacy: URL, appStoreID: Int? = nil) {
         self.name = name
         self.site = site
         self.support = support
         self.privacy = privacy
+        store = appStoreID.flatMap { URL(string: "https://apps.apple.com/app/id\($0)") }
     }
 
     public var body: some View {
         NavigationStack {
             List {
                 Section {
-                    Link(destination: site) { row("Website", site.host() ?? "") }
-                    ShareLink(item: site) { row("Share") }
+                    ShareLink(item: site) { row("Website", site.host() ?? "") }
                     if let mail = URL(string: "mailto:\(support)") { Link(destination: mail) { row("Support", support) } }
                     Link(destination: privacy) { row("Privacy Policy") }
                 } header: {
@@ -42,7 +43,12 @@ public struct AboutView: View {
             }
             .navigationTitle("About")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } }
+                if let store {
+                    ToolbarItem(placement: .topBarTrailing) { ShareLink(item: store) { Label("Share \(name)", systemImage: "square.and.arrow.up") } }
+                }
+            }
         }
     }
 

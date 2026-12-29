@@ -1,11 +1,15 @@
 package com.artifact.about
 
+import android.content.Context
 import android.content.Intent
+import android.content.pm.LabeledIntent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +19,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -28,15 +34,18 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 
-/** What an app's About links to: its [site] and [privacy] policy, as addresses, and the email address for [support]. Share sends the site. */
+/** What an app's About links to: its [site] and [privacy] policy, as addresses, and the email address for [support]. */
 class AboutLinks(val site: String, val support: String, val privacy: String)
 
 /**
  * An app's icon, name, version and build, as Android has them, and its
- * [links]. [play] says whether Google Play has a newer build, and is null
- * for an app that isn't there. It takes its colors from the theme around it.
+ * [links]. The site's row shares it, or opens it in the browser. [play] says
+ * whether Google Play has a newer build, and its page is what the button at
+ * the top shares; it is null for an app that isn't there. It takes its colors
+ * from the theme around it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -51,20 +60,31 @@ fun AboutSheet(links: AboutLinks, onDismiss: () -> Unit, play: PlayStore? = Loca
         }
         val name = remember { context.applicationInfo.loadLabel(packages).toString() }
         LaunchedEffect(play) { play?.check() }
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp).testTag("about"), horizontalAlignment = Alignment.CenterHorizontally) {
-            Image(icon, contentDescription = null, modifier = Modifier.size(72.dp))
-            Text(name, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleLarge)
-            Text("Version ${app.versionName} · Build ${app.longVersionCode}", Modifier.padding(top = 4.dp, bottom = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-            play?.let { AboutRow("Google Play", it.state.words, strong = it.state is PlayStore.State.Available) { it.open() } }
-            AboutRow("Website", links.site.substringAfter("://")) { open.openUri(links.site) }
-            AboutRow("Share") {
-                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, links.site).putExtra(Intent.EXTRA_TITLE, name)
-                context.startActivity(Intent.createChooser(send, null))
+        Box {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp).testTag("about"), horizontalAlignment = Alignment.CenterHorizontally) {
+                Image(icon, contentDescription = null, modifier = Modifier.size(72.dp))
+                Text(name, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleLarge)
+                Text("Version ${app.versionName} · Build ${app.longVersionCode}", Modifier.padding(top = 4.dp, bottom = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                play?.let { AboutRow("Google Play", it.state.words, strong = it.state is PlayStore.State.Available) { it.open() } }
+                AboutRow("Website", links.site.substringAfter("://")) { context.share(links.site, name, browser = true) }
+                AboutRow("Support", links.support) { open.openUri("mailto:${links.support}") }
+                AboutRow("Privacy Policy") { open.openUri(links.privacy) }
             }
-            AboutRow("Support", links.support) { open.openUri("mailto:${links.support}") }
-            AboutRow("Privacy Policy") { open.openUri(links.privacy) }
+            play?.let {
+                IconButton({ context.share(it.page, name) }, Modifier.align(Alignment.TopEnd).padding(end = 12.dp)) {
+                    Icon(painterResource(R.drawable.about_ic_share), contentDescription = "Share $name")
+                }
+            }
         }
     }
+
+/** Android's share sheet for [address], with the [browser] as one of its choices. */
+private fun Context.share(address: String, title: String, browser: Boolean = false) {
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, address).putExtra(Intent.EXTRA_TITLE, title)
+    val sheet = Intent.createChooser(send, null)
+    if (browser) sheet.putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(LabeledIntent(Intent(Intent.ACTION_VIEW, Uri.parse(address)), packageName, "Open in Browser", 0)))
+    startActivity(sheet)
+}
 
 private val PlayStore.State.words get() = when (this) {
     PlayStore.State.Checking -> "Checking…"

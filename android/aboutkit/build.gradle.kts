@@ -7,6 +7,8 @@ plugins {
 android {
     namespace = "com.artifact.about"
     compileSdk = 37
+    // The host's resources are merged with these.
+    resourcePrefix = "about_"
 
     defaultConfig {
         minSdk = 30

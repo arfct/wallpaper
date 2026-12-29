@@ -53,10 +53,10 @@ A gradient holds two or three colors, so `WallpaperPalettes` offers the 299 pale
 
 ## About
 
-`android/aboutkit` and `apple/AboutKit` are the start of an About screen all our apps can have: the icon, the version and build, the website, Share, the support address and the privacy policy, which both stores require a link to inside the app. Neither knows anything about Wallpaper, and an app copies the folder it needs as it is.
+`android/aboutkit` and `apple/AboutKit` are the start of an About screen all our apps can have: the icon, the version and build, the website, the support address and the privacy policy, which both stores require a link to inside the app. The website's row opens the share sheet, which has the browser as a choice, and the button at the top right shares the app's store page. Neither knows anything about Wallpaper, and an app copies the folder it needs as it is.
 
-- **Android:** include `:aboutkit`, with `play-app-update` in the version catalog, and compose `AboutSheet(AboutLinks(site, support, privacy), onDismiss)`. Each time it opens, it asks Google Play for a newer build, and its Google Play row opens the app's page there. An app that isn't on Play passes `play = null`.
-- **iPhone and iPad:** add the package and show `AboutView(name:site:support:privacy:)` in a sheet. It doesn't check the App Store.
+- **Android:** include `:aboutkit`, with `play-app-update` in the version catalog, and compose `AboutSheet(AboutLinks(site, support, privacy), onDismiss)`. Each time it opens, it asks Google Play for a newer build, and its Google Play row opens the app's page there. An app that isn't on Play passes `play = null`, and has no share button.
+- **iPhone and iPad:** add the package and show `AboutView(name:site:support:privacy:appStoreID:)` in a sheet. Without an `appStoreID` there is no share button. It doesn't check the App Store.
 
 ## Embedding
 

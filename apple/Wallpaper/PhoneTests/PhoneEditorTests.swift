@@ -57,6 +57,32 @@ final class PhoneEditorTests: XCTestCase {
         shoot("3 policy")
     }
 
+    /// About's website row shares it, and has Open in Safari; the button at the top shares the App Store page.
+    @MainActor func testAboutShares() {
+        let app = start()
+        app.buttons["More"].tap()
+        app.buttons["About"].tap()
+        let store = app.buttons["Share Artifact Wallpaper"]
+        XCTAssert(store.waitForExistence(timeout: 3))
+        sleep(1)
+        shoot("1 about")
+        store.tap()
+        sleep(3)
+        shoot("2 store")
+        app.terminate()
+        app.launch()
+        app.buttons["More"].tap()
+        app.buttons["About"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Website'")).firstMatch.tap()
+        let browser = app.descendants(matching: .any)["Open in Safari"].firstMatch
+        XCTAssert(browser.waitForExistence(timeout: 10))
+        sleep(2)
+        shoot("3 website")
+        if !browser.isHittable { app.swipeUp() }
+        browser.tap()
+        XCTAssert(XCUIApplication(bundleIdentifier: "com.apple.mobilesafari").wait(for: .runningForeground, timeout: 15))
+    }
+
     /// Random Colors makes a gradient of chosen colors, and keeps the texture there is.
     @MainActor func testRandomColorsKeepTheTexture() {
         let app = start()
