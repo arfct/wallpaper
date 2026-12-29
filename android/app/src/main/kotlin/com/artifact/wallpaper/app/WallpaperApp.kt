@@ -29,7 +29,8 @@ class WallpaperApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        OwnWallpaper.install(OwnWallpaper.Host(LiveWallpaper::class.java, files = "$packageName.files", debug = BuildConfig.DEBUG, privacy = "https://artifact.com/privacy?Artifact+Wallpaper"))
+        val about = OwnWallpaper.About("https://wallpaper.fyi", "support@artifact.com", "https://artifact.com/privacy?Artifact+Wallpaper")
+        OwnWallpaper.install(OwnWallpaper.Host(LiveWallpaper::class.java, files = "$packageName.files", debug = BuildConfig.DEBUG, about = about))
     }
 }
 

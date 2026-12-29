@@ -26,7 +26,6 @@ final class PhoneEditorTests: XCTestCase {
         XCTAssert(app.buttons["Set Wallpaper"].waitForExistence(timeout: 3))
 
         app.buttons["More"].tap()
-        XCTAssert(app.buttons["Privacy Policy"].waitForExistence(timeout: 3))
         app.buttons["Save to Photos"].tap()
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"].firstMatch
         if allow.waitForExistence(timeout: 5) { allow.tap() }
@@ -37,6 +36,25 @@ final class PhoneEditorTests: XCTestCase {
         app.buttons["Set Up Shortcut"].tap()
         XCTAssert(app.links["Add Shortcut"].waitForExistence(timeout: 3))
         shoot("5 setup")
+    }
+
+    /// About has the version and the links, and Privacy Policy opens in the browser.
+    @MainActor func testAboutLinksToThePrivacyPolicy() {
+        let app = start()
+        app.buttons["More"].tap()
+        XCTAssert(app.buttons["About"].waitForExistence(timeout: 3))
+        sleep(1)
+        shoot("1 menu")
+        app.buttons["About"].tap()
+        let policy = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Privacy Policy'")).firstMatch
+        XCTAssert(policy.waitForExistence(timeout: 3))
+        XCTAssert(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Version '")).firstMatch.exists)
+        sleep(1)
+        shoot("2 about")
+        policy.tap()
+        XCTAssert(XCUIApplication(bundleIdentifier: "com.apple.mobilesafari").wait(for: .runningForeground, timeout: 15))
+        sleep(8)
+        shoot("3 policy")
     }
 
     /// Random Colors makes a gradient of chosen colors, and keeps the texture there is.

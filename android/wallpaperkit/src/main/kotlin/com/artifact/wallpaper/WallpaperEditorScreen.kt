@@ -71,7 +71,6 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -244,26 +243,17 @@ private fun Buttons(editor: WallpaperEditor, model: EditorModel, modifier: Modif
     Round(R.drawable.wallpaper_ic_close, "Cancel", "editor-cancel", model.full) { editor.close() }
     Round(R.drawable.wallpaper_ic_check, "Apply", "editor-apply", model.full, BLUE, enabled = (!editor.photoMode || editor.photo != null) && !editor.keeping) { editor.keep(model.look, editor.photoMode) }
     Round(if (model.full) R.drawable.wallpaper_ic_inset else R.drawable.wallpaper_ic_fill, if (model.full) "Inset preview" else "Full screen preview", "editor-full", model.full) { model.full = !model.full }
+    val about = OwnWallpaper.host.about
     var open by remember { mutableStateOf(false) }
+    var telling by remember { mutableStateOf(false) }
     Box {
         Round(R.drawable.wallpaper_ic_more, "More", "editor-more", model.full) { open = true }
         DropdownMenu(open, { open = false }, shape = RoundedCornerShape(16.dp)) {
             MotionItems()
-            OwnWallpaper.host.privacy?.let { PrivacyItem(it) { open = false } }
+            if (about != null) DropdownMenuItem({ Text("About") }, { open = false; telling = true }, Modifier.testTag("editor-about"))
         }
+        if (telling && about != null) AboutSheet(about) { telling = false }
     }
-}
-
-/** The menu's link to the privacy policy at [address]. */
-@Composable
-private fun PrivacyItem(address: String, close: () -> Unit) {
-    val links = LocalUriHandler.current
-    DropdownMenuItem(
-        text = { Text("Privacy Policy") },
-        // A phone may have no browser, which openUri throws for.
-        onClick = { close(); runCatching { links.openUri(address) } },
-        modifier = Modifier.testTag("editor-privacy"),
-    )
 }
 
 /** One of the round buttons beside the preview, or [over] it. */

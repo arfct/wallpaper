@@ -22,6 +22,7 @@ struct PhoneEditor: View {
     @State private var choosingPhoto = false
     @State private var item: PhotosPickerItem?
     @State private var settingUp = false
+    @State private var about = false
     @State private var notice: String?
     @State private var working = false
     /// Whether the shortcut has run to its end once, so is known to be there.
@@ -29,7 +30,6 @@ struct PhoneEditor: View {
     @Environment(\.displayScale) private var scale
     @Environment(\.openURL) private var openURL
 
-    private static let privacy = URL(string: "https://artifact.com/privacy?Artifact+Wallpaper")!
     private static let log = Logger(subsystem: "com.artifact.wallpaper", category: "phone")
 
     var body: some View {
@@ -96,6 +96,7 @@ struct PhoneEditor: View {
         }
         .onChange(of: model.photoVersion) { if model.has(.photo) { selected = .photo } }
         .sheet(isPresented: $settingUp) { ShortcutSetup { settingUp = false; set() } }
+        .sheet(isPresented: $about) { AboutView() }
         .onOpenURL { url in
             guard let outcome = WallpaperShortcut.outcome(url) else { return }
             if outcome == .set { shortcutWorks = true } else { Self.log.error("shortcut: \(url.query() ?? "no reason", privacy: .public)") }
@@ -171,7 +172,7 @@ struct PhoneEditor: View {
             Menu {
                 Button("Save to Photos", systemImage: "square.and.arrow.down") { save() }
                 Button("Set Up Shortcut", systemImage: "square.2.layers.3d") { settingUp = true }
-                Button("Privacy Policy", systemImage: "hand.raised") { openURL(Self.privacy) }
+                Button("About", systemImage: "info.circle") { about = true }
             } label: { RoundLabel(symbol: "ellipsis") }
                 .accessibilityLabel("More")
         }
