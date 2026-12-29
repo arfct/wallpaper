@@ -192,6 +192,8 @@ function place() {
   put(preview, at.x, at.y, pixels.w / ratio, pixels.h / ratio);
   preview.style.borderRadius = over ? '0' : `${corner * Math.min(at.w, at.h)}px`;
   put($('#buttons'), buttons.x, buttons.y);
+  main.style.setProperty('--button', `${buttons.size}px`);
+  main.style.setProperty('--gap', `${buttons.gap}px`);
   put($('#controls'), controls.x, controls.y, controls.w, controls.h);
   put($('#sheet'), sheet.x, sheet.y, sheet.w, sheet.h);
   put(panel, PICKER_X, 0, laid.picker.w, laid.picker.h);

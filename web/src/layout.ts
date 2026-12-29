@@ -23,7 +23,8 @@ export interface Insets {
 
 export interface Layout {
   preview: Rect;
-  buttons: { x: number; y: number };
+  /** The column beside the preview: its corner, how wide a button is, and what is between two. */
+  buttons: { x: number; y: number; size: number; gap: number };
   controls: Rect;
   /** Under the controls, on a full preview. */
   sheet: Rect;
@@ -64,6 +65,8 @@ export function layout(
   const foot = h - tall - low;
   const pad = small ? 12 : 20;
   const inner = small ? 8 + pad : MARGIN + pad;
+
+  const size = h < 360 ? 40 : h < 600 ? 44 : BUTTON;
 
   let room: Size;
   // The least the controls need beside the preview, and more in a wider window.
@@ -108,7 +111,13 @@ export function layout(
   const most = beside ? Math.min(ph, foot - 12 - y) : full ? foot - 28 : ph;
   return {
     preview: { x, y, w: pw, h: ph },
-    buttons: { x: right, y: top },
+    // Smaller in a short window, so that all of them fit.
+    buttons: {
+      x: right + BUTTON - size,
+      y: top,
+      size,
+      gap: h < 600 ? 8 : 12,
+    },
     controls,
     sheet: { x: controls.x - pad, y: foot - 16, w: controls.w + 2 * pad, h: tall + 32 },
     dots,

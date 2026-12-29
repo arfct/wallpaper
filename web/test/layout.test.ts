@@ -5,6 +5,7 @@ import { layout, pickerTop, type Rect } from '../src/layout';
 const NONE = { top: 0, right: 0, bottom: 0, left: 0 };
 const WINDOWS: Size[] = [
   [320, 568],
+  [375, 553],
   [390, 844],
   [568, 320],
   [844, 390],
@@ -28,8 +29,8 @@ test.each(CASES)(
   'nothing is over anything else: $window $shape $rows',
   ({ window, shape, rows }) => {
     const { preview, buttons, controls, picker } = layout(window, NONE, shape, rows, false);
-    // Four buttons and the gaps between them.
-    const round = { ...buttons, w: 48, h: 4 * 48 + 3 * 12 };
+    // Six buttons and the gaps between them.
+    const round = { ...buttons, w: buttons.size, h: 6 * buttons.size + 5 * buttons.gap };
     const parts = [preview, round, controls];
     for (const part of parts) {
       expect(part.x).toBeGreaterThanOrEqual(0);
