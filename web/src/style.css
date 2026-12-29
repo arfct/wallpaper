@@ -48,16 +48,12 @@
     }
   }
 
-  /* A store that has the app, or will. */
+  /* A platform, and where its app is. */
   .store {
-    @apply flex flex-col rounded-continuous-[16px] bg-white/10 px-4 py-2.5 font-semibold;
+    @apply flex flex-col rounded-continuous-[16px] bg-white/22 px-4 py-2.5 font-semibold hover:bg-white/30;
 
     span {
       @apply text-[13px]/[18px] font-normal text-white/65;
-    }
-
-    &[href] {
-      @apply bg-white/22 hover:bg-white/30;
     }
   }
 
