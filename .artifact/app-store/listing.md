@@ -55,7 +55,7 @@ Two more buttons sit beside the preview. One fills the screen with the preview. 
 
 GETTING IT ONTO YOUR SCREEN
 
-• Set Wallpaper is the blue check mark. It runs a shortcut named Set Wallpaper. If you don't have the shortcut yet, the app offers it: tap Add Shortcut, then Add Shortcut again in Shortcuts, then come back and tap Set Wallpaper. The shortcut replaces the wallpaper on your Lock Screen and Home Screen, and iOS asks for permission the first time.
+• Set Wallpaper is the blue check mark. It runs a shortcut named Apply Wallpaper. If you don't have the shortcut yet, the app offers it: tap Add Shortcut, then Add Shortcut again in Shortcuts, then come back and tap Set Wallpaper. The shortcut replaces the wallpaper on your Lock Screen and Home Screen, and iOS asks for permission the first time.
 
 • The shortcut works only if your current wallpaper is an ordinary photo. Shortcuts can't replace Photo Shuffle, Weather, Astronomy, Color or Emoji wallpapers. If yours is one of those, use Save to Photos.
 
@@ -98,8 +98,8 @@ HOW TO REACH EACH FEATURE
 
 SET WALLPAPER
 iOS has no API for an app to set the wallpaper, and the app doesn't try to. It uses only public API:
-- The app has one App Intent, Make Wallpaper, which returns the current wallpaper as a PNG file.
-- The person adds a shortcut named Set Wallpaper, once. The app's Add Shortcut button opens an iCloud link, which opens Shortcuts at its Add Shortcut screen. The shortcut has two actions: the app's Make Wallpaper, then Apple's Set Wallpaper Photo, for the Lock Screen and the Home Screen.
+- The app has one App Intent, Artifact Wallpaper, which returns the current wallpaper as a PNG file.
+- The person adds a shortcut named Apply Wallpaper, once. The app's Add Shortcut button opens an iCloud link, which opens Shortcuts at its Add Shortcut screen. The shortcut has four actions: the app's Artifact Wallpaper, then Apple's Get Current Wallpaper, Set Wallpaper Photo, for the Lock Screen and the Home Screen, and Nothing.
 - The check mark opens the public shortcuts://x-callback-url/run-shortcut URL with that shortcut's name. Shortcuts runs it, asks the person for permission the first time, and returns to the app through the app's own URL scheme (artifactwallpaper://set or artifactwallpaper://failed). The app then shows "Wallpaper set", or says it wasn't set and what to check.
 
 To test it: tap the check mark. When Shortcuts reports that the shortcut isn't there, the app shows an alert. Tap Add Shortcut, tap Add Shortcut again in Shortcuts, return to the app and tap Set Wallpaper.
@@ -202,7 +202,7 @@ The photo is Ansel Adams's The Tetons and the Snake River (1942, public domain, 
 
 Everything in the copy was read in the code at `fe99d7a`. None of it was seen running for this listing: the app wasn't built, and no test was run.
 
-- **Set Wallpaper, end to end.** The shortcut's two actions, the permission iOS asks for, and that it replaces both the Lock Screen and the Home Screen are from `apple/Wallpaper/README.md` and the app's own instructions. The shortcut itself is not in this repo, and it wasn't opened or run.
+- **Set Wallpaper, end to end.** The shortcut's four actions, the permission iOS asks for, and that it replaces both the Lock Screen and the Home Screen are from `apple/Wallpaper/README.md` and the app's own instructions. The shortcut itself is not in this repo, and it wasn't opened or run.
 - **"Works only if your current wallpaper is an ordinary photo."** From the README and the app's instructions, which list Photo Shuffle, Weather, Astronomy, Color and Emoji as wallpapers Shortcuts can't replace. Whether that list is complete wasn't tested.
 - **"If yours is one of those, use Save to Photos."** Save to Photos doesn't use the shortcut, so it should work whatever the current wallpaper is. Not tried.
 - **"Use as Wallpaper" in Photos' share sheet.** From the app's own message after a save. The wording is Apple's.

@@ -39,9 +39,9 @@ enum PhonePicture {
     }
 }
 
-/// The action the shortcut starts with. The shortcut names it by this type's name, so renaming it breaks the shared one and those already added.
+/// The action the shortcut starts with, shown as Artifact Wallpaper. The shortcut names it by this type's name, so renaming the type breaks the shared one and those already added.
 struct MakeWallpaper: AppIntent {
-    static let title: LocalizedStringResource = "Make Wallpaper"
+    static let title: LocalizedStringResource = "Artifact Wallpaper"
     static let description = IntentDescription("Returns the wallpaper last made in Artifact Wallpaper as a picture sized for this device's largest display.")
 
     func perform() async throws -> some IntentResult & ReturnsValue<IntentFile> {
@@ -53,10 +53,10 @@ struct MakeWallpaper: AppIntent {
 /// The shortcut that hands `MakeWallpaper`'s picture to the action that sets it.
 enum WallpaperShortcut {
     /// What the shared shortcut is called, which is how it is run.
-    private static let name = "Set Wallpaper"
+    private static let name = "Apply Wallpaper"
 
     /// The shortcut shared from iCloud, which opens Shortcuts at its Add Shortcut screen. Shortcuts opens no other link there.
-    static let link = URL(string: "https://www.icloud.com/shortcuts/f0364cae85f84ca2a47dd94f25babab9")!
+    static let link = URL(string: "https://www.icloud.com/shortcuts/4911d0ab20894c47a50e520837479ed8")!
 
     enum Outcome: String { case set, failed, missing }
 
