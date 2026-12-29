@@ -1,0 +1,102 @@
+import { expect, test } from 'vitest';
+import { bottom, top } from '../src/core/color';
+import { read, write } from '../src/core/line';
+import { Editor } from '../src/editor';
+
+const editor = (line: string) => {
+  const spec = read(line);
+  if (!spec) throw new Error(line);
+  return new Editor(spec);
+};
+const THREE = 'gradient 0.80000 0.15500 62.000 0.40000 0.13500 300.000 mid 0.66000 0.23500 12.000';
+
+test('swapping turns the colors over, and twice puts them back', () => {
+  const made = editor(`${THREE} 0.300`);
+  made.swap();
+  expect(write(made.spec)).toBe(
+    'gradient 0.40000 0.13500 300.000 0.80000 0.15500 62.000 mid 0.66000 0.23500 12.000 0.700',
+  );
+  made.swap();
+  expect(write(made.spec)).toBe(`${THREE} 0.300`);
+});
+
+test('swapping Auto makes it Custom, the other way up', () => {
+  const made = editor('gradient 0.66000 0.23500 12.000');
+  const was = made.spec;
+  made.swap();
+  expect(made.type).toBe('custom');
+  expect(made.spec.first).toEqual(bottom(was));
+  expect(made.spec.second).toEqual(top(was));
+});
+
+test('effects are added and taken off apart', () => {
+  const made = editor(`${THREE} 0.500`);
+  made.addTexture();
+  made.bend('vertical');
+  made.addHighlight();
+  made.removeTexture();
+  expect(made.spec.curve).toBeDefined();
+  expect(made.spec.reflect).toBeGreaterThan(0);
+  made.bend();
+  made.highlight = undefined;
+  expect(write(made.spec)).toBe(`${THREE} 0.500`);
+});
+
+const texture = { kind: 'damask', depth: 0.6, size: 1 } as const;
+
+test('taking Lighting off puts its light back', () => {
+  const made = editor(`${THREE} 0.500`);
+  made.add('texture');
+  made.add('highlight');
+  const first = made.lamp;
+  made.lamp = [2, 0.4];
+  expect(made.spec.light).toEqual([1, 0.4]);
+  made.remove('highlight');
+  expect(made.spec.light).toBeUndefined();
+  expect(made.lamp).toEqual(first);
+  expect(made.texture).toEqual(texture);
+});
+
+test("a photo's place goes with it and not into the colors", () => {
+  const made = editor(`${THREE} 0.500`);
+  made.load({ id: 0, file: new Blob(), w: 400, h: 200 });
+  made.zoomPhoto(made.photoPlace, 2, [50, 100], [100, 200]);
+  made.movePhoto(made.photoPlace, 40, 0, [100, 200]);
+  expect(made.photoPlace.zoom).toBe(2);
+  expect(made.photoPlace.x).toBeCloseTo(0.45);
+  expect(write(made.spec)).toBe(`${THREE} 0.500`);
+  made.load({ id: 1, file: new Blob(), w: 400, h: 200 });
+  expect(made.photoPlace).toEqual({ x: 0.5, y: 0.5, zoom: 1 });
+});
+
+test('values are kept as whole percents, inside their ranges', () => {
+  const made = editor(`${THREE} 0.500`);
+  made.add('texture');
+  made.size = 1.23456;
+  expect(made.size).toBe(1.23);
+  made.size = 9;
+  expect(made.size).toBe(2);
+  made.add('curve');
+  made.curve = -0.12345;
+  expect(made.spec.curve?.amount).toBe(-0.12);
+  made.slide(0.3333);
+  expect(made.spec.bias).toBe(0.33);
+});
+
+test('the middle slider makes Auto Custom, with the colors it had', () => {
+  const made = editor('gradient 0.66000 0.23500 12.000');
+  const was = made.spec;
+  made.slide(0.6);
+  expect(made.type).toBe('custom');
+  expect(made.spec.first).toEqual(top(was));
+  expect(made.spec.second).toEqual(bottom(was));
+  expect(made.spec.bias).toBe(0.6);
+});
+
+test('bending the other way starts from flat', () => {
+  const made = editor(`${THREE} 0.500 curve vertical 0.700`);
+  made.turn('vertical');
+  expect(made.spec.curve?.amount).toBe(0.7);
+  made.turn('horizontal');
+  expect(made.spec.curve).toEqual({ axis: 'horizontal', amount: 0 });
+});

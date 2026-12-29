@@ -1,6 +1,10 @@
 .gradle/
 .kotlin/
 build/
+# The upload key and the Play service account (docs/releasing.md). No slash: in a worktree it is a link.
+/keystore
+fastlane/README.md
+fastlane/report.xml
 local.properties
 .idea/
 *.iml

@@ -1,19 +1,26 @@
-import { css, field, type Oklch, pickColor, type Spec, STRIP_C, STRIP_L } from './core/color';
-import { type Curve, needs } from './core/curve';
-import { read, write } from './core/line';
+import { readAddress, writeAddress } from './core/address';
+import { css, hues, type Oklch, pickColor, type Spec } from './core/color';
+import type { Curve } from './core/curve';
+import { read } from './core/line';
 import { KIND_KEYS, type Kind } from './core/texture';
 import { BLENDS, type Blend, OFFERED } from './core/wash';
-import { Editor, type Stop, type Type } from './editor';
-import { cover, put } from './pixels';
-import { photoFrom, Renderer } from './renderer';
+import { Drawing } from './drawing';
+import { Editor, type Effect, type Stop, type Type } from './editor';
+import { type Layout, layout, PICKER_X, pickerTop } from './layout';
 import { here, type Screen, screens } from './screens';
+import { bent, percent, RANGES, Slider } from './slider';
+import { touches } from './touch';
 import type { Job } from './worker';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
+const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)];
 
-const panel = $('#panel');
-const toggle = $<HTMLButtonElement>('#toggle');
+const main = $('#editor');
 const preview = $('#preview');
+const surface = $('#touch');
+const lamp = $('#lamp');
+const picking = $<HTMLButtonElement>('#picking');
+const panel = $('#picker');
 const picker = $('#field');
 const hue = $<HTMLInputElement>('#hue');
 const type = $<HTMLSelectElement>('#type');
@@ -23,161 +30,304 @@ const blend = $<HTMLSelectElement>('#blend');
 const screen = $<HTMLSelectElement>('#screen');
 const file = $<HTMLInputElement>('#file');
 const download = $<HTMLButtonElement>('#download');
+const fill = $<HTMLButtonElement>('#full');
+const close = $<HTMLButtonElement>('#close');
+const alone = $<HTMLButtonElement>('#alone');
 const problem = $('#problem');
 const stops: Record<Stop, HTMLElement> = {
   top: $('#top'),
   middle: $('#middle'),
   bottom: $('#bottom'),
 };
+const effects: Record<Effect | 'color', HTMLButtonElement> = {
+  color: $('#color'),
+  photo: $('#image'),
+  texture: $('#texture'),
+  curve: $('#curve'),
+  highlight: $('#lighting'),
+};
 
 const FIRST =
   'gradient 0.80000 0.15500 62.000 0.40000 0.13500 300.000 mid 0.66000 0.23500 12.000 0.500';
 
-/** The address keeps the colors and texture as the line the apps keep, its spaces as underscores. A photo stays on this device. */
-const kept = (): Spec | undefined => {
-  const spec = read(decodeURIComponent(location.hash.slice(1)).replaceAll('_', ' '));
-  return spec && { ...spec, wash: undefined };
-};
+let editor = new Editor(readAddress(location.hash) ?? (read(FIRST) as Spec));
+/** The effect the row is for; without one it is for the colors. */
+let selected: Effect | undefined;
+/** Whether the color picker is on the preview. */
+let picked = true;
+/** Whether the preview fills the window, with the controls over it. */
+let full = false;
+/** Whether the wallpaper is shown without the editor. */
+let bare = false;
 
-let editor = new Editor(kept() ?? (read(FIRST) as Spec));
-
+let telling = 0;
 function tell(text = '') {
   problem.textContent = text;
   problem.hidden = !text;
+  clearTimeout(telling);
+  if (text) telling = window.setTimeout(tell, 8000);
 }
 
-// Drawing
+// Showing. A change is only kept, and shown with any others at the next frame.
 
-let backdrop: Renderer | undefined;
-let small: Renderer | undefined;
-try {
-  backdrop = new Renderer($<HTMLCanvasElement>('#backdrop'), redraw);
-  small = new Renderer($<HTMLCanvasElement>('#preview canvas'), redraw);
-} catch (error) {
-  console.error(error);
-  tell("This browser can't show the wallpaper, but it can still be downloaded.");
-}
+const drawing = new Drawing($<HTMLCanvasElement>('#picture'), $('#field canvas'), () =>
+  tell("This browser can't show the wallpaper, but it can still be downloaded."),
+);
 
 let asked = false;
-function redraw() {
+let saving = 0;
+function ask() {
   if (asked) return;
   asked = true;
   requestAnimationFrame(() => {
     asked = false;
-    const ratio = devicePixelRatio;
-    const pixels = (v: number) => Math.round(v * ratio);
-    const { look, photo } = editor;
-    backdrop?.draw(look, photo, pixels(innerWidth), pixels(innerHeight));
-    small?.draw(look, photo, pixels(preview.clientWidth), pixels(preview.clientHeight));
+    show();
   });
 }
 
-let fieldHue = Number.NaN;
-let saving = 0;
+/** Changes the editor, and has it shown. */
+const change = (make: () => void) => () => {
+  make();
+  ask();
+};
 
-const percent = (v: number) => `${Math.round(v * 100)}%`;
+const attribute = (of: Element, name: string, value: string) => {
+  if (of.getAttribute(name) !== value) of.setAttribute(name, value);
+};
+const property = (of: HTMLElement, name: string, value: string) => {
+  if (of.style.getPropertyValue(name) !== value) of.style.setProperty(name, value);
+};
 
 function dot(of: HTMLElement, color: Oklch, letter = '') {
   const mark = of.querySelector<HTMLElement>('.dot')!;
-  mark.style.setProperty('--color', css(color));
-  mark.style.color = color.l > 0.66 ? '#000' : '#fff';
-  mark.textContent = letter;
+  property(mark, '--color', css(color));
+  property(mark, 'color', color.l > 0.66 ? '#000' : '#fff');
+  if (mark.textContent !== letter) mark.textContent = letter;
 }
 
-function slider(id: string, value: number | undefined) {
-  const row = $(id);
-  row.hidden = value === undefined;
-  if (value === undefined) return;
-  const input = row.querySelector('input')!;
-  if (input.valueAsNumber !== value) input.valueAsNumber = value;
-  row.querySelector('output')!.textContent = percent(value);
+const sliders = {
+  bias: new Slider(
+    $('[data-slider=bias]'),
+    RANGES.bias,
+    changing((bias) => editor.slide(bias)),
+    (v) => `${percent(v)} down`,
+  ),
+  strength: new Slider(
+    $('[data-slider=strength]'),
+    RANGES.strength,
+    changing((amount) => {
+      editor.strength = amount;
+    }),
+  ),
+  depth: new Slider(
+    $('[data-slider=depth]'),
+    RANGES.depth,
+    changing((depth) => editor.changeTexture({ depth })),
+  ),
+  size: new Slider(
+    $('[data-slider=size]'),
+    RANGES.size,
+    changing((size) => {
+      editor.size = size;
+    }),
+  ),
+  curve: new Slider(
+    $('[data-slider=curve]'),
+    RANGES.curve,
+    changing((amount) => {
+      editor.curve = amount;
+    }),
+    bent,
+  ),
+  highlight: new Slider(
+    $('[data-slider=highlight]'),
+    RANGES.highlight,
+    changing((amount) => {
+      editor.highlight = amount;
+    }),
+  ),
+};
+
+function changing(make: (value: number) => void) {
+  return (value: number) => {
+    make(value);
+    ask();
+  };
+}
+
+/** Where everything is. Worked out again when the window, the picture's shape or the rows change, and never in a drag. */
+let laid: Layout;
+/** The preview in the display's pixels. */
+let pixels = { w: 1, h: 1 };
+let laidFor = '';
+
+function place() {
+  const { w, h, corner } = chosen();
+  const rows = selected === 'texture' ? 2 : 1;
+  const over = full || bare;
+  const [across, down, ratio] = [innerWidth, innerHeight, devicePixelRatio];
+  const key = [w, h, corner, rows, over, across, down, ratio].join();
+  if (key === laidFor) return;
+  laidFor = key;
+  const pad = getComputedStyle($('#insets'));
+  const [top, right, bottom, left] = [
+    pad.paddingTop,
+    pad.paddingRight,
+    pad.paddingBottom,
+    pad.paddingLeft,
+  ].map(Number.parseFloat);
+  laid = layout([across, down], { top, right, bottom, left }, [w, h], rows, over);
+  const whole = (v: number) => Math.max(Math.round(v * ratio), 1);
+  const { preview: at, buttons, controls, sheet } = laid;
+  // Whole pixels, so that the drawing is shown as it is.
+  pixels = { w: whole(at.w), h: whole(at.h) };
+  const put = (of: HTMLElement, x: number, y: number, w?: number, h?: number) => {
+    Object.assign(of.style, {
+      left: `${Math.round(x * ratio) / ratio}px`,
+      top: `${Math.round(y * ratio) / ratio}px`,
+    });
+    if (w !== undefined) of.style.width = `${w}px`;
+    if (h !== undefined) of.style.height = `${h}px`;
+  };
+  put(preview, at.x, at.y, pixels.w / ratio, pixels.h / ratio);
+  preview.style.borderRadius = over ? '0' : `${corner * Math.min(at.w, at.h)}px`;
+  put($('#buttons'), buttons.x, buttons.y);
+  put($('#controls'), controls.x, controls.y, controls.w, controls.h);
+  put($('#sheet'), sheet.x, sheet.y, sheet.w, sheet.h);
+  put(panel, PICKER_X, 0, laid.picker.w, laid.picker.h);
+  main.style.setProperty('--name', across < 380 ? '84px' : '108px');
+  main.toggleAttribute('data-full', over);
 }
 
 /** Shows what the editor holds, everywhere it shows. */
 function show() {
-  const { spec, stop, pick, place, photo, texture, wash } = editor;
-  const custom = editor.type === 'custom';
-  type.value = editor.type;
+  const { spec, photo } = editor;
+  place();
+  alone.hidden = !bare;
+  for (const part of ['#buttons', '#sheet', '#controls']) $(part).hidden = bare;
 
-  stops.top.toggleAttribute('data-whole', editor.type === 'auto');
-  stops.top.setAttribute('aria-label', editor.type === 'auto' ? 'Color' : 'Top color');
-  stops.bottom.hidden = editor.type === 'auto';
-  stops.middle.hidden = !custom;
-  for (const [name, button] of Object.entries(stops)) {
-    button.setAttribute('aria-pressed', String(name === stop));
+  for (const [name, button] of Object.entries(effects)) {
+    const effect = name === 'color' ? undefined : (name as Effect);
+    const on = !effect || editor.has(effect);
+    attribute(button, 'aria-pressed', String(effect === selected));
+    button.toggleAttribute('data-on', on);
+    const state = effect ? (on ? ' on' : ' off') : '';
+    const says = button.querySelector('[data-state]')!;
+    if (says.textContent !== state) says.textContent = state;
   }
-  dot(stops.top, spec.first);
-  dot(stops.bottom, editor.bottomColor, editor.type === 'solid' ? 'S' : '');
-  if (custom) {
-    dot(stops.middle, editor.middleColor, spec.mid ? '' : '+');
-    stops.middle.style.setProperty('--bias', String(spec.bias));
-    stops.middle.setAttribute(
-      'aria-label',
-      spec.mid ? `Middle color, ${percent(spec.bias)} down` : 'Add a middle color',
-    );
-  }
+  // Light shows only on a slope.
+  effects.highlight.disabled = !editor.lights && !editor.has('highlight');
+  effects.highlight.title = effects.highlight.disabled ? 'Lighting needs a texture or a bend' : '';
+  for (const row of $$('[data-row]')) row.hidden = row.dataset.row !== (selected ?? 'color');
 
-  const color = pickColor(pick);
-  if (fieldHue !== pick.h) {
-    fieldHue = pick.h;
-    put(picker.querySelector('canvas')!, field(pick.h, 96, 72));
-  }
-  dot(picker, color);
-  picker.style.setProperty('--x', percent(place.s));
-  picker.style.setProperty('--y', percent(1 - place.v));
-  picker.setAttribute('aria-valuenow', String(Math.round(place.v * 100)));
-  picker.setAttribute(
-    'aria-valuetext',
-    `${percent(place.v)} bright, ${percent(place.s)} saturated`,
-  );
-  hue.style.setProperty('--color', css(color));
-  if (hue.valueAsNumber !== pick.h) hue.valueAsNumber = pick.h;
-  hue.setAttribute('aria-valuetext', `${Math.round(pick.h)} degrees`);
+  if (selected) showEffect(selected);
+  else showColors();
+  $('#colors').hidden = Boolean(selected) || bare;
+  surface.hidden = !selected || bare;
 
-  $('#photo').setAttribute('aria-pressed', String(Boolean(photo)));
-  $('#texture').setAttribute('aria-pressed', String(Boolean(texture)));
-  $('#remove').hidden = !photo && !texture;
-  $('#kind-menu').hidden = !texture;
-  $('#blend-menu').hidden = !photo;
-  if (texture) kind.value = texture.kind;
-  blend.value = wash.blend;
-  slider('#strength', photo && wash.amount);
-  slider('#depth', texture?.depth);
-  slider('#size', texture?.size);
-  const { curve } = spec;
-  axis.value = curve?.axis ?? '';
-  slider('#curve', curve?.amount);
-  slider('#reflect', photo ? undefined : (spec.reflect ?? 0));
-  $('#curve input').setAttribute(
-    'aria-valuetext',
-    `${percent(Math.abs(curve?.amount ?? 0))} ${(curve?.amount ?? 0) < 0 ? 'concave' : 'convex'}`,
-  );
-
-  redraw();
+  drawing.show({
+    spec: editor.look,
+    photo: photo?.id,
+    place: editor.photoPlace,
+    ...pixels,
+    hue: editor.pick.h,
+  });
   clearTimeout(saving);
   // Safari refuses more than 100 changes of address in 10 seconds.
   saving = window.setTimeout(() => {
-    history.replaceState(null, '', `#${write(editor.spec).replaceAll(' ', '_')}`);
+    // Back from signing in, the address has what the feedback sheet has yet to read.
+    if (/[#&]feedback_(token|error)=/.test(location.hash)) return;
+    const address = `#${writeAddress(spec)}`;
+    if (address !== location.hash) history.replaceState(null, '', address);
   }, 250);
 }
 
-/** Sizes the preview to the shape of the picture, and the panel to the preview. */
-function shape() {
-  const { w, h } = chosen();
-  const narrow = innerWidth < 640;
-  const tall = Math.min(Math.max(innerHeight - 330, 110), narrow && w > h ? 130 : 200);
-  const across = Math.max((tall * w) / h, 104);
-  preview.style.setProperty('--w', `${across}px`);
-  preview.style.setProperty('--h', `${tall}px`);
-  panel.style.setProperty('--panel', `${Math.max(across + 330, 440)}px`);
-  redraw();
+function showColors() {
+  const { spec, stop, pick, place } = editor;
+  const auto = editor.type === 'auto';
+  const custom = editor.type === 'custom';
+  type.value = editor.type;
+  sliders.bias.show(spec.bias, editor.type === 'solid');
+  $<HTMLButtonElement>('#swap').disabled = editor.type === 'solid';
+
+  const [low, high] = laid.middles;
+  const middle = low + spec.bias * (high - low);
+  const down: Record<Stop, number> = {
+    top: auto ? laid.preview.h / 2 : laid.dots.top,
+    middle,
+    bottom: laid.dots.bottom,
+  };
+  attribute(stops.top, 'aria-label', auto ? 'Color' : 'Top color');
+  stops.bottom.hidden = auto;
+  stops.middle.hidden = !custom;
+  for (const [name, button] of Object.entries(stops)) {
+    attribute(button, 'aria-pressed', String(name === stop));
+    property(button, 'top', `${down[name as Stop]}px`);
+  }
+  dot(stops.top, spec.first);
+  // Auto's ends take long to work out, and it doesn't show them.
+  if (!auto) dot(stops.bottom, editor.bottomColor, editor.type === 'solid' ? 'S' : '');
+  if (custom) {
+    dot(stops.middle, editor.middleColor, spec.mid ? '' : '+');
+    const says = spec.mid ? `Middle color, ${percent(spec.bias)} down` : 'Add a middle color';
+    attribute(stops.middle, 'aria-label', says);
+  }
+
+  attribute(picking, 'aria-label', picked ? 'Hide Color Picker' : 'Show Color Picker');
+  attribute(picking, 'aria-expanded', String(picked));
+  panel.toggleAttribute('data-away', !picked);
+  property(panel, 'translate', `0 ${pickerTop(laid, down[stop])}px`);
+  dot(picker, pickColor(pick));
+  property(picker, '--x', percent(place.s));
+  property(picker, '--y', percent(1 - place.v));
+  attribute(picker, 'aria-valuenow', String(Math.round(place.v * 100)));
+  const says = `${percent(place.v)} bright, ${percent(place.s)} saturated`;
+  attribute(picker, 'aria-valuetext', says);
+  if (hue.valueAsNumber !== pick.h) hue.valueAsNumber = pick.h;
+  attribute(hue, 'aria-valuetext', `${Math.round(pick.h)} degrees`);
 }
 
-/** Changes the editor, then shows it. */
-const change = (make: () => void) => () => {
-  make();
-  show();
-};
+function showEffect(effect: Effect) {
+  const { spec, wash, photoPlace } = editor;
+  const { texture, curve, reflect } = spec;
+  if (texture) {
+    kind.value = texture.kind;
+    sliders.depth.show(texture.depth);
+    sliders.size.show(texture.size);
+  }
+  if (curve) {
+    axis.value = curve.axis;
+    sliders.curve.show(curve.amount);
+  }
+  if (reflect !== undefined) sliders.highlight.show(reflect);
+  blend.value = wash.blend;
+  sliders.strength.show(wash.amount);
+
+  // A texture's size and a curve's bend have sliders, so only these two are moved by keys here.
+  const says = (x: number, y: number) => `${percent(x)} across, ${percent(y)} down`;
+  lamp.hidden = effect !== 'highlight';
+  if (effect === 'highlight') {
+    const [x, y] = editor.lamp;
+    property(lamp, 'left', `${x * laid.preview.w}px`);
+    property(lamp, 'top', `${y * laid.preview.h}px`);
+    slides('Light', x, says(x, y));
+  } else if (effect === 'photo') {
+    const { x, y, zoom } = photoPlace;
+    slides('Photo position', x, `${says(x, y)}, ${percent(zoom)} size`);
+  } else {
+    for (const name of ['role', 'tabindex', 'aria-label', 'aria-valuenow', 'aria-valuetext']) {
+      surface.removeAttribute(name);
+    }
+  }
+}
+
+function slides(name: string, now: number, says: string) {
+  attribute(surface, 'role', 'slider');
+  attribute(surface, 'tabindex', '0');
+  attribute(surface, 'aria-label', name);
+  attribute(surface, 'aria-valuenow', String(Math.round(now * 100)));
+  attribute(surface, 'aria-valuetext', says);
+}
 
 // The colors
 
@@ -185,38 +335,53 @@ $('#random').addEventListener(
   'click',
   change(() => editor.randomize()),
 );
+$('#swap').addEventListener(
+  'click',
+  change(() => editor.swap()),
+);
 type.addEventListener(
   'change',
   change(() => {
     editor.type = type.value as Type;
   }),
 );
-stops.top.addEventListener(
+picking.addEventListener(
   'click',
-  change(() => editor.choose('top')),
+  change(() => {
+    picked = !picked;
+  }),
 );
-stops.bottom.addEventListener(
-  'click',
-  change(() => editor.choose('bottom')),
-);
+const choose = (stop: Stop) =>
+  change(() => {
+    editor.choose(stop);
+    picked = true;
+  });
+stops.top.addEventListener('click', choose('top'));
+stops.bottom.addEventListener('click', choose('bottom'));
 
-/** Follows a pointer from its press on `on` until it lifts. */
-function drag(on: HTMLElement, moved: (e: PointerEvent) => void, ended?: () => void) {
+/** Follows a pointer from its press on `on` until it lifts. The box is `within`'s, measured once at the press. */
+function drag(
+  on: HTMLElement,
+  within: HTMLElement,
+  moved: (e: PointerEvent, box: DOMRect) => void,
+  ended?: () => void,
+) {
+  let box: DOMRect;
   on.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || !e.isPrimary) return;
     on.setPointerCapture(e.pointerId);
-    moved(e);
+    box = within.getBoundingClientRect();
+    moved(e, box);
   });
   on.addEventListener('pointermove', (e) => {
-    if (on.hasPointerCapture(e.pointerId)) moved(e);
+    if (on.hasPointerCapture(e.pointerId)) moved(e, box);
   });
   on.addEventListener('lostpointercapture', () => ended?.());
 }
 
-drag(picker, (e) => {
-  const box = picker.getBoundingClientRect();
+drag(picker, picker, (e, box) => {
   editor.move({ s: (e.clientX - box.x) / box.width, v: 1 - (e.clientY - box.y) / box.height });
-  show();
+  ask();
 });
 
 /** How far each arrow key moves, right and up. */
@@ -234,7 +399,7 @@ picker.addEventListener('keydown', (e) => {
   const step = e.shiftKey ? 0.1 : 0.02;
   const { s, v } = editor.place;
   editor.move({ s: s + arrow[0] * step, v: v + arrow[1] * step });
-  show();
+  ask();
 });
 
 hue.addEventListener(
@@ -248,40 +413,37 @@ let sideways: boolean | undefined;
 let slid = 0;
 drag(
   stops.middle,
-  (e) => {
+  preview,
+  (e, box) => {
     from ??= { x: e.clientX, y: e.clientY };
     const [dx, dy] = [e.clientX - from.x, e.clientY - from.y];
     if (editor.stop !== 'middle') editor.choose('middle');
     if (sideways === undefined && Math.hypot(dx, dy) > 4) sideways = Math.abs(dx) > Math.abs(dy);
     if (sideways) {
       slid = dx;
-      stops.middle.style.setProperty('--slide', `${dx}px`);
+      stops.middle.style.translate = `${dx}px`;
       stops.middle.style.opacity = String(1 - Math.min(Math.abs(dx) / 80, 0.6));
     } else if (sideways === false) {
-      const box = preview.getBoundingClientRect();
-      editor.moveBias((e.clientY - box.y) / box.height);
+      const [low, high] = laid.middles;
+      editor.moveBias((e.clientY - box.y - low) / (high - low));
     }
-    show();
+    ask();
   },
   () => {
     if (Math.abs(slid) > 40) editor.removeMiddle();
+    if (sideways === undefined) picked = true;
     from = undefined;
     sideways = undefined;
     slid = 0;
-    stops.middle.style.removeProperty('--slide');
+    stops.middle.style.translate = '';
     stops.middle.style.opacity = '';
-    show();
+    ask();
   },
 );
-stops.middle.addEventListener(
-  'click',
-  change(() => {
-    // A keyboard's click; a pointer's has chosen it already, or taken it off.
-    if (document.activeElement === stops.middle && stops.middle.matches(':focus-visible')) {
-      editor.choose('middle');
-    }
-  }),
-);
+stops.middle.addEventListener('click', () => {
+  // A keyboard's click; a pointer's has chosen it already, or taken it off.
+  if (stops.middle.matches(':focus-visible')) choose('middle')();
+});
 stops.middle.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
     e.preventDefault();
@@ -289,27 +451,34 @@ stops.middle.addEventListener('keydown', (e) => {
   } else if ((e.key === 'Delete' || e.key === 'Backspace') && editor.spec.mid) {
     editor.removeMiddle();
   } else return;
-  show();
+  ask();
 });
 
-// The photo and the texture
+// The effects
 
+let loads = 0;
 async function load(picture?: Blob | null) {
   if (!picture) return;
+  loads++;
+  const own = loads;
   try {
-    editor.load(photoFrom(await createImageBitmap(picture)));
+    const photo = await drawing.load(picture);
+    // Another was chosen since.
+    if (own !== loads) return;
+    editor.load(photo);
+    selected = 'photo';
     tell();
   } catch (error) {
     console.error(error);
     tell("That file isn't a picture Artifact Wallpaper can read.");
   }
-  show();
+  ask();
 }
 
 const picture = (data: DataTransfer | null) =>
   [...(data?.files ?? [])].find((f) => f.type.startsWith('image/'));
 
-$('#photo').addEventListener('click', () => file.click());
+$('#replace').addEventListener('click', () => file.click());
 file.addEventListener('change', async () => {
   await load(file.files?.[0]);
   // So the same file can be chosen again.
@@ -322,27 +491,33 @@ document.addEventListener('drop', (e) => {
 });
 document.addEventListener('paste', (e) => load(picture(e.clipboardData)));
 
-$('#texture').addEventListener(
-  'click',
-  change(() => {
-    if (!editor.texture) editor.addTexture();
-  }),
-);
-$('#remove').addEventListener(
-  'click',
-  change(() => {
-    editor.remove();
-    // The button that had the focus goes with what it removed.
-    $('#photo').focus({ focusVisible: false } as FocusOptions);
-  }),
-);
+// Choosing an effect that is off adds it.
+for (const [name, button] of Object.entries(effects)) {
+  const effect = name === 'color' ? undefined : (name as Effect);
+  button.addEventListener('click', () => {
+    if (effect === 'photo' && !editor.has('photo')) return file.click();
+    if (effect) editor.add(effect);
+    else picked = true;
+    selected = effect;
+    ask();
+  });
+}
+for (const button of $$('[data-remove]')) {
+  button.addEventListener('click', () => {
+    editor.remove(button.dataset.remove as Effect);
+    selected = undefined;
+    // Its row goes, and the focus would with it.
+    effects.color.focus({ focusVisible: button.matches(':focus-visible') } as FocusOptions);
+    ask();
+  });
+}
 kind.addEventListener(
   'change',
   change(() => editor.changeTexture({ kind: kind.value as Kind })),
 );
 axis.addEventListener(
   'change',
-  change(() => editor.bend((axis.value || undefined) as Curve['axis'] | undefined)),
+  change(() => editor.bend(axis.value as Curve['axis'])),
 );
 blend.addEventListener(
   'change',
@@ -350,47 +525,30 @@ blend.addEventListener(
     editor.blend = blend.value as Blend;
   }),
 );
-
-const slide = (id: string, set: (value: number) => void) => {
-  const input = $<HTMLInputElement>(`${id} input`);
-  input.addEventListener(
-    'input',
-    change(() => set(input.valueAsNumber)),
-  );
-};
-slide('#strength', (amount) => {
-  editor.strength = amount;
-});
-slide('#depth', (depth) => editor.changeTexture({ depth }));
-slide('#reflect', (amount) => {
-  editor.reflect = amount;
-});
-slide('#curve', (amount) => {
-  editor.curve = amount;
-});
-slide('#size', (size) => editor.changeTexture({ size }));
+touches(surface, () => ({ editor, effect: selected }), ask);
 
 // The picture
 
 const sizes = screens();
 const label = ({ name, w, h }: Screen) => `${name}, ${w} × ${h}`;
-/** The size chosen, this screen's measured again. */
-const chosen = () => {
+/** The size chosen, this screen's as it was last measured. */
+const chosen = () => sizes[screen.selectedIndex];
+/** Measures this screen again: the window can move to another. */
+function measure() {
   sizes[0] = here();
   screen.options[0].text = label(sizes[0]);
-  return sizes[screen.selectedIndex];
-};
+}
 
 /** Draws the picture at the size chosen, away from the page. A worker of its own gives its memory back when it is done. */
 function make(): Promise<Blob> {
   const { w, h } = chosen();
-  const { look: spec, photo } = editor;
-  const job: Job = { spec, w, h, photo: photo && cover(photo.bitmap, ...needs(spec.curve, w, h)) };
+  const job: Job = { spec: editor.look, w, h, photo: editor.photo?.file, place: editor.photoPlace };
   const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
   return new Promise<Blob>((done, failed) => {
-    worker.onmessage = ({ data }: MessageEvent<Blob>) => done(data);
+    worker.onmessage = ({ data }: MessageEvent<Blob | { failed: string }>) =>
+      data instanceof Blob ? done(data) : failed(new Error(data.failed));
     worker.onerror = failed;
-    worker.postMessage(job, job.photo ? [job.photo.buffer] : []);
+    worker.postMessage(job);
   }).finally(() => worker.terminate());
 }
 
@@ -411,6 +569,7 @@ download.addEventListener('click', async () => {
   download.disabled = true;
   tell();
   try {
+    measure();
     const { w, h } = chosen();
     const made = new File([await make()], `Artifact Wallpaper ${w}x${h}.png`, {
       type: 'image/png',
@@ -429,31 +588,48 @@ download.addEventListener('click', async () => {
   }
 });
 
-screen.addEventListener('change', shape);
+screen.addEventListener('change', ask);
 
 // The page
 
-toggle.addEventListener('click', () => {
-  const away = panel.toggleAttribute('data-away');
-  toggle.setAttribute('aria-expanded', String(!away));
+fill.addEventListener('click', () => {
+  full = !full;
+  const name = full ? 'Inset Preview' : 'Full Screen Preview';
+  fill.title = name;
+  fill.setAttribute('aria-label', name);
+  ask();
 });
-addEventListener('resize', shape);
-addEventListener('hashchange', () => {
-  const spec = kept();
-  if (!spec || write(spec) === write(editor.spec)) return;
-  editor.photo?.bitmap.close();
-  editor = new Editor(spec);
+
+/** Shows the wallpaper by itself, or the editor again, with the focus on what undoes it. */
+function lone(next: boolean, keys: boolean) {
+  bare = next;
   show();
+  (bare ? alone : close).focus({ focusVisible: keys } as FocusOptions);
+}
+close.addEventListener('click', () => lone(true, close.matches(':focus-visible')));
+alone.addEventListener('click', () => lone(false, alone.matches(':focus-visible')));
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && bare) lone(false, true);
+});
+addEventListener('resize', () => {
+  measure();
+  ask();
+});
+addEventListener('hashchange', () => {
+  const spec = readAddress(location.hash);
+  if (!spec || writeAddress(spec) === writeAddress(editor.spec)) return;
+  editor = new Editor(spec);
+  selected = undefined;
+  ask();
 });
 
 kind.append(...KIND_KEYS.map((key) => new Option(key[0].toUpperCase() + key.slice(1), key)));
 blend.append(...OFFERED.map((key) => new Option(BLENDS[key].label, key)));
 screen.append(...sizes.map((size) => new Option(label(size))));
-const strip = Array.from({ length: 37 }, (_, i) => css({ l: STRIP_L, c: STRIP_C, h: i * 10 }));
+const strip = hues(0.15).map(css);
 const inset = 'var(--bar) / 2';
 hue.style.setProperty(
   '--hues',
-  `linear-gradient(to right, ${strip.map((c, i) => `${c} calc(${inset} + (100% - var(--bar)) * ${i / 36})`).join(', ')})`,
+  `linear-gradient(to right, ${strip.map((c, i) => `${c} calc(${inset} + (100% - var(--bar)) * ${i / (strip.length - 1)})`).join(', ')})`,
 );
-shape();
 show();

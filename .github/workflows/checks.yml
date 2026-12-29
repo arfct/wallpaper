@@ -39,6 +39,33 @@ jobs:
       - run: swift test
         working-directory: apple/WallpaperKit
 
+  apps:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Mac app, scheme: ArtifactWallpaper, platform: macOS }
+          - { name: iPhone and iPad app, scheme: WallpaperPhone, platform: iOS }
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apple/Wallpaper
+    env:
+      XCODEGEN_VERSION: 2.46.0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate the project
+        run: |
+          curl -fsSL "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip" -o "$RUNNER_TEMP/xcodegen.zip"
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+      - name: Build Release, unsigned
+        run: >
+          xcodebuild -quiet -project ArtifactWallpaper.xcodeproj -scheme ${{ matrix.scheme }} -configuration Release
+          -destination 'generic/platform=${{ matrix.platform }}' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+
   web:
     name: Web
     runs-on: ubuntu-latest

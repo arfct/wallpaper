@@ -12,22 +12,33 @@ import {
   type Oklch,
   okhsv,
   type Pick,
+  type Place,
   pick,
   pickColor,
   type Spec,
   top,
 } from './core/color';
-import type { Curve } from './core/curve';
+import { type Curve, needs } from './core/curve';
 import { random } from './core/palettes';
-import { KINDS, type Kind, type Texture } from './core/texture';
+import { moved, type PhotoPlace, type Size, WHOLE, zoomed } from './core/place';
+import { KINDS, type Kind, lampAt, SIZE_MAX, SIZE_MIN, type Texture } from './core/texture';
 import { BLENDS, type Blend, type Wash } from './core/wash';
-import type { Photo } from './renderer';
+import type { Photo } from './drawing';
+import { whole } from './slider';
 
 export type Stop = 'top' | 'middle' | 'bottom';
 export type Type = 'solid' | 'auto' | 'custom';
+/** What is on the colors, each added and taken off by itself. */
+export type Effect = 'photo' | 'texture' | 'curve' | 'highlight';
 
 const same = (a: Oklch, b: Oklch) => a.l === b.l && a.c === b.c && a.h === b.h;
-const whole = (): Wash => ({ blend: 'duotone', amount: 1, saturation: 1 });
+const fresh = (): Wash => ({ blend: 'duotone', amount: 1, saturation: 1 });
+
+/** An automatic gradient as one of chosen colors, its ends and its middle; any other as it is. */
+const chosen = (spec: Spec): Spec =>
+  isAuto(spec)
+    ? { ...spec, first: top(spec), second: bottom(spec), mid: spec.first, bias: 0.5 }
+    : spec;
 
 export class Editor {
   /** The colors and texture alone; the wash is beside them. */
@@ -36,7 +47,9 @@ export class Editor {
   /** The color as the field holds it, kept beside the color so black and the grays remember their hue. */
   pick: Pick;
   photo?: Photo;
-  wash = whole();
+  wash = fresh();
+  /** What part of the photo shows. */
+  photoPlace = WHOLE;
   /** The saturation last touched along the field's bottom, where every one is black. */
   private touched?: number;
   /** The colors Custom had when it was left, and the color it left in their place: Custom brings them back while that one is unchanged. */
@@ -51,7 +64,7 @@ export class Editor {
 
   /** The colors with the wash, when there is a photo to wash. */
   get look(): Spec {
-    return this.photo ? { ...this.spec, reflect: undefined, wash: this.wash } : this.spec;
+    return this.photo ? { ...this.spec, wash: this.wash } : this.spec;
   }
 
   get type(): Type {
@@ -69,7 +82,7 @@ export class Editor {
         const { first, second, mid, bias } = this.left.spec;
         Object.assign(spec, { first, second, mid, bias });
       } else if (was === 'auto') {
-        Object.assign(spec, { first: top(from), second: bottom(from), mid: from.first, bias: 0.5 });
+        Object.assign(spec, chosen(from));
       } else {
         spec.second = bottom(from);
       }
@@ -128,12 +141,32 @@ export class Editor {
 
   moveBias(bias: number) {
     if (this.stop !== 'middle') this.choose('middle');
-    this.spec = { ...this.spec, bias: clamp(bias, BIAS_MIN, BIAS_MAX) };
+    this.spec = { ...this.spec, bias: whole(clamp(bias, BIAS_MIN, BIAS_MAX)) };
+  }
+
+  /** Moves the middle color as its slider does. Auto becomes the three colors it was made of. */
+  slide(bias: number) {
+    if (!this.spec.gradient) return;
+    this.spec = chosen(this.spec);
+    this.moveBias(bias);
   }
 
   removeMiddle() {
     this.spec = { ...this.spec, mid: undefined, bias: 0.5 };
     this.choose('bottom');
+  }
+
+  /** Turns the gradient over. Auto's becomes three chosen colors, since its own run from light to dark. */
+  swap() {
+    const from = this.spec;
+    if (!from.gradient) return;
+    this.spec = {
+      ...chosen(from),
+      first: bottom(from),
+      second: top(from),
+      bias: 1 - from.bias,
+    };
+    this.choose(this.stop);
   }
 
   /** Puts another palette in the colors' place, over the same texture or photo. */
@@ -146,18 +179,47 @@ export class Editor {
     return this.spec.texture;
   }
 
-  /** Puts a texture in the photo's place: the last one there was. */
+  has(effect: Effect): boolean {
+    if (effect === 'photo') return Boolean(this.photo);
+    return this.spec[effect === 'highlight' ? 'reflect' : effect] !== undefined;
+  }
+
+  /** Light shows on a slope, and a flat sheet has none. */
+  get lights(): boolean {
+    return Boolean(this.spec.texture || this.spec.curve);
+  }
+
+  /** Adds any but a photo, which `load` does with one chosen. */
+  add(effect: Effect) {
+    if (this.has(effect)) return;
+    if (effect === 'texture') this.addTexture();
+    if (effect === 'curve') this.bend('vertical');
+    if (effect === 'highlight') this.addHighlight();
+  }
+
+  remove(effect: Effect) {
+    if (effect === 'photo') this.removePhoto();
+    if (effect === 'texture') this.removeTexture();
+    if (effect === 'curve') this.bend();
+    if (effect === 'highlight') this.highlight = undefined;
+  }
+
+  /** Puts a texture on the colors, or over the photo: the last one there was. */
   addTexture() {
-    this.remove();
     this.spec = { ...this.spec, texture: this.lastTexture };
-    this.reflect = KINDS[this.lastTexture.kind].shine;
+  }
+
+  get size(): number {
+    return this.spec.texture?.size ?? 1;
+  }
+
+  set size(size: number) {
+    this.changeTexture({ size: whole(clamp(size, SIZE_MIN, SIZE_MAX)) });
   }
 
   changeTexture(change: { kind?: Kind; depth?: number; size?: number }) {
     if (!this.spec.texture) return;
     this.spec = { ...this.spec, texture: { ...this.spec.texture, ...change } };
-    // Glass and metal shine, and cloth doesn't.
-    if (change.kind) this.reflect = KINDS[change.kind].shine;
   }
 
   /** Bends the sheet along `axis`, by as much as it was, or lays it flat. */
@@ -166,12 +228,39 @@ export class Editor {
     this.spec = { ...this.spec, curve: axis && { axis, amount } };
   }
 
-  set reflect(reflect: number) {
+  /** Bends the sheet from flat along `axis`, if it bends along the other. */
+  turn(axis: 'vertical' | 'horizontal') {
+    const { curve } = this.spec;
+    if (curve?.axis === (axis === 'vertical' ? 'horizontal' : 'vertical')) {
+      this.spec = { ...this.spec, curve: { axis, amount: 0 } };
+    }
+  }
+
+  /** Lights the slopes as much as suits the texture: glass and metal shine more than cloth. */
+  addHighlight() {
+    const { texture } = this.spec;
+    this.highlight = (texture && KINDS[texture.kind].shine) || 0.5;
+  }
+
+  /** The Highlight's strength, or none. Without one its light goes back to where the gradient puts it. */
+  set highlight(reflect: number | undefined) {
     this.spec = { ...this.spec, reflect };
+    if (reflect === undefined) delete this.spec.light;
+  }
+
+  /** Where the light is, 0 to 1 across and down. */
+  get lamp(): Place {
+    return this.spec.light ?? lampAt(this.spec);
+  }
+
+  set lamp([x, y]: Place) {
+    this.spec = { ...this.spec, light: [clamp(x), clamp(y)] };
   }
 
   set curve(amount: number) {
-    if (this.spec.curve) this.spec = { ...this.spec, curve: { ...this.spec.curve, amount } };
+    const { curve } = this.spec;
+    if (curve)
+      this.spec = { ...this.spec, curve: { ...curve, amount: whole(clamp(amount, -1, 1)) } };
   }
 
   set blend(next: Blend) {
@@ -183,19 +272,41 @@ export class Editor {
     this.wash = { ...this.wash, amount };
   }
 
-  /** Puts a photo in the texture's place, or another photo's: it starts as Duotone, whole. */
+  /** Puts a photo behind the texture, if there is one, in another photo's place: it starts as Duotone, whole. */
   load(photo: Photo) {
-    this.remove();
+    this.removePhoto();
     this.photo = photo;
   }
 
-  /** Takes off the photo or the texture. */
-  remove() {
+  /** Moves the photo from `start` by a drag of `dx` and `dy` across a preview of `size`. */
+  movePhoto(start: PhotoPlace, dx: number, dy: number, size: Size) {
+    if (!this.photo) return;
+    const { w, h } = this.photo;
+    this.photoPlace = moved(start, dx, dy, [w, h], this.canvas(size));
+  }
+
+  /** Makes the photo `times` as large as at `start`, keeping what is at `at` on a preview of `size` there. */
+  zoomPhoto(start: PhotoPlace, times: number, [x, y]: Size, size: Size) {
+    if (!this.photo) return;
+    const { w, h } = this.photo;
+    const from: Size = [x - size[0] / 2, y - size[1] / 2];
+    this.photoPlace = zoomed(start, times, from, [w, h], this.canvas(size));
+  }
+
+  /** The photo's size where it is drawn in a preview: a bent one is larger, to reach the edges. */
+  private canvas([w, h]: Size): Size {
+    return needs(this.spec.curve, Math.max(w, 1), Math.max(h, 1));
+  }
+
+  removeTexture() {
     this.lastTexture = this.spec.texture ?? this.lastTexture;
-    this.spec = { ...this.spec, texture: undefined, reflect: undefined };
-    this.photo?.bitmap.close();
+    this.spec = { ...this.spec, texture: undefined };
+  }
+
+  removePhoto() {
     this.photo = undefined;
-    this.wash = whole();
+    this.photoPlace = WHOLE;
+    this.wash = fresh();
     this.strengths = {};
   }
 }

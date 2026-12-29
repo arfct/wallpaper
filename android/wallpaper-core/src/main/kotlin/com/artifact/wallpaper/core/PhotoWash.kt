@@ -125,7 +125,7 @@ object PhotoWash {
      * the noise. The gradient's arc is a screen [across] wide's, the
      * photo's own width unless it reaches past the screen's sides.
      */
-    fun apply(photo: ByteArray, w: Int, h: Int, spec: ColorWallpaper.Spec, seed: Long = 1L, across: Double = w.toDouble()): ByteArray {
+    fun apply(photo: ByteArray, w: Int, h: Int, spec: ColorWallpaper.Spec, seed: Long = 1L, across: Double = w.toDouble(), stopped: () -> Boolean = ColorWallpaper.NEVER): ByteArray {
         val wash = spec.wash ?: return photo.copyOf()
         val out = ByteArray(w * h * 4)
         if (wash.bare) return photo.copyOf()
@@ -133,8 +133,7 @@ object PhotoWash {
         val saturation = wash.saturation.toFloat().coerceIn(SATURATION_MIN.toFloat(), SATURATION_MAX.toFloat())
         val ramp = ColorWallpaper.ramp(spec)
         val steps = ColorWallpaper.STEPS
-        val r2 = 2.0 * across
-        val sags = DoubleArray(w) { x -> val dx = x + 0.5 - w / 2.0; r2 - sqrt((r2 * r2 - dx * dx).coerceAtLeast(0.0)) }
+        val sags = ColorWallpaper.sags(w, across)
         // Color: for each place down the gradient and each lightness, the gradient's hue and vividness at that lightness.
         val colorTable = if (wash.blend == Blend.Color) FloatArray(PLACES * (LEVELS + 1) * 3).also { table ->
             for (p in 0 until PLACES) {
@@ -170,6 +169,7 @@ object PhotoWash {
         val px = FloatArray(3); val gc = FloatArray(3); val bl = FloatArray(3)
         var p = 0
         for (y in 0 until h) {
+            if (y % ColorWallpaper.BAND == 0) ColorWallpaper.check(stopped)
             val fromBottom = h - (y + 0.5)
             for (x in 0 until w) {
                 for (k in 0..2) px[k] = (photo[p + k].toInt() and 0xFF) / 255f
@@ -215,6 +215,16 @@ object PhotoWash {
         }
         return out
     }
+
+    /**
+     * The photo as the wallpaper has it: laid on [spec]'s curve and seen
+     * through its texture ([WallpaperTexture.behind]), washed ([apply]), then
+     * lit ([WallpaperTexture.shine]). [photo], [pw] by [ph], is in the shape
+     * of the picture drawn, [w] by [h] at [unit] pixels a dp. It ends as
+     * [ColorWallpaper.render] does where it is [stopped].
+     */
+    fun draw(photo: ByteArray, pw: Int, ph: Int, spec: ColorWallpaper.Spec, w: Int, h: Int, seed: Long = 1L, unit: Double = ColorWallpaper.unit(w, h), across: Double = w.toDouble(), stopped: () -> Boolean = ColorWallpaper.NEVER): ByteArray =
+        apply(WallpaperTexture.behind(photo, pw, ph, spec, w, h, unit, stopped), w, h, spec, seed, across, stopped).also { WallpaperTexture.shine(it, spec, w, h, unit, across, stopped) }
 
     /**
      * A separable blend of the photo's channel [b] and the color's [s], as

@@ -1,22 +1,22 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["numpy", "scipy", "pillow", "potracer"]
+# dependencies = ["fonttools", "numpy", "pillow"]
 # ///
-"""Takes Damask's outlines, Linen's threads and Mosaic's shades from the pictures in `tools/sources`.
+"""Takes Damask's outlines, Linen's threads and Mosaic's shades from `tools/sources`.
 
     uv run tools/textures.py
 
 It writes the same three files where Android and Apple's kits read them. The
 kits draw the surfaces from them, and every other texture from its own
-shapes, in `WallpaperSurface.kt` and `WallpaperSurface.swift`. It takes a
-minute or two.
+shapes, in `WallpaperSurface.kt` and `WallpaperSurface.swift`.
 """
+import re
 from pathlib import Path
 
 import numpy as np
-import potrace
+from fontTools.pens.recordingPen import RecordingPen
+from fontTools.svgLib.path import parse_path
 from PIL import Image
-from scipy import ndimage
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = Path(__file__).resolve().parent / "sources"
@@ -27,46 +27,23 @@ OUT = [
 
 
 def damask():
-    """`sources/damask.jpeg`: a black figure on a gray ground, under a vignette. Its pattern repeats every 200 by 300
-    pixels, and again half a repeat across and down.
+    """`sources/damask.svg`: the pattern's shapes, whole and once each. They repeat every 100 by 150, and again half a
+    repeat across and down.
 
-    One outline a line, as an SVG path of M, L, C and Z in those pixels: the figure for one of the two halves. Where
-    outlines lie inside each other, the figure is inside an odd number of them."""
-    w, h, z = 200, 300, 8
-    gray = np.asarray(Image.open(SOURCES / "damask.jpeg").convert("L"), float)
-    # The ground's own brightness around each pixel, which takes the vignette out.
-    ground = ndimage.zoom(ndimage.gaussian_filter(ndimage.percentile_filter(gray[::2, ::2], 85, size=(75, 50)), 20), 2, order=1)
-    use = ground > 14
-    use[:12] = use[-12:] = False
-    use[:, :12] = use[:, -12:] = False
-    y, x = np.nonzero(use)
-    light = np.clip(gray / np.maximum(ground, 4), 0, 1.6)[y, x]
-    # Every copy of the pattern, averaged: 34 or more for each pixel, so the JPEG's noise goes and the edges stay.
-    total, count = np.zeros((h, w)), np.zeros((h, w))
-    for dy, dx in ((0, 0), (h // 2, w // 2)):
-        at = (y + dy) % h, (x + dx) % w
-        np.add.at(total, at, light)
-        np.add.at(count, at, 1)
-    large = ndimage.zoom(total / count, z, order=3, mode="grid-wrap", grid_mode=True)
-    # The figure is the same on its left and right, so the two are averaged too, and its axis put at the edge.
-    turn = min(range(40), key=lambda s: np.abs(large - np.roll(large[:, ::-1], s, 1)).mean())
-    large = (large + np.roll(large[:, ::-1], turn, 1)) / 2
-    soft = ndimage.gaussian_filter(large, 0.3 * z, mode="wrap")
-    # Sharpened, so the light veins between the leaves stay open.
-    soft += 0.6 * (soft - ndimage.gaussian_filter(large, 2.2 * z, mode="wrap"))
-    soft = ndimage.shift(soft, (0, -(turn - 1) / 2), order=1, mode="grid-wrap")
+    One outline a line, as an SVG path of M, L, C and Z, in 200ths of the tile's width: the figure for one of the two
+    halves. Where outlines lie inside each other, the figure is inside an odd number of them."""
+    # What puts the middle of a figure where the kits have the middle of the screen, three quarters down the tile.
+    lower = 85.75
     lines = []
-    for curve in potrace.Bitmap(np.tile(soft < 0.42, (3, 3))).trace(turdsize=int(1.2 * z * z), alphamax=1.0, opttolerance=0.5):
-        points = [[(curve.start_point.x, curve.start_point.y)]]
-        points += [[(p.x, p.y) for p in ((s.c, s.end_point) if s.is_corner else (s.c1, s.c2, s.end_point))] for s in curve.segments]
-        every = np.array([p for piece in points for p in piece])
-        x, y = (every.min(0) + every.max(0)) / 2 / z
-        # Those in the middle copy's left half; the rest are these again.
-        if not (w <= x + 1e-6 < 1.5 * w and h <= y < 2 * h):
-            continue
-        text = [[" ".join(f"{round(v / z - side, 2) + 0.0:g}" for v, side in zip(p, (w, h))) for p in piece] for piece in points]
-        lines.append(" ".join(["M " + text[0][0]] + [f"L {p[0]} L {p[1]}" if len(p) == 2 else "C " + " ".join(p) for p in text[1:]] + ["Z"]))
-    return "\n".join(lines) + "\n"
+    for shape in re.findall(r'<path[^>]* d="([^"]+)"', (SOURCES / "damask.svg").read_text()):
+        pen = RecordingPen()
+        parse_path(shape, pen)
+        for step, points in pen.value:
+            letter = {"moveTo": "M", "lineTo": "L", "curveTo": "C", "closePath": "Z"}[step]
+            if letter == "M":
+                lines.append([])
+            lines[-1].append(" ".join([letter] + [f"{round(v, 2) + 0.0:g}" for x, y in points for v in (x * 2, y * 2 + lower)]))
+    return "\n".join(" ".join(line) for line in lines) + "\n"
 
 
 def linen():

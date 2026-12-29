@@ -5,7 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Artifact Wallpaper</title>
     <meta name="description" content="Make a wallpaper from a color, a gradient, a texture or a photo, and download it at your screen's size." />
-    <meta name="color-scheme" content="light dark" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#000000" />
     <meta property="og:title" content="Artifact Wallpaper" />
     <meta property="og:description" content="Make a wallpaper from a color, a gradient, a texture or a photo, and download it at your screen's size." />
     <meta property="og:image" content="https://wallpaper.fyi/og.jpg" />
@@ -15,93 +16,122 @@
     <link rel="apple-touch-icon" href="./icon-180.png" />
     <link rel="stylesheet" href="./src/style.css" />
   </head>
-  <body class="h-full overflow-hidden font-[system-ui,sans-serif] text-[15px]/5 text-ink">
+  <body class="fixed inset-0 touch-manipulation overflow-hidden bg-black font-[system-ui,sans-serif] text-base/5 text-white select-none">
     <h1 class="sr-only">Artifact Wallpaper</h1>
-    <canvas id="backdrop" class="fixed inset-0 size-full"></canvas>
-    <button id="toggle" class="fixed inset-0 size-full focus-visible:outline-3 focus-visible:-outline-offset-6 focus-visible:outline-white" type="button" aria-controls="panel" aria-expanded="true">
-      <span class="sr-only">Controls</span>
-    </button>
-    <main
-      id="panel"
-      class="fixed bottom-[max(16px,env(safe-area-inset-bottom))] left-1/2 flex max-h-[calc(100%-32px)] w-[min(var(--panel,440px),100%-24px)] -translate-x-1/2 flex-col gap-3.5 overflow-y-auto rounded-continuous-[28px] bg-sheet px-5 pt-4 pb-5 shadow-sheet backdrop-blur-[30px] backdrop-saturate-160 transition-[translate,visibility] duration-350 ease-[cubic-bezier(0.2,0.8,0.2,1)] data-away:invisible data-away:translate-y-[calc(100%+40px)] motion-reduce:transition-none"
-    >
-      <div class="flex items-center gap-2">
-        <button id="random" class="round -ml-2" type="button" title="Random Colors" aria-label="Random Colors">
-          <svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M300-240q25 0 42.5-17.5T360-300q0-25-17.5-42.5T300-360q-25 0-42.5 17.5T240-300q0 25 17.5 42.5T300-240Zm0-360q25 0 42.5-17.5T360-660q0-25-17.5-42.5T300-720q-25 0-42.5 17.5T240-660q0 25 17.5 42.5T300-600Zm180 180q25 0 42.5-17.5T540-480q0-25-17.5-42.5T480-540q-25 0-42.5 17.5T420-480q0 25 17.5 42.5T480-420Zm180 180q25 0 42.5-17.5T720-300q0-25-17.5-42.5T660-360q-25 0-42.5 17.5T600-300q0 25 17.5 42.5T660-240Zm0-360q25 0 42.5-17.5T720-660q0-25-17.5-42.5T660-720q-25 0-42.5 17.5T600-660q0 25 17.5 42.5T660-600ZM200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h560q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Zm0-80h560v-560H200v560Zm0-560v560-560Z" /></svg>
-        </button>
-        <button id="photo" class="round" type="button" title="Choose Photo…" aria-label="Choose Photo…">
-          <svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h560q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Zm0-80h560v-560H200v560Zm0 0v-560 560Zm80-80h400q12 0 18-11t-2-21L586-459q-6-8-16-8t-16 8L450-320l-74-99q-6-8-16-8t-16 8l-80 107q-8 10-2 21t18 11Z" /></svg>
-        </button>
-        <button id="texture" class="round" type="button" title="Add Texture" aria-label="Add Texture">
-          <svg viewBox="0 0 960 960" aria-hidden="true"><path d="M176,840Q157,836 140.5,819.5Q124,803 120,784L784,120Q805,125 820,140.5Q835,156 841,176L176,840ZM120,588L120,476L476,120L588,120L120,588ZM120,280L120,200Q120,167 143.5,143.5Q167,120 200,120L280,120L120,280ZM680,840L840,680L840,760Q840,793 816.5,816.5Q793,840 760,840L680,840ZM372,840L840,372L840,484L484,840L372,840Z" /></svg>
-        </button>
-        <label class="menu" id="kind-menu" hidden>
-          <span class="sr-only">Texture</span><select id="kind"></select>
-        </label>
-        <label class="menu" id="blend-menu" hidden>
-          <span class="sr-only">Blend</span><select id="blend"></select>
-        </label>
-        <label class="menu" id="axis-menu">
-          <span class="sr-only">Curve</span>
-          <select id="axis">
-            <option value="">Flat</option>
-            <option value="vertical">Vertical curve</option>
-            <option value="horizontal">Horizontal curve</option>
-            <option value="spherical">Spherical curve</option>
-            <option value="pillow">Pillow curve</option>
-          </select>
-        </label>
-        <button id="remove" class="round ml-auto" type="button" title="Remove" aria-label="Remove" hidden>
-          <svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M280-120q-33 0-56.5-23.5T200-200v-520q-17 0-28.5-11.5T160-760q0-17 11.5-28.5T200-800h160q0-17 11.5-28.5T400-840h160q17 0 28.5 11.5T600-800h160q17 0 28.5 11.5T800-760q0 17-11.5 28.5T760-720v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520ZM400-280q17 0 28.5-11.5T440-320v-280q0-17-11.5-28.5T400-640q-17 0-28.5 11.5T360-600v280q0 17 11.5 28.5T400-280Zm160 0q17 0 28.5-11.5T600-320v-280q0-17-11.5-28.5T560-640q-17 0-28.5 11.5T520-600v280q0 17 11.5 28.5T560-280ZM280-720v520-520Z" /></svg>
-        </button>
-        <input id="file" type="file" accept="image/*" hidden />
-      </div>
-      <div class="flex flex-wrap gap-3.5">
-        <div class="flex flex-col gap-2.5">
-          <div id="preview" class="edge relative h-(--h) w-(--w)">
-            <canvas class="absolute size-full rounded-continuous-[10px]"></canvas>
-            <button id="top" class="absolute z-1 grid h-1/2 w-full justify-items-center rounded-continuous-[10px] p-2 top-0 items-start data-whole:h-full data-whole:items-center" type="button"><i class="dot"></i></button>
-            <button id="bottom" class="absolute z-1 grid h-1/2 w-full justify-items-center rounded-continuous-[10px] p-2 bottom-0 items-end" type="button" aria-label="Bottom color"><i class="dot"></i></button>
-            <button id="middle" class="absolute top-[calc(var(--bias)*100%)] left-1/2 z-2 grid size-10 -translate-y-1/2 translate-x-[calc(-50%+var(--slide,0px))] cursor-grab touch-none place-items-center rounded-full" type="button"><i class="dot"></i></button>
-          </div>
-          <label class="menu">
-            <span class="sr-only">Bottom color</span>
-            <select id="type">
-              <option value="solid">Solid</option>
-              <option value="auto">Auto</option>
-              <option value="custom">Custom</option>
-            </select>
-          </label>
+    <!-- Where each part goes is worked out by layout.ts and put there by main.ts. -->
+    <main id="editor" data-part="color">
+      <section id="preview" class="absolute isolate" aria-label="Preview">
+        <canvas id="picture" class="absolute size-full"></canvas>
+        <div id="touch" class="absolute inset-0 touch-none focus-visible:outline-offset-4" hidden>
+          <i id="lamp" class="pointer-events-none absolute -mt-[15px] -ml-[15px] grid size-[30px] place-items-center rounded-full bg-white text-black shadow-dot" hidden><svg class="w-[18px] fill-current" viewBox="0 -960 960 960" aria-hidden="true"><path d="M480-280q-83 0-141.5-58.5T280-480q0-83 58.5-141.5T480-680q83 0 141.5 58.5T680-480q0 83-58.5 141.5T480-280ZM200-440H40v-80h160v80Zm720 0H760v-80h160v80ZM440-760v-160h80v160h-80Zm0 720v-160h80v160h-80ZM256-650l-101-97 57-59 96 100-52 56Zm492 496-97-101 53-55 101 97-57 59Zm-98-550 97-101 59 57-100 96-56-52ZM154-212l101-97 55 53-97 101-59-57Z" /></svg></i>
         </div>
-        <div class="flex flex-[1_1_200px] flex-col gap-2.5">
-          <div id="field" class="edge relative min-h-[130px] flex-1 cursor-crosshair touch-none rounded-continuous-[10px]" role="slider" tabindex="0" aria-label="Brightness" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-            <canvas class="absolute size-full rounded-continuous-[10px]" width="96" height="72"></canvas>
-            <i class="dot pointer-events-none absolute top-[clamp(10px,var(--y),100%-10px)] left-[clamp(10px,var(--x),100%-10px)] -translate-1/2 [--dot:26px]"></i>
+        <!-- Over the preview's line, which the picker can cross. -->
+        <div id="colors" class="absolute inset-0 z-1">
+          <button id="picking" class="absolute inset-0 size-full" type="button" aria-controls="picker"></button>
+          <button id="top" class="stop" type="button"><i class="dot"></i></button>
+          <button id="middle" class="stop cursor-grab touch-none" type="button"><i class="dot"></i></button>
+          <button id="bottom" class="stop" type="button" aria-label="Bottom color"><i class="dot"></i></button>
+          <div id="picker" class="absolute flex flex-col gap-0.5 rounded-continuous-[18px] bg-[rgb(236_236_238/0.82)] p-2 shadow-picker backdrop-blur-[30px] transition-[opacity,translate,visibility] duration-250 data-away:invisible data-away:opacity-0 motion-reduce:transition-none">
+            <div id="field" class="edge relative min-h-0 flex-1 cursor-crosshair touch-none rounded-t-[10px] after:rounded-t-[10px]" role="slider" tabindex="0" aria-label="Brightness" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+              <canvas class="absolute size-full rounded-t-[10px]" width="96" height="72"></canvas>
+              <i class="dot pointer-events-none absolute top-[clamp(10px,var(--y),100%-10px)] left-[clamp(10px,var(--x),100%-10px)] -translate-1/2 [--dot:26px]"></i>
+            </div>
+            <input id="hue" class="hue" type="range" min="0" max="360" step="any" aria-label="Hue" />
           </div>
-          <input id="hue" class="hue" type="range" min="0" max="360" step="any" aria-label="Hue" />
         </div>
+      </section>
+      <div id="buttons" class="absolute flex flex-col gap-3">
+        <button id="close" class="round" type="button" title="Hide Controls" aria-label="Hide Controls"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z" /></svg></button>
+        <button id="download" class="round bg-[#0a84ff]!" type="button" title="Download" aria-label="Download"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M480-320 280-520l56-58 104 104v-326h80v326l104-104 56 58-200 200ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z" /></svg></button>
+        <button id="full" class="round" type="button" title="Full Screen Preview" aria-label="Full Screen Preview"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M120-120v-320h80v184l504-504H520v-80h320v320h-80v-184L256-200h184v80H120Z" /></svg><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="m136-80-56-56 264-264H160v-80h320v320h-80v-184L136-80Zm344-400v-320h80v184l264-264 56 56-264 264h184v80H480Z" /></svg></button>
+        <label class="round" title="Picture Size">
+          <svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M560-280h200v-200h-80v120H560v80ZM200-480h80v-120h120v-80H200v200Zm-40 320q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h640q33 0 56.5 23.5T880-720v480q0 33-23.5 56.5T800-160H160Zm0-80h640v-480H160v480Zm0 0v-480 480Z" /></svg>
+          <select id="screen" class="absolute inset-0 cursor-pointer appearance-none opacity-0" aria-label="Picture size"></select>
+        </label>
+        <!-- Shown once Revision, the feedback sheet it opens, has loaded. -->
+        <button id="feedback" class="round" type="button" title="Send Feedback" aria-label="Send Feedback" hidden><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M480-360q17 0 28.5-11.5T520-400q0-17-11.5-28.5T480-440q-17 0-28.5 11.5T440-400q0 17 11.5 28.5T480-360Zm-40-160h80v-240h-80v240ZM80-80v-720q0-33 23.5-56.5T160-880h640q33 0 56.5 23.5T880-800v480q0 33-23.5 56.5T800-240H240L80-80Zm126-240h594v-480H160v525l46-45Zm-46 0v-480 480Z" /></svg></button>
       </div>
-      <label class="slider" id="strength" hidden>
-        <span>Strength</span><input type="range" min="0" max="1" step="0.01" /><output></output>
-      </label>
-      <label class="slider" id="depth" hidden>
-        <span>Depth</span><input type="range" min="0" max="1" step="0.01" /><output></output>
-      </label>
-      <label class="slider" id="size" hidden>
-        <span>Size</span><input type="range" min="0.5" max="2" step="0.01" /><output></output>
-      </label>
-      <label class="slider" id="curve" hidden>
-        <span>Curve</span><input type="range" min="-1" max="1" step="0.01" /><output></output>
-      </label>
-      <label class="slider" id="reflect" hidden>
-        <span>Lightbox</span><input type="range" min="0" max="1" step="0.01" /><output></output>
-      </label>
-      <p id="problem" class="text-problem" role="alert" hidden></p>
-      <div class="flex items-center gap-2">
-        <label class="menu flex-1"><span class="sr-only">Picture size</span><select id="screen"></select></label>
-        <button id="download" class="h-10 flex-none rounded-full bg-ink px-5 font-semibold text-paper disabled:opacity-50" type="button">Download</button>
-      </div>
+      <div id="sheet" class="absolute rounded-continuous-[28px]"></div>
+      <section id="controls" class="absolute flex flex-col gap-3" aria-label="Controls">
+        <div>
+          <div class="row [--name:84px]" data-row="color">
+            <label class="menu"><span class="sr-only">Gradient</span><select id="type">
+                <option value="solid">Solid</option>
+                <option value="auto">Auto</option>
+                <option value="custom">Custom</option>
+              </select></label>
+            <div class="slider" data-slider="bias"><input type="range" min="0.25" max="0.75" step="0.01" aria-label="Middle color position" /></div>
+          <span class="value" aria-hidden="true"></span>
+            <button id="swap" class="icon" type="button" title="Swap Colors" aria-label="Swap Colors"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M320-440v-287L217-624l-57-56 200-200 200 200-57 56-103-103v287h-80ZM600-80 400-280l57-56 103 103v-287h80v287l103-103 57 56L600-80Z" /></svg></button>
+            <button id="random" class="icon" type="button" title="Random Colors" aria-label="Random Colors"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M682.5-277.5Q700-295 700-320t-17.5-42.5Q665-380 640-380t-42.5 17.5Q580-345 580-320t17.5 42.5Q615-260 640-260t42.5-17.5Zm-160-160Q540-455 540-480t-17.5-42.5Q505-540 480-540t-42.5 17.5Q420-505 420-480t17.5 42.5Q455-420 480-420t42.5-17.5Zm-160-160Q380-615 380-640t-17.5-42.5Q345-700 320-700t-42.5 17.5Q260-665 260-640t17.5 42.5Q295-580 320-580t42.5-17.5ZM200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h560q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Zm0-80h560v-560H200v560Zm0-560v560-560Z" /></svg></button>
+          </div>
+          <div class="row" data-row="photo" hidden>
+            <label class="menu"><span class="sr-only">Blend</span><select id="blend"></select></label>
+            <div class="slider" data-slider="strength"><input type="range" min="0" max="1" step="0.01" aria-label="Photo strength" /></div>
+          <span class="value" aria-hidden="true"></span>
+            <button id="replace" class="icon" type="button" title="Choose Another Photo…" aria-label="Choose Another Photo…"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h640q33 0 56.5 23.5T880-720v480q0 33-23.5 56.5T800-160H160Zm0-80h640v-480H160v480Zm80-80h480L570-520 450-360l-90-120-120 160Zm-80 80v-480 480Z" /></svg></button>
+            <button class="icon" data-remove="photo" type="button" title="Remove Image" aria-label="Remove Image"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M200-440v-80h560v80H200Z" /></svg></button>
+          </div>
+          <div class="row" data-row="texture" hidden>
+            <label class="menu"><span class="sr-only">Texture</span><select id="kind"></select></label>
+            <div class="slider" data-slider="depth"><input type="range" min="0" max="1" step="0.01" aria-label="Texture depth" /></div>
+          <span class="value" aria-hidden="true"></span>
+            <button class="icon" data-remove="texture" type="button" title="Remove Texture" aria-label="Remove Texture"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M200-440v-80h560v80H200Z" /></svg></button>
+          </div>
+          <div class="row" data-row="texture" hidden>
+            <span>Size</span>
+            <div class="slider" data-slider="size"><input type="range" min="0.5" max="2" step="0.01" aria-label="Texture size" /></div>
+          <span class="value" aria-hidden="true"></span>
+            <span class="w-7.5"></span>
+          </div>
+          <div class="row" data-row="curve" hidden>
+            <label class="menu"><span class="sr-only">Bend</span><select id="axis">
+                <option value="vertical">Vertical</option>
+                <option value="horizontal">Horizontal</option>
+                <option value="spherical">Spherical</option>
+                <option value="pillow">Pillow</option>
+              </select></label>
+            <div class="slider" data-slider="curve"><input type="range" min="-1" max="1" step="0.01" aria-label="Curve amount" /></div>
+          <span class="value" aria-hidden="true"></span>
+            <button class="icon" data-remove="curve" type="button" title="Remove Bend" aria-label="Remove Bend"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M200-440v-80h560v80H200Z" /></svg></button>
+          </div>
+          <div class="row" data-row="highlight" hidden>
+            <span>Highlight</span>
+            <div class="slider" data-slider="highlight"><input type="range" min="0" max="1" step="0.01" aria-label="Highlight strength" /></div>
+          <span class="value" aria-hidden="true"></span>
+            <button class="icon" data-remove="highlight" type="button" title="Remove Lighting" aria-label="Remove Lighting"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M200-440v-80h560v80H200Z" /></svg></button>
+          </div>
+        </div>
+        <div class="h-px bg-white/25"></div>
+        <fieldset id="effects" class="flex h-15 items-start justify-between" aria-label="Effects">
+        <button id="color" class="effect" type="button" aria-pressed="false">
+          <span class="disc"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M480-80q-82 0-155-31.5t-127.5-86Q143-252 111.5-325T80-480q0-83 32.5-156t88-127Q256-817 330-848.5T488-880q80 0 151 27.5t124.5 76q53.5 48.5 85 115T880-518q0 115-70 176.5T640-280h-74q-9 0-12.5 5t-3.5 11q0 12 15 34.5t15 51.5q0 50-27.5 74T480-80Zm0-400Zm-220 40q26 0 43-17t17-43q0-26-17-43t-43-17q-26 0-43 17t-17 43q0 26 17 43t43 17Zm120-160q26 0 43-17t17-43q0-26-17-43t-43-17q-26 0-43 17t-17 43q0 26 17 43t43 17Zm200 0q26 0 43-17t17-43q0-26-17-43t-43-17q-26 0-43 17t-17 43q0 26 17 43t43 17Zm120 160q26 0 43-17t17-43q0-26-17-43t-43-17q-26 0-43 17t-17 43q0 26 17 43t43 17ZM480-160q9 0 14.5-5t5.5-13q0-14-15-33t-15-57q0-42 29-67t71-25h70q66 0 113-38.5T800-518q0-121-92.5-201.5T488-800q-136 0-232 93t-96 227q0 133 93.5 226.5T480-160Z" /></svg></span>
+          <span>Color</span><span class="sr-only" data-state></span>
+        </button>
+        <button id="image" class="effect" type="button" aria-pressed="false">
+          <span class="disc"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h560q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Zm0-80h560v-560H200v560Zm0 0v-560 560Zm80-80h400q12 0 18-11t-2-21L586-459q-6-8-16-8t-16 8L450-320l-74-99q-6-8-16-8t-16 8l-80 107q-8 10-2 21t18 11Z" /></svg></span>
+          <span>Image</span><span class="sr-only" data-state></span>
+        </button>
+        <button id="texture" class="effect" type="button" aria-pressed="false">
+          <span class="disc"><svg viewBox="0 0 960 960" aria-hidden="true"><path d="M176,840Q157,836 140.5,819.5Q124,803 120,784L784,120Q805,125 820,140.5Q835,156 841,176L176,840ZM120,588L120,476L476,120L588,120L120,588ZM120,280L120,200Q120,167 143.5,143.5Q167,120 200,120L280,120L120,280ZM680,840L840,680L840,760Q840,793 816.5,816.5Q793,840 760,840L680,840ZM372,840L840,372L840,484L484,840L372,840Z" /></svg></span>
+          <span>Texture</span><span class="sr-only" data-state></span>
+        </button>
+        <button id="curve" class="effect" type="button" aria-pressed="false">
+          <span class="disc"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M120-160q-17 0-28.5-11.5T80-200v-560q0-17 11.5-28.5T120-800q8 0 35.5 9.5T229-770q46 11 108.5 20.5T480-740q80 0 142.5-9.5T731-770q46-11 73.5-20.5T840-800q17 0 28.5 11.5T880-760v560q0 17-11.5 28.5T840-160q-8 0-35.5-9.5T731-190q-46-11-108.5-20.5T480-220q-80 0-142.5 9.5T229-190q-46 11-73.5 20.5T120-160Zm40-94q78-23 158.5-34.5T480-300q81 0 161.5 11.5T800-254v-451q-78 23-158.5 34T480-660q-81 0-161.5-11T160-705v451Zm320-226Z" /></svg></span>
+          <span>Bend</span><span class="sr-only" data-state></span>
+        </button>
+        <button id="lighting" class="effect" type="button" aria-pressed="false">
+          <span class="disc"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M423.5-103.5Q400-127 400-160h160q0 33-23.5 56.5T480-80q-33 0-56.5-23.5ZM320-200v-80h320v80H320Zm10-120q-69-41-109.5-110T180-580q0-125 87.5-212.5T480-880q125 0 212.5 87.5T780-580q0 81-40.5 150T630-320H330Zm24-80h252q45-32 69.5-79T700-580q0-92-64-156t-156-64q-92 0-156 64t-64 156q0 54 24.5 101t69.5 79Zm126 0Z" /></svg></span>
+          <span>Lighting</span><span class="sr-only" data-state></span>
+        </button>
+        </fieldset>
+      </section>
     </main>
+    <button id="alone" class="fixed inset-0 size-full focus-visible:-outline-offset-6" type="button" aria-label="Show Controls" hidden></button>
+    <p id="problem" class="pointer-events-none fixed top-[max(16px,env(safe-area-inset-top))] left-1/2 max-w-[min(480px,100%-32px)] -translate-x-1/2 rounded-continuous-[22px] bg-sheet px-4.5 py-3 text-center backdrop-blur-[30px]" role="alert" hidden></p>
+    <i id="insets" class="invisible fixed pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]"></i>
+    <input id="file" type="file" accept="image/*" hidden />
     <script type="module" src="./src/main.ts"></script>
+    <script async src="https://feedback.artifact.com/v1/embed.js" data-trigger="#feedback" onload="document.querySelector('#feedback').hidden = false"></script>
   </body>
 </html>

@@ -1,8 +1,10 @@
 package com.artifact.wallpaper.app
 
 import android.app.Application
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -15,19 +17,22 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.artifact.about.AboutLinks
+import com.artifact.about.AboutSheet
 import com.artifact.wallpaper.OwnWallpaper
 import com.artifact.wallpaper.OwnWallpaperService
 import com.artifact.wallpaper.WallpaperEditor
+import com.artifact.wallpaper.WallpaperEditorScreen
 import com.artifact.wallpaper.WallpaperPhotoPicker
-import com.artifact.wallpaper.WallpaperSheet
 
-/** The standalone app: the wallpaper, and the sheet that edits it over the wallpaper itself. */
+/** The standalone app: the wallpaper, and the editor that changes it. */
 class WallpaperApp : Application() {
     val editor by lazy { WallpaperEditor(this) }
 
     override fun onCreate() {
         super.onCreate()
-        OwnWallpaper.install(OwnWallpaper.Host(LiveWallpaper::class.java, files = "$packageName.files", debug = BuildConfig.DEBUG))
+        val about = AboutLinks("https://wallpaper.fyi", "support@artifact.com", "https://artifact.com/privacy?Artifact+Wallpaper")
+        OwnWallpaper.install(OwnWallpaper.Host(LiveWallpaper::class.java, files = "$packageName.files", debug = BuildConfig.DEBUG, about = { AboutSheet(about, it) }))
     }
 }
 
@@ -38,14 +43,15 @@ class MainActivity : ComponentActivity() {
     private val picker = WallpaperPhotoPicker(this) { editor }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        // Light symbols: the editor is black, and white ones show on most wallpapers.
+        enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
         picker.attach()
         if (savedInstanceState == null && editor.start == null) editor.open()
         setContent {
             MaterialTheme(if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
                 if (editor.start == null) Box(Modifier.fillMaxSize(), Alignment.Center) { Button({ editor.open() }) { Text("Edit wallpaper") } }
-                WallpaperSheet(editor)
+                WallpaperEditorScreen(editor)
             }
         }
     }

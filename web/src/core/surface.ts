@@ -467,33 +467,33 @@ function plaster(w: number, scale: number): Surface {
   };
 }
 
-/** Beaten metal: every blow a shallow bowl, with ridges where the bowls meet. */
+/** Beaten metal: round blows into a flat sheet. One alone keeps its round edge, and two that meet share a straight ridge. */
 function hammered(w: number, scale: number): Surface {
   const { across } = KINDS.hammered;
-  const blows: { x: number; y: number; deep: number }[] = [];
-  for (let n = 0; blows.length < 190; n++) {
+  const blows: { x: number; y: number; r: number }[] = [];
+  for (let n = 0; n < 6000; n++) {
     const x = roll(61, n) * across;
     const y = roll(62, n) * across;
-    const deep = (0.9 + 0.25 * roll(63, n)) / 29.3;
+    const r = 12.5 + 3.5 * (roll(63, n) - 0.5);
+    // Nearer than two of them are wide, so some meet and some leave the sheet between.
     const clear = blows.every((other) => {
       const dx = apart(x, other.x, across);
       const dy = apart(y, other.y, across);
-      return dx * dx + dy * dy > 16 * 16;
+      return dx * dx + dy * dy > 19.5 * 19.5;
     });
-    if (clear) blows.push({ x, y, deep });
+    if (clear) blows.push({ x, y, r });
   }
-  const reach = 34;
-  const ridge = 1.1;
   return (y) => {
-    const row = blank(w, 40);
-    for (const blow of blows) {
-      const down = apart(y, blow.y, across);
+    const row = blank(w);
+    for (const { x, y: center, r } of blows) {
+      const down = apart(y, center, across);
+      // As far as its rounded rim goes.
+      const reach = r * 1.05;
       if (Math.abs(down) >= reach) continue;
-      near(blow.x, reach, w, scale, (i, right) => {
-        const bowl = (right * right + down * down) * blow.deep;
-        // The lower of the two, rounded where they are nearly level.
-        const level = Math.max(ridge - Math.abs(bowl - row.height[i]), 0);
-        row.height[i] = Math.min(bowl, row.height[i]) - (level * level) / (4 * ridge);
+      near(x, reach, w, scale, (i, right) => {
+        const bowl = 3.4 * ((right * right + down * down) / (r * r) - 1);
+        const level = Math.max(0.3 - Math.abs(bowl - row.height[i]), 0);
+        row.height[i] = Math.min(bowl, row.height[i]) - (level * level) / 1.2;
       });
     }
     return row;

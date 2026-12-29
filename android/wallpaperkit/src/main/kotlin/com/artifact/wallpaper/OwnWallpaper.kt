@@ -10,11 +10,15 @@ import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.util.Log
+import androidx.compose.runtime.Composable
 import java.io.File
 import com.artifact.wallpaper.core.ColorWallpaper
+import com.artifact.wallpaper.core.PhotoPlace
 import com.artifact.wallpaper.core.PhotoWash
+import com.artifact.wallpaper.core.WallpaperCurve
 import com.artifact.wallpaper.core.WallpaperMotion
 import java.util.concurrent.CopyOnWriteArraySet
+import kotlin.math.roundToInt
 
 /**
  * The app's own wallpaper: a picture the person chose, kept in the app's
@@ -31,7 +35,13 @@ import java.util.concurrent.CopyOnWriteArraySet
  * ([ColorWallpaper]), kept as one line in `wallpaper/color.txt` and drawn
  * at the size asked for: keeping a picture or a color drops the other.
  * A color with a wash ([PhotoWash]) is kept beside the picture instead,
- * and the picture is drawn washed with it ([load]).
+ * and the picture is drawn washed with it, on its curve and behind its
+ * texture ([load]). Such a line always has a wash, one of nothing for a
+ * photo with only a texture, since a line without one is a color.
+ *
+ * Where the light was put and what part of the photo shows are beside the
+ * line, in `wallpaper/placed.txt` ([placedFile]): an app that reads a word it
+ * doesn't know refuses the whole line.
  */
 object OwnWallpaper {
     /**
@@ -43,7 +53,9 @@ object OwnWallpaper {
      * [prefs] is the preferences file the motion switches are kept in, and
      * [files] the authority of a FileProvider with a `camera/` cache path, or
      * null to leave Camera out of the sheet. [still] is true where nothing
-     * should move, such as an e-ink screen. [debug] turns on the log.
+     * should move, such as an e-ink screen. [about] is what the More menu's
+     * About shows until it calls what it is given, or null to leave About
+     * out. [debug] turns on the log.
      */
     class Host(
         val service: Class<out OwnWallpaperService>,
@@ -51,6 +63,7 @@ object OwnWallpaper {
         val files: String? = null,
         val tag: String = "Wallpaper",
         val debug: Boolean = false,
+        val about: (@Composable (onDismiss: () -> Unit) -> Unit)? = null,
         val still: (Context) -> Boolean = { false },
     )
 
@@ -74,9 +87,26 @@ object OwnWallpaper {
 
     fun colorFile(context: Context): File = File(context.filesDir, "wallpaper/color.txt")
 
-    /** The line in `color.txt`, a color or a wash, or null. */
+    /** Where the light and the photo were put, a line for each that was: `light <x> <y>` and `photo <x> <y> <zoom>`. A wallpaper kept before either could be moved has no such file. */
+    fun placedFile(context: Context): File = File(context.filesDir, "wallpaper/placed.txt")
+
+    private fun placed(context: Context, name: String): String? =
+        placedFile(context).takeIf { it.isFile }?.let { file -> runCatching { file.readLines() }.getOrNull() }?.firstOrNull { it.startsWith("$name ") }?.removePrefix("$name ")
+
+    /** What part of the kept picture shows, the middle of it unless it was moved. */
+    fun place(context: Context): PhotoPlace = placed(context, "photo")?.let(PhotoPlace::read) ?: PhotoPlace()
+
+    /** Keeps where the light and the photo are, or that neither was put anywhere. */
+    private fun writePlaced(context: Context, light: ColorWallpaper.Point?, place: PhotoPlace) {
+        val lines = listOfNotNull(light?.let { "light ${it.write()}" }, place.takeIf { it != PhotoPlace() }?.let { "photo ${it.write()}" })
+        val target = placedFile(context)
+        if (lines.isEmpty()) target.delete() else { target.parentFile?.mkdirs(); target.writeText(lines.joinToString("\n")) }
+    }
+
+    /** The line in `color.txt`, a color or a wash, with its light where that was put, or null. */
     fun look(context: Context): ColorWallpaper.Spec? =
         colorFile(context).takeIf { it.isFile }?.let { runCatching { ColorWallpaper.read(it.readText()) }.getOrNull() }
+            ?.let { it.copy(light = placed(context, "light")?.let(ColorWallpaper.Point::read)) }
 
     /** The color kept in place of a picture, or null. */
     fun color(context: Context): ColorWallpaper.Spec? = look(context)?.takeIf { it.wash == null }
@@ -92,14 +122,16 @@ object OwnWallpaper {
 
     /**
      * Keeps a picture's look from the Wallpaper sheet: [photo] as the
-     * picture where it is a new one, and [spec]'s wash over it, or none.
-     * Tells the listeners once. Off the main thread.
+     * picture where it is a new one, and [spec]'s wash and effects on it, or none,
+     * with the part of it at [place]. Tells the listeners once. Off the main thread.
      */
-    fun savePicture(context: Context, photo: Bitmap?, spec: ColorWallpaper.Spec?): Boolean {
+    fun savePicture(context: Context, photo: Bitmap?, spec: ColorWallpaper.Spec?, place: PhotoPlace = if (photo == null) place(context) else PhotoPlace()): Boolean {
         if (photo != null && !writePicture(context, photo, null)) return false
         if (!file(context).isFile) return false
+        val look = if (spec != null && spec.wash == null && spec.lit) spec.copy(wash = PhotoWash.Wash(PhotoWash.Blend.None)) else spec
         val ok = runCatching {
-            if (spec?.wash != null) { colorFile(context).writeText(ColorWallpaper.write(spec)) } else colorFile(context).delete()
+            if (look?.wash != null) { colorFile(context).writeText(ColorWallpaper.write(look)) } else colorFile(context).delete()
+            writePlaced(context, look?.light, place)
             true
         }.onFailure { Log.e(host.tag, "home own wallpaper wash not kept: $it") }.getOrDefault(false)
         listeners.forEach { it() }
@@ -110,7 +142,7 @@ object OwnWallpaper {
     fun saveColor(context: Context, spec: ColorWallpaper.Spec): Boolean {
         val target = colorFile(context)
         target.parentFile?.mkdirs()
-        val ok = runCatching { target.writeText(ColorWallpaper.write(spec)); true }
+        val ok = runCatching { target.writeText(ColorWallpaper.write(spec)); writePlaced(context, spec.light, if (spec.wash != null) place(context) else PhotoPlace()); true }
             .onFailure { Log.e(host.tag, "home own wallpaper color not kept: $it") }.getOrDefault(false)
         if (ok) listeners.forEach { it() }
         return ok
@@ -120,9 +152,10 @@ object OwnWallpaper {
      * [spec] drawn [w] by [h] in Display P3: the bytes go into the bitmap's
      * memory as they are, so nothing converts them to sRGB on the way.
      * [unit] is its pixels to a dp of the screen it is a picture of
-     * ([OwnWallpaper.unit]), which sizes a texture.
+     * ([OwnWallpaper.unit]), which sizes a texture. It ends as
+     * [ColorWallpaper.render] does where it is [stopped].
      */
-    fun render(spec: ColorWallpaper.Spec, w: Int, h: Int, unit: Double = ColorWallpaper.unit(w, h)): Bitmap = p3Bitmap(ColorWallpaper.render(spec, w, h, unit = unit), w, h)
+    fun render(spec: ColorWallpaper.Spec, w: Int, h: Int, unit: Double = ColorWallpaper.unit(w, h), stopped: () -> Boolean = ColorWallpaper.NEVER): Bitmap = p3Bitmap(ColorWallpaper.render(spec, w, h, unit = unit, stopped = stopped), w, h)
 
     /** The pixels to a dp of a picture of this screen drawn [w] wide. */
     fun unit(context: Context, w: Int): Double = context.resources.displayMetrics.let { w * it.density.toDouble() / it.widthPixels.coerceAtLeast(1) }
@@ -142,22 +175,37 @@ object OwnWallpaper {
     }
 
     /**
-     * [photo] drawn [w] by [h] in Display P3, scaled to cover and centered
-     * as the wallpaper draws it, then washed with [spec] ([PhotoWash]).
+     * [photo] drawn [w] by [h] in Display P3, scaled to cover with the part
+     * at [place] in the middle, as the wallpaper draws it, then on [spec]'s curve, behind its texture,
+     * washed and lit ([PhotoWash.draw]).
      * Drawing it converts its colors from its own space to P3. The wash's
-     * gradient is a screen [across] wide's.
+     * gradient is a screen [across] wide's, and [unit] is the picture's
+     * pixels to a dp of that screen, which sizes the texture.
      */
-    fun washed(photo: Bitmap, spec: ColorWallpaper.Spec?, w: Int, h: Int, across: Double = w.toDouble()): Bitmap {
-        val covered = cover(photo, w, h)
-        if (spec?.wash == null) return covered
-        val bytes = java.nio.ByteBuffer.allocate(w * h * 4)
-        covered.copyPixelsToBuffer(bytes)
-        return p3Bitmap(PhotoWash.apply(bytes.array(), w, h, spec, across = across), w, h)
+    fun washed(photo: Bitmap, spec: ColorWallpaper.Spec?, w: Int, h: Int, across: Double = w.toDouble(), unit: Double = ColorWallpaper.unit(w, h), place: PhotoPlace = PhotoPlace(), stopped: () -> Boolean = ColorWallpaper.NEVER): Bitmap {
+        if (spec == null || spec.wash == null && !spec.lit) return cover(photo, w, h, place)
+        val (pw, ph) = WallpaperCurve.needs(spec.curve, w, h).let { (most, tall) ->
+            // A bend shows more of the photo than the screen's pixels, but no more than the photo has.
+            val has = minOf(photo.width.toDouble() / most, photo.height.toDouble() / tall).coerceIn(w.toDouble() / most, 1.0)
+            (most * has).roundToInt() to (tall * has).roundToInt()
+        }
+        val bytes = java.nio.ByteBuffer.allocate(pw * ph * 4)
+        cover(photo, pw, ph, place).also { it.copyPixelsToBuffer(bytes) }.recycle()
+        return p3Bitmap(PhotoWash.draw(bytes.array(), pw, ph, spec, w, h, unit = unit, across = across, stopped = stopped), w, h)
     }
 
-    /** [photo] [w] by [h] in Display P3, scaled to cover and centered. */
-    fun cover(photo: Bitmap, w: Int, h: Int): Bitmap {
+    /** [photo] [w] by [h] in Display P3, scaled to cover, with the part at [place] in the middle. */
+    fun cover(photo: Bitmap, w: Int, h: Int, place: PhotoPlace = PhotoPlace()): Bitmap {
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888, false, ColorSpace.get(ColorSpace.Named.DISPLAY_P3))
+        if (place != PhotoPlace()) {
+            // Between the photo's pixels, or a slow drag would go in steps.
+            val own = photo.width.toDouble() to photo.height.toDouble()
+            val at = place.fitted(own.first, own.second, w.toDouble(), h.toDouble())
+            val scale = at.scale(own.first, own.second, w.toDouble(), h.toDouble())
+            val matrix = android.graphics.Matrix().apply { setScale(scale.toFloat(), scale.toFloat()); postTranslate((w / 2.0 - at.x * own.first * scale).toFloat(), (h / 2.0 - at.y * own.second * scale).toFloat()) }
+            android.graphics.Canvas(out).drawBitmap(photo, matrix, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+            return out
+        }
         val scale = maxOf(w.toFloat() / photo.width, h.toFloat() / photo.height)
         val sw = w / scale; val sh = h / scale
         val left = (photo.width - sw) / 2f; val top = (photo.height - sh) / 2f
@@ -169,12 +217,16 @@ object OwnWallpaper {
      * [photo] made ready for the wallpaper on a screen [w] by [h]: scaled,
      * cut and washed once, with the width a swipe can show
      * ([WallpaperMotion.fit]), so a frame of a swipe draws it moved and
-     * nothing else. A wash's gradient lies as on the screen. Off the main
-     * thread.
+     * nothing else. A wash's gradient lies as on the screen, and its curve
+     * and texture are part of the picture and slide with it. [unit] is the
+     * screen's pixels to a dp, and [place] the part of the photo in the
+     * middle of it. Off the main thread.
      */
-    fun ready(photo: Bitmap, spec: ColorWallpaper.Spec?, w: Int, h: Int, turning: Boolean, tilting: Boolean): Bitmap {
-        val fit = WallpaperMotion.fit(turning, tilting, w.toDouble(), h.toDouble(), photo.width.toDouble(), photo.height.toDouble())
-        return washed(photo, spec, fit.width, fit.height, w * WallpaperMotion.pose(1.0, 0.0, 0.0, 0.0, tilting).scale)
+    fun ready(photo: Bitmap, spec: ColorWallpaper.Spec?, w: Int, h: Int, turning: Boolean, tilting: Boolean, unit: Double = ColorWallpaper.unit(w, h), place: PhotoPlace = PhotoPlace()): Bitmap {
+        val fit = WallpaperMotion.fit(turning, tilting, w.toDouble(), h.toDouble(), photo.width.toDouble(), photo.height.toDouble(), place)
+        // As large as before on a picture that is wider than the screen.
+        val at = if (place == PhotoPlace()) place else place.copy(zoom = fit.scale / maxOf(fit.width.toDouble() / photo.width, fit.height.toDouble() / photo.height))
+        return washed(photo, spec, fit.width, fit.height, w * WallpaperMotion.pose(1.0, 0.0, 0.0, 0.0, tilting).scale, unit, at)
     }
 
     /** [bitmap] in the graphics processor's own memory, or as it is where the phone cannot. */
@@ -235,14 +287,18 @@ object OwnWallpaper {
     /** The photo the Wallpaper sheet shows, washed with [trying]'s wash or not, or null while it shows a color. */
     var tryingPhoto: Bitmap? = null
         private set
+
+    /** What part of [tryingPhoto] shows. */
+    var tryingPlace: PhotoPlace = PhotoPlace()
+        private set
     private val tryListeners = CopyOnWriteArraySet<() -> Unit>()
 
     fun tryColor(spec: ColorWallpaper.Spec?) = tryLook(spec, null)
 
     /** Shows [spec] on the wallpaper, over [photo] when there is one, until the sheet closes (both null). */
-    fun tryLook(spec: ColorWallpaper.Spec?, photo: Bitmap?) {
-        if (trying == spec && tryingPhoto === photo) return
-        trying = spec; tryingPhoto = photo
+    fun tryLook(spec: ColorWallpaper.Spec?, photo: Bitmap?, place: PhotoPlace = PhotoPlace()) {
+        if (trying == spec && tryingPhoto === photo && tryingPlace == place) return
+        trying = spec; tryingPhoto = photo; tryingPlace = place
         tryListeners.forEach { it() }
     }
 
@@ -313,6 +369,7 @@ object OwnWallpaper {
         }.onFailure { Log.e(host.tag, "home own wallpaper not kept: $it") }.getOrDefault(false)
         if (ok) {
             colorFile(context).delete()
+            placedFile(context).delete()
             File(target.parentFile, "picture.key").let { if (key != null) it.writeText(key) else it.delete() }
             if (key == null) runCatching { ensureKey(context) }
         }
@@ -341,7 +398,8 @@ object OwnWallpaper {
      * where it is larger (a power of two down), or null without one. A
      * kept color is drawn [atLeastW] by [atLeastH], or [atLeastW] wide in
      * the screen's shape when [atLeastH] is 1. So is a washed picture,
-     * cut to that shape first, so its gradient lies as it does on the screen.
+     * cut to that shape first, so its gradient lies as it does on the screen,
+     * and one whose photo was moved, so it shows that part.
      */
     fun load(context: Context, atLeastW: Int, atLeastH: Int, deep: Boolean = false): Bitmap? {
         val h = (if (atLeastH > 1) atLeastH else context.resources.displayMetrics.let { (atLeastW.toLong() * it.heightPixels / it.widthPixels.coerceAtLeast(1)).toInt() }).coerceAtLeast(1)
@@ -351,10 +409,14 @@ object OwnWallpaper {
                 .onFailure { Log.e(host.tag, "home own wallpaper color not drawn: $it") }.getOrNull()
         }
         wash(context)?.let { spec ->
-            val photo = decode(context, w, h) ?: return null
-            return runCatching { washed(photo, spec, w, h) }.onFailure { Log.e(host.tag, "home own wallpaper wash not drawn: $it") }.getOrNull()
+            val (pw, ph) = WallpaperCurve.needs(spec.curve, w, h)
+            val place = place(context)
+            val photo = decode(context, (pw * place.zoom).toInt(), (ph * place.zoom).toInt()) ?: return null
+            return runCatching { washed(photo, spec, w, h, unit = unit(context, w), place = place) }.onFailure { Log.e(host.tag, "home own wallpaper wash not drawn: $it") }.getOrNull()
         }
-        return decode(context, atLeastW, atLeastH)
+        val place = place(context)
+        if (place == PhotoPlace()) return decode(context, atLeastW, atLeastH)
+        return decode(context, (w * place.zoom).toInt(), (h * place.zoom).toInt())?.let { cover(it, w, h, place) }
     }
 
     /** The kept picture unwashed, decoded no smaller than [atLeastW] by [atLeastH] where it is larger, or null. Off the main thread. */

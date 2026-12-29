@@ -33,6 +33,7 @@ import android.view.Choreographer
 import android.view.SurfaceHolder
 import androidx.annotation.RequiresApi
 import com.artifact.wallpaper.core.ColorWallpaper
+import com.artifact.wallpaper.core.WallpaperCurve
 import com.artifact.wallpaper.core.WallpaperMotion
 import com.artifact.wallpaper.core.WallpaperTexture
 import java.util.concurrent.Executors
@@ -56,9 +57,10 @@ import kotlin.math.roundToInt
  * ([ColorWallpaper.ramp]) with the same triangular noise as
  * [ColorWallpaper.renderDeep]. A texture ([WallpaperTexture]) stays where
  * it is on the screen while the gradient moves under it, so its light
- * moves, and the highlight catches its slopes. A picture is scaled, cut and washed once,
- * when it is loaded (`OwnWallpaper.ready`), so a swipe or a tilt slides one
- * bitmap; only a wake and Android's zoom scale it.
+ * moves, and the highlight catches its slopes. A curve and a Highlight are
+ * drawn each frame too ([SurfaceShader]). A picture is scaled, cut, bent,
+ * textured and washed once, when it is loaded (`OwnWallpaper.ready`), so a
+ * swipe or a tilt slides one bitmap; only a wake and Android's zoom scale it.
  * Nothing moves on an e-ink screen or with Android's animations off.
  *
  * From Android 13 the surface is 10 bits a channel and a color is drawn
@@ -88,6 +90,7 @@ abstract class OwnWallpaperService : WallpaperService() {
 
     private inner class PictureEngine : Engine(), SensorEventListener {
         private val context: Context get() = this@OwnWallpaperService
+        private val density: Double get() = resources.displayMetrics.density.toDouble()
         private val main = Handler(Looper.getMainLooper())
         private val worker = Executors.newSingleThreadExecutor { Thread(it, "wallpaper-draw") }
         private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -266,20 +269,21 @@ abstract class OwnWallpaperService : WallpaperService() {
         private fun tryColor() {
             val spec = OwnWallpaper.trying
             val photo = OwnWallpaper.tryingPhoto
+            val place = OwnWallpaper.tryingPlace
             if (photo != null) {
                 val w = (surfaceW * TRY_SCALE).toInt().coerceAtLeast(1); val h = (surfaceH * TRY_SCALE).toInt().coerceAtLeast(1)
                 val n = tries.incrementAndGet()
                 if (worker.isShutdown) return
                 worker.execute {
                     if (n != tries.get()) return@execute
-                    val washed = runCatching { OwnWallpaper.onGpu(OwnWallpaper.ready(photo, spec, w, h, paging, tilting)) }.onFailure { Log.w(OwnWallpaper.host.tag, "home own wallpaper try: $it") }.getOrNull() ?: return@execute
+                    val washed = runCatching { OwnWallpaper.onGpu(OwnWallpaper.ready(photo, spec, w, h, paging, tilting, density * TRY_SCALE, place)) }.onFailure { Log.w(OwnWallpaper.host.tag, "home own wallpaper try: $it") }.getOrNull() ?: return@execute
                     main.post { if (n == tries.get() && OwnWallpaper.tryingPhoto != null) { picture = washed; gradient = null; draw() } }
                 }
                 return
             }
             val n = tries.incrementAndGet()
-            if (spec?.texture != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                // A texture's tile is read and scaled first, too long for a frame.
+            if (spec != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                // A gradient's ramp, a texture's tile and a curve's shader are each too long for a frame.
                 if (worker.isShutdown) return
                 worker.execute {
                     if (n != tries.get()) return@execute
@@ -288,40 +292,52 @@ abstract class OwnWallpaperService : WallpaperService() {
                 }
                 return
             }
-            if (spec != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                gradient = runCatching { shaderFor(spec) }.getOrNull() ?: return
-                draw()
-            } else load()
+            if (loading == 0) load()
         }
+
+        /** The loads asked for and not yet shown. Setting the sheet's look asks for one, and its closing right after waits for that one. */
+        private var loading = 0
 
         /** Reads the picture or color at the surface's size, then draws it and tells Android its colors changed. */
         private fun load() {
             val w = surfaceW.coerceAtLeast(1); val h = surfaceH.coerceAtLeast(1)
             if (worker.isShutdown) return
+            loading++
             worker.execute {
+                val began = SystemClock.uptimeMillis()
                 val spec = OwnWallpaper.color(context)
                 val turns = moving() && !isPreview && OwnWallpaper.parallax(context)
                 val tilts = moving() && OwnWallpaper.motion(context)
                 val room = 1.0 + WallpaperMotion.TILT_ROOM + 2 * WallpaperMotion.TURN_LEAST
-                val read = if (spec != null) OwnWallpaper.load(context, w, h, deep = true)
-                    else OwnWallpaper.photo(context, (w * room).toInt(), (h * room).toInt())?.let { photo ->
-                        runCatching { OwnWallpaper.ready(photo, OwnWallpaper.wash(context), w, h, turns, tilts) }.onFailure { Log.w(OwnWallpaper.host.tag, "home own wallpaper not ready: $it") }.getOrDefault(photo)
-                    }
                 val shader = if (spec != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) runCatching { shaderFor(spec) }.onFailure { Log.w(OwnWallpaper.host.tag, "home own wallpaper shader: $it") }.getOrNull() else null
+                // A shader draws the color, and its picture is only measured, small: a textured one is seconds of work whole.
+                val read = if (shader != null) OwnWallpaper.load(context, (w / MEASURED).coerceAtLeast(1), (h / MEASURED).coerceAtLeast(2))
+                    else if (spec != null) OwnWallpaper.load(context, w, h, deep = true)
+                    else {
+                        val look = OwnWallpaper.wash(context)
+                        val place = OwnWallpaper.place(context)
+                        val (pw, ph) = WallpaperCurve.needs(look?.curve, (w * room * place.zoom).toInt(), (h * room * place.zoom).toInt())
+                        OwnWallpaper.photo(context, pw, ph)?.let { photo ->
+                            runCatching { OwnWallpaper.ready(photo, look, w, h, turns, tilts, density, place) }.onFailure { Log.w(OwnWallpaper.host.tag, "home own wallpaper not ready: $it") }.getOrDefault(photo)
+                        }
+                    }
                 val measured = read?.let { runCatching { WallpaperColors.fromBitmap(it) }.getOrNull() }
                 val shown = if (spec == null) read?.let(OwnWallpaper::onGpu) else read
+                val took = SystemClock.uptimeMillis() - began
                 main.post {
+                    loading--
                     picture = shown
-                    val trying = OwnWallpaper.trying?.takeIf { OwnWallpaper.tryingPhoto == null }
-                    gradient = (if (trying != null && !isPreview && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) runCatching { shaderFor(trying) }.getOrNull() else null) ?: shader
+                    // A color being tried stays, and its own shader follows from the worker.
+                    val trying = !isPreview && OwnWallpaper.trying != null && OwnWallpaper.tryingPhoto == null
+                    if (!trying || gradient == null) gradient = shader
                     colors = measured
                     tilting = moving() && OwnWallpaper.motion(context)
                     paging = moving() && !isPreview && OwnWallpaper.parallax(context)
                     listen(visible && tilting)
                     draw()
                     notifyColorsChanged()
-                    if (!isPreview && OwnWallpaper.tryingPhoto != null) tryColor()
-                    if (OwnWallpaper.host.debug) Log.i(OwnWallpaper.host.tag, "home own wallpaper drawn ${read?.let { "${it.width}x${it.height}" } ?: "none"} on ${w}x$h preview=$isPreview shader=${shader != null} motion=$tilting parallax=$paging")
+                    if (!isPreview && (OwnWallpaper.tryingPhoto != null || trying && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)) tryColor()
+                    if (OwnWallpaper.host.debug) Log.i(OwnWallpaper.host.tag, "home own wallpaper drawn ${read?.let { "${it.width}x${it.height}" } ?: "none"} on ${w}x$h in ${took}ms preview=$isPreview shader=${shader != null} motion=$tilting parallax=$paging")
                 }
             }
         }
@@ -391,6 +407,7 @@ abstract class OwnWallpaperService : WallpaperService() {
             val pose = WallpaperMotion.pose(wakeProgress(SystemClock.uptimeMillis()), zoom.toDouble(), tiltX, tiltY, tilting, turn ?: 0.0)
             val shader = gradient?.shader
             val texture = gradient?.texture
+            val lit = gradient?.lit == true
             if (shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 shader.setFloatUniform("size", w, h)
                 shader.setFloatUniform("center", (pose.center * w).toFloat())
@@ -399,6 +416,8 @@ abstract class OwnWallpaperService : WallpaperService() {
                 if (texture != null) {
                     val (x, y) = WallpaperTexture.start(texture.first, texture.second, canvas.width, canvas.height)
                     shader.setFloatUniform("start", x.toFloat(), y.toFloat())
+                }
+                if (lit) {
                     shader.setFloatUniform("glint", (pose.glintX * w).toFloat(), (pose.glintY * h).toFloat(), pose.glint.toFloat())
                 }
                 gradientPaint.shader = shader
@@ -416,8 +435,8 @@ abstract class OwnWallpaperService : WallpaperService() {
         }
     }
 
-    /** A color's shader, and its texture if it has one: the surface and its tile, which say where the tile starts. */
-    private class Gradient(val shader: RuntimeShader, val texture: Pair<WallpaperTexture.Kind, WallpaperTexture.Tile>?)
+    /** A color's shader, whether it lights a surface, and its texture if it has one: the kind and its tile, which say where the tile starts. */
+    private class Gradient(val shader: RuntimeShader, val lit: Boolean, val texture: Pair<WallpaperTexture.Kind, WallpaperTexture.Tile>?)
 
     /** [colors], Display P3's channels from 0 to 1 in rows of [n], as a half-float picture to look up. Its halves are written as their bits, which HalfFloat lint reads as widening. */
     @android.annotation.SuppressLint("HalfFloat")
@@ -434,26 +453,36 @@ abstract class OwnWallpaperService : WallpaperService() {
         return BitmapShader(lut, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { filterMode = BitmapShader.FILTER_MODE_LINEAR }
     }
 
-    /** [texture]'s tile at the screen's own pixels, repeating: its three values from -1 to 1 as red, green and blue from 1 to 255. */
+    /** [texture]'s tile at the screen's own pixels: its three values from -1 to 1 as red, green and blue from 1 to 255. */
     @Synchronized
-    private fun tileFor(texture: WallpaperTexture.Texture): Pair<WallpaperTexture.Tile, BitmapShader> {
+    private fun tileFor(texture: WallpaperTexture.Texture): Pair<WallpaperTexture.Tile, Bitmap> {
         val tile = WallpaperTexture.tile(texture, resources.displayMetrics.density.toDouble())
         lastTile?.let { if (it.first === tile) return it }
         val bytes = ByteArray(tile.w * tile.h * 4) { i -> if (i % 4 == 3) -1 else (128 + 127 * tile.values[i / 4 * 3 + i % 4]).roundToInt().toByte() }
         val bitmap = Bitmap.createBitmap(tile.w, tile.h, Bitmap.Config.ARGB_8888)
         bitmap.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(bytes))
-        return (tile to BitmapShader(bitmap, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)).also { lastTile = it }
+        return (tile to bitmap).also { lastTile = it }
     }
 
-    /** The last tile's shader: a drag of the colors asks for the same one each time. */
-    private var lastTile: Pair<WallpaperTexture.Tile, BitmapShader>? = null
+    /** The last tile's picture: a drag of the colors asks for the same one each time. */
+    private var lastTile: Pair<WallpaperTexture.Tile, Bitmap>? = null
 
-    /** [spec]'s gradient as [GRADIENT], its ramp looked up by the rake, or with a texture as [TEXTURED]. */
+    /** [spec]'s gradient as [GRADIENT], its ramp looked up by the rake, with a texture as [TEXTURED], or with a curve, a Highlight or a light that was put somewhere as [SurfaceShader] has it. */
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private fun shaderFor(spec: ColorWallpaper.Spec): Gradient {
         val texture = spec.texture
         val tile = texture?.let(::tileFor)
-        val shader = RuntimeShader(if (texture == null) GRADIENT else TEXTURED).apply {
+        val bend = WallpaperCurve.bend(spec.curve)
+        // A flat sheet with no texture has nothing to light.
+        val lit = texture != null || bend != null
+        val put = spec.light != null
+        val bent = bend != null || lit && ((spec.reflect ?: 0.0) > 0.0 || put)
+        val source = when {
+            bent -> SurfaceShader.before(bend?.axis, texture != null, put) + GRADIENT_START + SurfaceShader.inside(bend?.axis, texture != null, put) + GRADIENT_END
+            texture != null -> TEXTURED
+            else -> GRADIENT
+        }
+        val shader = RuntimeShader(source).apply {
             setInputShader("ramp", lookup(ColorWallpaper.ramp(spec), ColorWallpaper.STEPS + 1))
             setFloatUniform("steps", ColorWallpaper.STEPS.toFloat())
             setFloatUniform("noise", (ColorWallpaper.DEEP_NOISE / 1023.0).toFloat())
@@ -461,21 +490,34 @@ abstract class OwnWallpaperService : WallpaperService() {
             setFloatUniform("center", 0.5f)
             setFloatUniform("shift", 0f)
             setFloatUniform("bright", 1f)
-            if (texture == null || tile == null) return@apply
+            if (!lit) return@apply
             val light = WallpaperTexture.Light(spec)
-            // The tile holds slopes, not colors: a buffer, so nothing converts them.
-            setInputBuffer("tile", tile.second)
-            setFloatUniform("start", 0f, 0f)
             setInputShader("light", lookup(light.table(), WallpaperTexture.STEPS + 1))
             setFloatUniform("lightSteps", WallpaperTexture.STEPS.toFloat())
             setFloatUniform("place", light.place.toFloat())
-            setFloatUniform("rake", WallpaperTexture.RAKE.toFloat())
-            setFloatUniform("side", WallpaperTexture.SIDE.toFloat())
             setFloatUniform("swing", WallpaperTexture.SWING.toFloat())
-            setFloatUniform("depth", texture.depth.toFloat())
             setFloatUniform("glint", 0f, 0f, 0f)
+            if (tile != null) {
+                // The tile holds slopes, not colors: a buffer, so nothing converts them. On a bent sheet it is read between its pixels.
+                setInputBuffer("tile", BitmapShader(tile.second, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).apply { if (bend != null) filterMode = BitmapShader.FILTER_MODE_LINEAR })
+                setFloatUniform("start", 0f, 0f)
+                setFloatUniform("depth", texture.depth.toFloat())
+            }
+            if (!bent) {
+                setFloatUniform("rake", WallpaperTexture.RAKE.toFloat())
+                setFloatUniform("side", WallpaperTexture.SIDE.toFloat())
+                return@apply
+            }
+            setFloatUniform("reflected", (spec.reflect ?: 0.0).toFloat())
+            spec.light?.let { setFloatUniform("lamp", it.x.toFloat(), it.y.toFloat()) }
+            if (bend == null) return@apply
+            setFloatUniform("way", bend.way.toFloat())
+            setFloatUniform("radius", bend.radius.toFloat())
+            setFloatUniform("eye", bend.eye.toFloat())
+            setFloatUniform("bow", bend.bow.toFloat())
+            setFloatUniform("level", bend.level.toFloat())
         }
-        return Gradient(shader, if (texture == null || tile == null) null else texture.kind to tile.first)
+        return Gradient(shader, lit, if (texture == null || tile == null) null else texture.kind to tile.first)
     }
 
     private companion object {
@@ -489,6 +531,9 @@ abstract class OwnWallpaperService : WallpaperService() {
 
         /** The share of the screen's size a photo being tried is washed at, so a drag keeps up. */
         const val TRY_SCALE = 0.5f
+
+        /** How many times smaller than the screen the picture of a color is that Android's theme colors are measured on. */
+        const val MEASURED = 4
 
         /**
          * [ColorWallpaper.renderDeep]'s gradient: the rake (`ColorWallpaper.rake`)
