@@ -22,19 +22,20 @@ public enum PhotoWash {
         case duotone
 
         /// The blends offered, in the menu's order. None and Soft overlay are read and not offered.
-        public static let offered: [Blend] = [.tint, .duotone, .multiply, .screen, .photoSoftLight, .overlay, .color]
+        public static let offered: [Blend] = [.duotone, .multiply, .screen, .photoSoftLight, .overlay, .color, .tint]
 
+        /// Its name in the menu. The keys are older: `tint` is Fade, and `color` is Tint.
         public var label: String {
             switch self {
             case .none: "None"
-            case .tint: "Blend"
-            case .multiply: "Multiply"
-            case .screen: "Screen"
-            case .photoSoftLight: "Soft light"
-            case .overlay: "Hard light"
+            case .tint: "Fade"
+            case .multiply: "Darken"
+            case .screen: "Lighten"
+            case .photoSoftLight: "Soft"
+            case .overlay: "Bold"
             case .softLight: "Soft overlay"
-            case .color: "Color"
-            case .duotone: "Duotone"
+            case .color: "Tint"
+            case .duotone: "Recolor"
             }
         }
 

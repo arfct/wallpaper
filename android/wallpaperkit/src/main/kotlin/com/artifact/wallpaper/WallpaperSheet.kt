@@ -130,7 +130,7 @@ private val AROUND = 288.dp
 private val ROW = 48.dp
 
 /** The blends the sheet offers, in its menu's order. None and Soft overlay are gone from it; a wallpaper kept with either still reads. */
-internal val BLENDS = listOf(PhotoWash.Blend.Tint, PhotoWash.Blend.Duotone, PhotoWash.Blend.Multiply, PhotoWash.Blend.Screen, PhotoWash.Blend.PhotoSoftLight, PhotoWash.Blend.Overlay, PhotoWash.Blend.Color)
+internal val BLENDS = listOf(PhotoWash.Blend.Duotone, PhotoWash.Blend.Multiply, PhotoWash.Blend.Screen, PhotoWash.Blend.PhotoSoftLight, PhotoWash.Blend.Overlay, PhotoWash.Blend.Color, PhotoWash.Blend.Tint)
 
 /** The field's thumb's width. */
 private val THUMB = 28.dp

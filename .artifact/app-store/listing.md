@@ -43,7 +43,7 @@ Under the preview are five buttons: Color, Image, Texture, Bend and Lighting. Ta
 
 Color: Solid, Auto or Custom. Auto makes the gradient from one color. Custom has a top and a bottom color, and a middle one you can slide up or down. The arrows turn the gradient over. The dice puts in one of 299 palettes of two or three colors from Sanzo Wada's A Dictionary of Color Combinations.
 
-Image: choose a photo from your library or a picture from Files. Your colors go over it in one of seven blends: Blend, Duotone, Multiply, Screen, Soft light, Hard light or Color. It starts on Duotone, which prints the photo in your colors with the darker one in the shadows. Drag on the preview to move the photo, and pinch to make it larger.
+Image: choose a photo from your library or a picture from Files. Your colors go over it in one of seven blends: Recolor, Darken, Lighten, Soft, Bold, Tint or Fade. It starts on Recolor, which prints the photo in your colors with the darker one in the shadows. Drag on the preview to move the photo, and pinch to make it larger.
 
 Texture: Damask, Linen, Herringbone, Reeded, Seeded, Plaster, Hammered or Mosaic. Your colors light it, and a photo is seen through it. Two sliders set its depth and Size, and a pinch on the preview sizes it too.
 
@@ -88,7 +88,7 @@ No spaces after commas. No word repeats the name or the subtitle, and none is an
 No account or sign-in. The app opens straight into its editor, and every feature is on that one screen. It runs on iPhone and iPad. The wallpaper it makes is a still picture.
 
 HOW TO REACH EACH FEATURE
-1. Color (selected at launch): tap a dot on the preview to choose that color, then drag in the color field and the hue strip beside it. The row under the preview has a Solid / Auto / Custom menu, Swap Colors (arrows) and Random Colors (dice). With Custom, drag the middle color's dot to move it. With an image there is a second row: a blend menu, starting on Duotone, and a strength slider.
+1. Color (selected at launch): tap a dot on the preview to choose that color, then drag in the color field and the hue strip beside it. The row under the preview has a Solid / Auto / Custom menu, Swap Colors (arrows) and Random Colors (dice). With Custom, drag the middle color's dot to move it. With an image there is a second row: a blend menu, starting on Recolor, and a strength slider.
 2. Image: tap Image, then Choose Photo… (the system photo picker) or Choose File… (the Files picker). The row then has Photos and Files buttons, to choose another. Drag on the preview to move the photo and pinch to zoom.
 3. Texture: tap Texture. The row has a menu of eight textures, a depth slider and a Size slider. Pinch on the preview to size it.
 4. Bend: tap Bend. The row has a menu (Vertical, Horizontal, Spherical, Pillow) and an amount slider. Drag on the preview to bend.

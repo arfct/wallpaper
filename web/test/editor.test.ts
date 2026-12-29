@@ -92,14 +92,19 @@ test('bending the other way starts from flat', () => {
   expect(made.spec.curve).toEqual({ axis: 'horizontal', amount: 0 });
 });
 
-test('a blend starts whole, Blend at half, and each keeps its own strength', () => {
+test('the blend menu goes from Recolor to Fade', () => {
+  const labels = OFFERED.map((blend) => BLENDS[blend].label);
+  expect(labels).toEqual(['Recolor', 'Darken', 'Lighten', 'Soft', 'Bold', 'Tint', 'Fade']);
+});
+
+test('a blend starts whole, Fade at half, and each keeps its own strength', () => {
   const made = editor('solid 0.50000 0.10000 250.000');
   for (const blend of OFFERED) {
     made.blend = blend;
     expect(made.wash.amount, BLENDS[blend].label).toBe(blend === 'tint' ? 0.5 : 1);
   }
   made.strength = 0.3;
-  made.blend = 'tint';
+  made.blend = 'duotone';
   made.blend = OFFERED[OFFERED.length - 1];
   expect(made.wash.amount).toBe(0.3);
 });

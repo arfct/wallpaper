@@ -141,8 +141,8 @@ final class PhoneEditorTests: XCTestCase {
         shoot("1 middle")
     }
 
-    /// A photo from the library starts as Duotone at its full strength, and goes behind the texture there is.
-    @MainActor func testAPhotoStartsAsDuotone() {
+    /// A photo from the library starts as Recolor at its full strength, and goes behind the texture there is.
+    @MainActor func testAPhotoStartsAsRecolor() {
         let app = start()
         app.buttons["Texture"].tap()
         app.buttons["Image"].tap()
@@ -157,7 +157,7 @@ final class PhoneEditorTests: XCTestCase {
         sleep(2)
         shoot("1 image")
         app.buttons["Color"].firstMatch.tap()
-        XCTAssert(app.buttons["Blend: Duotone"].waitForExistence(timeout: 3))
+        XCTAssert(app.buttons["Blend: Recolor"].waitForExistence(timeout: 3))
         XCTAssertEqual(app.sliders["Photo strength"].normalizedSliderPosition, 1, accuracy: 0.01)
         sleep(1)
         shoot("1 color")
