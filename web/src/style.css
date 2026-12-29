@@ -24,6 +24,94 @@
   display: none;
 }
 
+:root {
+  --slide: 650ms;
+  --fade: 250ms;
+
+  @media (prefers-reduced-motion: reduce) {
+    --slide: 0s;
+    --fade: 0s;
+  }
+}
+
+/* The opening page and the editor, each out of the way of the other. What comes in can be seen at once, so that it can take the focus, and what goes is hidden after it has gone. In no layer, as above. */
+#home {
+  --ink: #fff;
+  --paper: #000;
+  color: var(--ink);
+  transition:
+    opacity var(--fade),
+    color var(--fade);
+
+  &[data-ink="black"] {
+    --ink: #000;
+    --paper: #fff;
+  }
+
+  :root:not([data-home]) & {
+    visibility: hidden;
+    opacity: 0;
+    transition:
+      opacity var(--fade),
+      visibility 0s var(--fade);
+  }
+
+  :focus-visible {
+    outline-color: var(--ink);
+  }
+}
+
+/* The wallpaper's lowest color, spread out behind the words. A filter, since a text-shadow this wide would be over the line before it. Edit has a background of its own, and is over the other buttons'. */
+#words,
+#plain {
+  filter: drop-shadow(0 0 24px var(--lowest)) drop-shadow(0 0 56px var(--lowest));
+}
+
+#edit {
+  position: relative;
+  color: var(--paper);
+  background: var(--ink);
+}
+
+/* In from the right, the buttons before the rest. */
+#buttons,
+#sheet,
+#controls {
+  transition:
+    translate var(--slide) cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity var(--fade);
+
+  [data-home] & {
+    visibility: hidden;
+    translate: 100vw;
+    transition:
+      translate var(--slide) cubic-bezier(0.2, 0.8, 0.2, 1),
+      visibility 0s var(--slide);
+  }
+}
+
+:root:not([data-home]) #controls {
+  transition-delay: calc(var(--slide) / 8);
+}
+
+#colors,
+#touch {
+  transition: opacity var(--fade);
+
+  [data-home] &,
+  [data-gliding] & {
+    opacity: 0;
+  }
+}
+
+#preview::after {
+  transition: opacity var(--fade);
+
+  [data-home] & {
+    opacity: 0;
+  }
+}
+
 /* What the page has more than one of. The rest is utilities in index.html. */
 @layer components {
   svg {
@@ -54,6 +142,37 @@
 
     span {
       @apply text-[13px]/[18px] font-normal text-white/65;
+    }
+  }
+
+  /* One of the opening page's buttons. */
+  .big {
+    @apply flex h-16 items-center justify-center gap-3 rounded-full px-6 text-xl font-semibold hover:scale-103 max-[389px]:px-4 disabled:scale-100 disabled:opacity-50;
+    transition:
+      color var(--fade),
+      background var(--fade),
+      scale var(--fade);
+
+    /* A phone has room for the words alone. */
+    svg {
+      @apply w-7 max-[479px]:hidden;
+    }
+
+    &#shuffle {
+      @apply w-16 flex-none px-0 max-[389px]:w-14;
+
+      svg {
+        @apply block;
+      }
+    }
+  }
+
+  /* One of the opening page's links, large enough for a finger. */
+  .app {
+    @apply py-2 font-semibold underline-offset-4 hover:underline;
+
+    span {
+      @apply font-normal;
     }
   }
 
