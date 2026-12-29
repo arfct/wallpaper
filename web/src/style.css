@@ -64,14 +64,6 @@
 #edit {
   color: var(--paper);
   background: var(--ink);
-  transition:
-    color var(--fade),
-    background var(--fade),
-    scale var(--fade);
-
-  &:hover {
-    scale: 1.03;
-  }
 }
 
 /* In from the right, the buttons before the rest. */
@@ -143,6 +135,20 @@
 
     span {
       @apply text-[13px]/[18px] font-normal text-white/65;
+    }
+  }
+
+  /* One of the opening page's buttons. */
+  .big {
+    @apply flex h-16 items-center justify-center gap-3 rounded-full px-6 text-xl font-semibold hover:scale-103 disabled:scale-100 disabled:opacity-50;
+    transition:
+      color var(--fade),
+      background var(--fade),
+      scale var(--fade);
+
+    /* The narrowest phones have room for the words alone. */
+    svg {
+      @apply w-7 max-[359px]:hidden;
     }
   }
 

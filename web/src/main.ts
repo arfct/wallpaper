@@ -653,8 +653,9 @@ async function share(made: File): Promise<boolean> {
   }
 }
 
-download.addEventListener('click', async () => {
-  download.disabled = true;
+/** Downloads the wallpaper as it is at the press of `button`, however it changes while it is drawn. */
+async function save(button: HTMLButtonElement) {
+  button.disabled = true;
   tell();
   try {
     measure();
@@ -672,9 +673,12 @@ download.addEventListener('click', async () => {
     console.error(error);
     tell("The wallpaper wasn't saved.");
   } finally {
-    download.disabled = false;
+    button.disabled = false;
   }
-});
+}
+for (const button of [download, $<HTMLButtonElement>('#save')]) {
+  button.addEventListener('click', () => save(button));
+}
 
 screen.addEventListener('change', ask);
 

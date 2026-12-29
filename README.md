@@ -33,7 +33,7 @@ Send Feedback opens [Revision](https://github.com/arfct/revision)'s sheet, which
 
 Styles are Tailwind, in `index.html` and `src/style.css`. `src/squircle.css` is a copy of `box.css` from arfct/squircle; change it there first.
 
-`/` shows a wallpaper over the whole window, with links to the apps, and goes through palettes and textures at random (`sequence.ts`). Edit takes the one that is showing to `/edit`, which is the editor: the same page, answered at both by `site.ts`. A wallpaper in the address of `/` stays as it is, and so does one made in the editor when Back returns there.
+`/` shows a wallpaper over the whole window, with links to the apps and a Download button, and goes through palettes and textures at random (`sequence.ts`). Edit takes the one that is showing to `/edit`, which is the editor: the same page, answered at both by `site.ts`. A wallpaper in the address of `/` stays as it is, and so does one made in the editor when Back returns there.
 
 The page's address holds the colors and texture as the line the apps keep, with underscores for spaces. If the light was moved, `&light=x,y` follows it, and it isn't on the line because an older app refuses a line with a word it doesn't know. A photo and its place aren't in the address.
 
