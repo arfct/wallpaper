@@ -3,6 +3,7 @@
  * gradient itself lights. A port of Android's `WallpaperTexture.kt`, which
  * explains the light and each choice. `surface.ts` draws each surface.
  */
+import { type Soft, soften } from './blur';
 import {
   clamp,
   colorAt,
@@ -20,7 +21,9 @@ import {
 } from './color';
 import {
   bendOf,
+  type Curve,
   lay,
+  needs,
   PHOTO_GLOW,
   PHOTO_LIT,
   PHOTO_SHADE,
@@ -31,17 +34,60 @@ import {
 } from './curve';
 import { drawTile } from './surface';
 
-/** Each surface by the key a wallpaper is kept with: its tile's size in points, and the fall that leans as far as 0.7 of the most a normal can, and how far down the tile the screen's middle is: Damask's is the middle of a figure. `shine` is the Lightbox it starts with, and `bends` how far in points a slope all the way over moves the photo seen through it. */
+/** Each surface by the key a wallpaper is kept with: its tile's size in points, and the fall that leans as far as 0.7 of the most a normal can, and how far down the tile the screen's middle is: Damask's is the middle of a figure. `shine` is the Lightbox it starts with, and `bends` how far in points a slope all the way over moves the photo seen through it. `blurs` is how far in points, across and down, it scatters that photo: a rib smears it across, plaster soaks it up, and clear glass hardly does. */
 export const KINDS = {
-  damask: { across: 190, down: 285, slope: 1, middle: 0.75, shine: 0.2, bends: 14 },
-  linen: { across: 125, down: 125, slope: 1, middle: 0.5, shine: 0, bends: 6 },
-  herringbone: { across: 80, down: 80, slope: 0.75, middle: 0.5, shine: 0.1, bends: 7 },
-  reeded: { across: 72, down: 24, slope: 1.05, middle: 0.5, shine: 0.8, bends: 20 },
-  seeded: { across: 240, down: 240, slope: 0.8, middle: 0.5, shine: 0.4, bends: 30 },
-  plaster: { across: 300, down: 300, slope: 0.24, middle: 0.5, shine: 0, bends: 22 },
-  hammered: { across: 300, down: 300, slope: 0.95, middle: 0.5, shine: 0.9, bends: 28 },
-  mosaic: { across: 256, down: 256, slope: 1, middle: 0.5, shine: 0.4, bends: 6 },
+  damask: {
+    across: 190,
+    down: 285,
+    slope: 1,
+    middle: 0.75,
+    shine: 0.2,
+    bends: 14,
+    blurs: [1.5, 1.5],
+  },
+  linen: { across: 125, down: 125, slope: 1, middle: 0.5, shine: 0, bends: 6, blurs: [1.2, 1.2] },
+  herringbone: {
+    across: 80,
+    down: 80,
+    slope: 0.75,
+    middle: 0.5,
+    shine: 0.1,
+    bends: 7,
+    blurs: [1.6, 1.6],
+  },
+  reeded: {
+    across: 72,
+    down: 24,
+    slope: 1.05,
+    middle: 0.5,
+    shine: 0.8,
+    bends: 20,
+    blurs: [7, 2.5],
+  },
+  seeded: { across: 240, down: 240, slope: 0.8, middle: 0.5, shine: 0.4, bends: 30, blurs: [1, 1] },
+  plaster: { across: 300, down: 300, slope: 0.24, middle: 0.5, shine: 0, bends: 22, blurs: [5, 5] },
+  hammered: {
+    across: 300,
+    down: 300,
+    slope: 0.95,
+    middle: 0.5,
+    shine: 0.9,
+    bends: 28,
+    blurs: [3, 3],
+  },
+  mosaic: {
+    across: 256,
+    down: 256,
+    slope: 1,
+    middle: 0.5,
+    shine: 0.4,
+    bends: 0,
+    blurs: [1.6, 1.6],
+  },
 } as const;
+
+/** Mosaic's squares and the lines between are this many points, and the square's middle is this much of the way across. Each shows one color of the photo. */
+export const SQUARE = { across: 4, middle: 0.375 } as const;
 
 export type Kind = keyof typeof KINDS;
 export const KIND_KEYS = Object.keys(KINDS) as Kind[];
@@ -295,7 +341,8 @@ export function painter(spec: Spec, w: number, h: number, unit: number) {
 /**
  * `photo`, at the size it `needs`, laid on the sheet and seen through the texture as
  * through a pane of glass whose back is flat: a slope shows what is behind its higher
- * side, so a bump makes it larger. Past its edges the photo turns back.
+ * side, so a bump makes it larger. Past its edges the photo turns back. The texture
+ * scatters it too, by `blurs`, and Mosaic lays it in squares of one color each.
  */
 export function behind(
   photo: Uint8ClampedArray<ArrayBuffer>,
@@ -308,13 +355,23 @@ export function behind(
   if (!texture?.depth) return lay(photo, curve, w, h);
   const { w: tw, h: th, values } = tile(texture.kind, tileWidth(texture, unit));
   const [sx, sy] = start(texture.kind, tw, th, w, h);
-  const far = clamp(texture.depth) * bendsBy(texture, unit);
+  const depth = clamp(texture.depth);
+  const far = depth * bendsBy(texture, unit);
+  const square = texture.kind === 'mosaic' ? (SQUARE.across * tw) / KINDS.mosaic.across : 0;
+  const soft = softened(photo, texture, curve, w, h, unit);
   const on = sheet(curve, w, h);
   const through: Sheet = (x, y, out) => {
     if (on) on(x, y, out);
     else {
       out[0] = x - w / 2;
       out[1] = y - h / 2;
+    }
+    if (square) {
+      for (let k = 0; k < 2; k++) {
+        const at = (k ? sy + h / 2 : sx + w / 2) + out[k];
+        out[k] += ((Math.floor(at / square) + SQUARE.middle) * square - at) * depth;
+      }
+      return;
     }
     const px = sx + w / 2 + out[0] - 0.5;
     const py = sy + h / 2 + out[1] - 0.5;
@@ -332,12 +389,34 @@ export function behind(
       out[k] -= (top * (1 - fy) + bottom * fy) * far;
     }
   };
-  return lay(photo, curve, w, h, through);
+  return lay(photo, curve, w, h, through, soft);
 }
 
 /** How many pixels a slope all the way over moves the photo behind `texture`: a larger one is thicker. */
 export const bendsBy = ({ kind, size }: Texture, unit: number): number =>
   KINDS[kind].bends * clamp(size, SIZE_MIN, SIZE_MAX) * unit;
+
+/** How many pixels across and down `texture` blurs the photo behind it: more the deeper it is, and the larger. */
+export const blursBy = ({ kind, depth, size }: Texture, unit: number): [number, number] => {
+  const by = clamp(depth) * clamp(size, SIZE_MIN, SIZE_MAX) * unit;
+  return [KINDS[kind].blurs[0] * by, KINDS[kind].blurs[1] * by];
+};
+
+/** `photo`, at the size `curve` needs, blurred as `texture` does in a picture `w` by `h`. */
+export function softened(
+  photo: Uint8ClampedArray<ArrayBuffer>,
+  texture: Texture,
+  curve: Curve | undefined,
+  w: number,
+  h: number,
+  unit = unitFor(w, h),
+): Soft {
+  const [pw, ph] = needs(curve, w, h);
+  // The photo's pixels to the picture's.
+  const scale = pw / (w * (bendOf(curve)?.zoom ?? 1));
+  const [across, down] = blursBy(texture, unit);
+  return soften(photo, pw, ph, across * scale, down * scale);
+}
 
 /** Lights a photo already on the sheet as its texture and curve face the gradient's light, in the photo's own colors. */
 export function shine(

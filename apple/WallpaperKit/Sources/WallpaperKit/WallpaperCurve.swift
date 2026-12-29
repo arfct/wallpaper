@@ -159,19 +159,21 @@ public enum WallpaperCurve {
         return lay(photo, curve, width: w, height: h, on: sheet)
     }
 
-    /// The photo as `seen` finds it. Past its edges it turns back.
-    static func lay(_ photo: [UInt8], _ curve: Curve?, width w: Int, height h: Int, on seen: some Seen) -> [UInt8] {
+    /// The photo as `seen` finds it. Past its edges it turns back. `soft` is the photo once blurred, to read in its place.
+    static func lay(_ photo: [UInt8], _ curve: Curve?, width w: Int, height h: Int, on seen: some Seen, soft: WallpaperBlur.Soft? = nil) -> [UInt8] {
         let (pw, ph) = needs(curve, width: w, height: h)
         precondition(photo.count == pw * ph * 4)
-        let middle = SIMD2(Double(pw), Double(ph)) / 2
-        let scale = Double(pw) / (Double(w) * (Bend(curve)?.zoom ?? 1))
-        return photo.withUnsafeBufferPointer { photo in
+        let shrunk = Double(soft?.shrunk ?? 1)
+        let middle = SIMD2(Double(pw), Double(ph)) / 2 / shrunk
+        let scale = Double(pw) / (Double(w) * (Bend(curve)?.zoom ?? 1)) / shrunk
+        let (from, fw, fh) = (soft?.px ?? photo, soft?.w ?? pw, soft?.h ?? ph)
+        return from.withUnsafeBufferPointer { photo in
             nonisolated(unsafe) let photo = photo
             return filled(w * h * 4, rows: h) { y, out in
                 var seen = seen
                 for x in 0..<w {
                     let v = seen.read(x, y, middle: middle, scale: scale) { i, j in
-                        let p = (inside(j, ph) * pw + inside(i, pw)) * 4
+                        let p = (inside(j, fh) * fw + inside(i, fw)) * 4
                         return SIMD3(Float(photo[p]), Float(photo[p + 1]), Float(photo[p + 2]))
                     }
                     for k in 0..<3 { out[x * 4 + k] = byte(v[k]) }

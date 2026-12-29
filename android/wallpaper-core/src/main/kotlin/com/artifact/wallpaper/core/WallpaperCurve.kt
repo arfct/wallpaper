@@ -196,6 +196,9 @@ object WallpaperCurve {
     internal class Reader(val on: Finder, val w: Int, val h: Int, val midX: Double, val midY: Double, val scale: Double, private val wraps: Boolean) {
         val a = DoubleArray(4)
         val b = DoubleArray(4)
+        val side = DoubleArray(2)
+        var nextX = -1
+        var nextY = -1
 
         /** How many reads the sheet between [a] and [b] takes. */
         fun reads(): Int {
@@ -212,8 +215,11 @@ object WallpaperCurve {
 
         /** The mean of three numbers at pixel [x], [y], into [out]. [value] gives the picture's number [k] of the pixel at an index, row by row. */
         inline fun read(x: Int, y: Int, out: DoubleArray, value: (at: Int, k: Int) -> Float) {
-            on.spot(x.toDouble(), y + 0.5, a); on.spot(x + 1.0, y + 0.5, b)
+            // The last pixel's right side is this one's left.
+            if (x == nextX && y == nextY) { a[0] = side[0]; a[1] = side[1] } else on.spot(x.toDouble(), y + 0.5, a)
+            on.spot(x + 1.0, y + 0.5, b)
             val across = reads()
+            side[0] = b[0]; side[1] = b[1]; nextX = x + 1; nextY = y
             on.spot(x + 0.5, y.toDouble(), a); on.spot(x + 0.5, y + 1.0, b)
             val down = reads()
             out[0] = 0.0; out[1] = 0.0; out[2] = 0.0
@@ -244,19 +250,22 @@ object WallpaperCurve {
     /**
      * [photo], [pw] by [ph] and the shape of a picture [w] by [h], laid on
      * [curve]'s sheet. [through] finds each row's spots in the sheet's place,
-     * for a photo seen through something.
+     * for a photo seen through something, and [soft] is the photo once
+     * blurred, to read in its place.
      */
-    internal fun lay(photo: ByteArray, pw: Int, ph: Int, curve: Curve?, w: Int, h: Int, stopped: () -> Boolean = ColorWallpaper.NEVER, through: (() -> Finder)?): ByteArray {
+    internal fun lay(photo: ByteArray, pw: Int, ph: Int, curve: Curve?, w: Int, h: Int, stopped: () -> Boolean = ColorWallpaper.NEVER, soft: WallpaperBlur.Soft? = null, through: (() -> Finder)?): ByteArray {
         val finder = through ?: sheet(curve, w, h)?.let { it::finder } ?: if (pw == w && ph == h) return photo else ({ Finder { x, y, out -> out[0] = x - w / 2.0; out[1] = y - h / 2.0 } })
-        val scale = pw / (w * (bend(curve)?.zoom ?: 1.0))
+        val (from, fw, fh) = if (soft != null) Triple(soft.px, soft.w, soft.h) else Triple(photo, pw, ph)
+        val shrunk = soft?.shrunk ?: 1
+        val scale = pw / (w * (bend(curve)?.zoom ?: 1.0)) / shrunk
         val out = ByteArray(w * h * 4)
         IntStream.range(0, h).parallel().forEach { y ->
             if (stopped()) return@forEach
-            val reader = Reader(finder(), pw, ph, pw / 2.0, ph / 2.0, scale, wraps = false)
+            val reader = Reader(finder(), fw, fh, pw / 2.0 / shrunk, ph / 2.0 / shrunk, scale, wraps = false)
             val v = DoubleArray(3)
             var p = y * w * 4
             for (x in 0 until w) {
-                reader.read(x, y, v) { at, k -> (photo[at * 4 + k].toInt() and 0xFF).toFloat() }
+                reader.read(x, y, v) { at, k -> (from[at * 4 + k].toInt() and 0xFF).toFloat() }
                 for (k in 0..2) out[p + k] = Math.rint(v[k]).toInt().toByte()
                 out[p + 3] = -1
                 p += 4

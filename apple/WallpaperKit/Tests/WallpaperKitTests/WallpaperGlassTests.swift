@@ -30,7 +30,7 @@ struct WallpaperGlassTests {
 
     @Test func drawsWhatTheWebDraws() throws {
         let golden = Self.golden
-        #expect(golden.pictures.count == 26)
+        #expect(golden.pictures.count == 30)
         for picture in golden.pictures {
             let spec = try #require(ColorWallpaper.read(picture.line))
             #expect(ColorWallpaper.write(spec) == picture.line)
