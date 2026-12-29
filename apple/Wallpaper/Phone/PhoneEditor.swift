@@ -68,7 +68,7 @@ struct PhoneEditor: View {
             }
             .picturePickers(file: $choosingFile, photo: $choosingPhoto, model: model)
             .onChange(of: model.photoVersion) { if model.has(.photo) { selected = .photo } }
-            .alert("Add the Set Wallpaper Shortcut", isPresented: $missing) {
+            .alert("Add the Apply Wallpaper Shortcut", isPresented: $missing) {
                 Button("Add Shortcut") { openURL(WallpaperShortcut.link) }
                 Button("Cancel", role: .cancel) {}
             } message: {

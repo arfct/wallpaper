@@ -24,13 +24,13 @@ Then choose a tile under Artifact Wallpaper in System Settings › Wallpaper. If
 
 The iPhone and iPad app (`com.artifact.wallpaper`, scheme `WallpaperPhone`) shows the wallpaper drawn small in the display's own shape, with the effects under it and a row for the one selected. With an effect selected, a drag or pinch on the preview sizes the texture, bends the sheet, moves the light, or moves and sizes the photo. The preview can also fill the display under the controls, and Close shows it alone. On an iPhone Duo a button previews the other screen. The wallpaper is always drawn for the largest screen on its side, and a smaller one shows the middle of it. iOS tells an app only about the screen it is on, so `Phone/Screens.swift` reads each screen when the app is on it and keeps it; until then it uses listed values for the model. The places of the light and the photo are kept beside the wallpaper's line in `settings.json`, since the web and Android don't draw them. iOS lets no app set the wallpaper, so there are two ways to use it:
 
-- **Set** runs a shortcut named Set Wallpaper, which the person adds once. When Shortcuts says there is none by that name, the app offers it. It has two actions: the app's Make Wallpaper, then Apple's Set Wallpaper Photo, for the Lock Screen and the Home Screen. Shortcuts then opens `artifactwallpaper://set` or `artifactwallpaper://failed`. Set Wallpaper Photo fails unless the current wallpaper is an ordinary photo.
+- **Set** runs a shortcut named Apply Wallpaper, which the person adds once. When Shortcuts says there is none by that name, the app offers it. It has four actions: the app's Artifact Wallpaper, which makes the picture; Apple's Get Current Wallpaper; Apple's Set Wallpaper Photo, which puts the picture on that wallpaper, for the Lock Screen and the Home Screen; and Nothing, without which Shortcuts asks to output the wallpaper. With no wallpaper chosen, Set Wallpaper Photo reuses one it made earlier, not the current one. Shortcuts then opens `artifactwallpaper://set` or `artifactwallpaper://failed`. Set Wallpaper Photo fails unless the current wallpaper is an ordinary photo.
   Add Shortcut opens `WallpaperShortcut.link`, the shortcut shared from Nicholas's iCloud, which opens Shortcuts at its Add Shortcut screen. To change the shortcut, edit it in Shortcuts, use Share > Copy iCloud Link, and put the new link there. The app runs it by name, so a new name goes in `WallpaperShortcut` too.
 - **Save to Photos**, the button under it, adds the picture, and Photos' share sheet has Use as Wallpaper.
 
 The picture is the size of the display the app was last on. There is no Motion, because the picture is still.
 
-The shortcut names its action by the Swift type, `MakeWallpaper`, so renaming the type breaks the shared shortcut and those already added.
+The shortcut names its action by the Swift type, `MakeWallpaper`, not by its title, Artifact Wallpaper, so renaming the type breaks the shared shortcut and those already added.
 
     xcodebuild test -project ArtifactWallpaper.xcodeproj -scheme WallpaperPhone -derivedDataPath build -destination "platform=iOS Simulator,name=iPhone 18 Pro"
 
