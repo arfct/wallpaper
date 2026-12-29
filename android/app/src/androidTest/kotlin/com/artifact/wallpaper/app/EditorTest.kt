@@ -81,7 +81,6 @@ class EditorTest {
 
     @Test
     fun eachSliderStopsUnderAFingerOnly() {
-        slides("middle-position", 0.5f, 1f, "75% down", 0.8f, "65% down", 51, "51% down")
         tap("effect-texture")
         slides("texture-depth", 1f, 0.25f, "25%", 0.4f, "40%", 51, "51%")
         slides("texture-size", 1 / 3f, 2 / 3f, "150%", 0.8f, "170%", 101, "101%")
@@ -90,6 +89,8 @@ class EditorTest {
         tap("effect-lighting")
         slides("highlight-amount", 0.2f, 0.75f, "75%", 0.6f, "60%", 99, "99%")
         photo()
+        node("photo-files").assertExists(); node("photo-photos").assertExists(); node("wash-amount").assertDoesNotExist()
+        tap("effect-color")
         slides("wash-amount", 1f, 0.5f, "50%", 0.4f, "40%", 24, "24%")
     }
 

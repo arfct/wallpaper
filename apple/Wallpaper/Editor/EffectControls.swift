@@ -20,6 +20,8 @@ struct EffectControls: View {
     private static let row: CGFloat = 44
     private static let gap: CGFloat = 12
     private static let effects: CGFloat = 60
+    /// How many rows are over the effects: a texture has its size too, and the colors how they lie over a photo.
+    static func rows(_ selected: Effect?, _ model: WallpaperEditorModel) -> Int { selected == .texture || selected == nil && model.has(.photo) ? 2 : 1 }
     static func height(rows: Int) -> CGFloat { CGFloat(rows) * row + gap + 1 + gap + effects }
 
     var body: some View {
@@ -42,7 +44,7 @@ struct EffectControls: View {
     @ViewBuilder private var settings: some View {
         switch selected {
         case nil:
-            row(AmountSlider("Middle color position", Binding { model.spec.bias } set: { model.slide(bias: $0) }, in: ColorWallpaper.biasRange, stops: [0.25, 0.5, 0.75]).disabled(model.second == .solid), name: 76, ends: 2) {
+            row(Spacer(minLength: 0), ends: 2) {
                 KindMenu("Gradient", $model.second, WallpaperEditorModel.Second.allCases, \.rawValue)
             } end: {
                 HStack(spacing: 0) {
@@ -50,10 +52,17 @@ struct EffectControls: View {
                     icon("Random Colors", "dice") { model.randomize() }
                 }
             }
+            if model.has(.photo) {
+                row(AmountSlider("Photo strength", $model.strength, in: 0...1)) { KindMenu("Blend", $model.blend, model.blends, \.label) } end: { Color.clear }
+            }
         case .photo:
-            row(AmountSlider("Photo strength", $model.strength, in: 0...1)) {
-                KindMenu("Blend", $model.blend, model.blends, \.label) { Section { sources } }
-            } end: { remove(.photo) }
+            HStack(spacing: 8) {
+                choice("Photos", "photo") { choosingPhoto = true }.accessibilityLabel("Choose Photo…")
+                choice("Files", "folder") { choosingFile = true }.accessibilityLabel("Choose File…")
+                Spacer(minLength: 0)
+                remove(.photo)
+            }
+            .frame(height: Self.row)
         case .texture:
             row(AmountSlider("Texture depth", $model.depth, in: 0...1)) {
                 KindMenu("Texture", $model.texture, WallpaperTexture.Kind.allCases, \.label)
@@ -81,6 +90,14 @@ struct EffectControls: View {
             end().frame(width: 44 * CGFloat(ends))
         }
         .frame(height: Self.row)
+    }
+
+    private func choice(_ name: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(name, systemImage: symbol).lineLimit(1).padding(.horizontal, 14).frame(height: 36)
+                .background(.white.opacity(0.22), in: .capsule).frame(height: Self.row).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func icon(_ name: String, _ symbol: String, action: @escaping () -> Void) -> some View {

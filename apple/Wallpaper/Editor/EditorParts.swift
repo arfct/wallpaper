@@ -76,23 +76,21 @@ struct AmountSlider: View {
     }
 }
 
-/// An effect's kind, which opens the menu of them, with `more` under them.
-struct KindMenu<Kind: Hashable, More: View>: View {
+/// An effect's kind, which opens the menu of them.
+struct KindMenu<Kind: Hashable>: View {
     let name: String
     @Binding var kind: Kind
     let all: [Kind]
     let label: (Kind) -> String
-    let more: More
 
-    init(_ name: String, _ kind: Binding<Kind>, _ all: [Kind], _ label: @escaping (Kind) -> String, @ViewBuilder more: () -> More = { EmptyView() }) {
-        (self.name, _kind, self.all, self.label, self.more) = (name, kind, all, label, more())
+    init(_ name: String, _ kind: Binding<Kind>, _ all: [Kind], _ label: @escaping (Kind) -> String) {
+        (self.name, _kind, self.all, self.label) = (name, kind, all, label)
     }
 
     var body: some View {
         Menu {
             Picker(name, selection: $kind) { ForEach(all, id: \.self) { Text(label($0)) } }
                 .pickerStyle(.inline).labelsHidden()
-            more
         } label: {
             HStack(spacing: 5) {
                 Text(label(kind))

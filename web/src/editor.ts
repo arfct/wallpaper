@@ -144,13 +144,6 @@ export class Editor {
     this.spec = { ...this.spec, bias: whole(clamp(bias, BIAS_MIN, BIAS_MAX)) };
   }
 
-  /** Moves the middle color as its slider does. Auto becomes the three colors it was made of. */
-  slide(bias: number) {
-    if (!this.spec.gradient) return;
-    this.spec = chosen(this.spec);
-    this.moveBias(bias);
-  }
-
   removeMiddle() {
     this.spec = { ...this.spec, mid: undefined, bias: 0.5 };
     this.choose('bottom');

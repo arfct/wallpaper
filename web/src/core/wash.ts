@@ -23,25 +23,31 @@ import {
   vivid,
 } from './color';
 
-/** Each blend by the key a wallpaper is kept with, and the strength it starts at. Tint's and Overlay's keys are older than their labels. */
+/** Each blend by the key a wallpaper is kept with, and the strength it starts at. The keys are older than the labels: `tint` is Fade, and `color` is Tint. The shader numbers them in this order. */
 export const BLENDS = {
   none: { label: 'None', amount: 0 },
-  tint: { label: 'Blend', amount: 0.45 },
-  duotone: { label: 'Duotone', amount: 1 },
-  multiply: { label: 'Multiply', amount: 0.85 },
-  screen: { label: 'Screen', amount: 0.7 },
-  'photo-soft-light': { label: 'Soft light', amount: 1 },
-  overlay: { label: 'Hard light', amount: 0.85 },
-  color: { label: 'Color', amount: 0.85 },
+  tint: { label: 'Fade', amount: 0.5 },
+  duotone: { label: 'Recolor', amount: 1 },
+  multiply: { label: 'Darken', amount: 1 },
+  screen: { label: 'Lighten', amount: 1 },
+  'photo-soft-light': { label: 'Soft', amount: 1 },
+  overlay: { label: 'Bold', amount: 1 },
+  color: { label: 'Tint', amount: 1 },
   'soft-light': { label: 'Soft overlay', amount: 1 },
 } as const;
 
 export type Blend = keyof typeof BLENDS;
 export const isBlend = (key: string): key is Blend => Object.hasOwn(BLENDS, key);
 /** The blends offered, in the menu's order. None and Soft overlay are read and not offered. */
-export const OFFERED = (Object.keys(BLENDS) as Blend[]).filter(
-  (b) => b !== 'none' && b !== 'soft-light',
-);
+export const OFFERED: readonly Blend[] = [
+  'duotone',
+  'multiply',
+  'screen',
+  'photo-soft-light',
+  'overlay',
+  'color',
+  'tint',
+];
 
 export const SATURATION_MAX = 2;
 

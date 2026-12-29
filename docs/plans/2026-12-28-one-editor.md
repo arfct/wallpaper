@@ -11,7 +11,6 @@ Each slider has its value beside it, as a whole percentage in digits of one widt
 | Photo strength, texture depth, highlight strength | 0 to 100% | 0, 25, 50, 75, 100 |
 | Texture size | 50 to 200% | 50, 100, 150, 200 |
 | Curve amount | -100 to 100% | -100, -50, 0, 50, 100 |
-| Middle color position | 25 to 75% | 25, 50, 75 |
 
 - A negative curve is concave, and is shown with a minus. A screen reader says "50% concave".
 - Only a finger or pointer on a slider snaps. A keyboard or screen reader moves by whole steps, and a drag on the preview doesn't snap.
@@ -28,6 +27,9 @@ Each slider has its value beside it, as a whole percentage in digits of one widt
 ## The editor
 
 - The wallpaper is drawn small in the display's shape and corners, on black. Under it are a row for the selected effect and the effects: Color, Image, Texture, Bend, Lighting. An effect that is off is dimmed, and choosing it adds it. The minus on its row takes it off.
+- Color's row has the kind of gradient, Swap and Random. The middle color is moved by its dot on the preview, and has no slider. With a photo there is a second row, the blend and its strength, because the blend is how the colors lie over the photo. A blend starts at 100%, and Fade at 50% (Nicholas, 2026-12-29).
+- The blends are named for what they do, in this order: Recolor (was Duotone), Darken (Multiply), Lighten (Screen), Soft (Soft light), Bold (Hard light), Tint (Color) and Fade (Blend). Their keys in a kept wallpaper don't change, so `tint` is Fade and `color` is Tint.
+- Image's row chooses the photo: a button for each place one can come from (Photos and Files on the iPhone and Mac, the camera too on Android, one button on the web), and the minus.
 - On the preview, the colors have their dots and the picker beside them. With an effect selected, a drag or pinch changes it: a texture's size, a curve's bend, where the light is, the photo's place and size.
 - A button fills the display with the preview, with the controls on a sheet over it.
 

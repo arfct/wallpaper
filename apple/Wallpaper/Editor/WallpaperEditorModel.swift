@@ -250,13 +250,6 @@ final class WallpaperEditorModel {
         spec.bias = min(max(bias, ColorWallpaper.biasRange.lowerBound), ColorWallpaper.biasRange.upperBound)
     }
 
-    /// Moves the middle color as the phone's slider does. Auto becomes the three colors it was made of.
-    func slide(bias: Double) {
-        guard spec.gradient else { return }
-        spec = spec.chosen
-        move(bias: bias)
-    }
-
     func removeMiddle() {
         spec.mid = nil
         spec.bias = 0.5

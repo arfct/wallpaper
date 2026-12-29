@@ -84,8 +84,13 @@ class PhotoWashTest {
             assertTrue(PhotoWash.separable(Blend.PhotoSoftLight, 1f, c) > c)
             assertTrue(PhotoWash.separable(Blend.PhotoSoftLight, 0f, c) < c)
         }
-        assertEquals("Hard light", Blend.Overlay.label)
-        assertEquals("Soft light", Blend.PhotoSoftLight.label)
+        assertEquals("Bold", Blend.Overlay.label)
+        assertEquals("Soft", Blend.PhotoSoftLight.label)
+    }
+
+    @Test
+    fun aBlendStartsWholeAndFadeAtHalf() {
+        for (blend in Blend.entries - Blend.None) assertEquals(if (blend == Blend.Tint) 0.5 else 1.0, blend.amount, 0.0)
     }
 
     @Test

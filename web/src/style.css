@@ -221,8 +221,17 @@
   .row {
     @apply flex h-11 items-center gap-2;
 
-    > :first-child {
+    > :first-child:not(.choice) {
       @apply w-(--name) flex-none truncate;
+    }
+  }
+
+  /* A button with its name beside its picture. */
+  .choice {
+    @apply flex h-9 flex-none items-center gap-2 rounded-full bg-white/22 pr-4 pl-3 hover:bg-white/30;
+
+    svg {
+      @apply w-5;
     }
   }
 

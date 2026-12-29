@@ -29,22 +29,22 @@ import kotlin.math.sqrt
  * does, so a smooth wash has no bands.
  */
 object PhotoWash {
-    /** A way of laying the color over the photo, with the [amount] it starts at when chosen. */
+    /** A way of laying the color over the photo, with the [amount] it starts at when chosen. The names and keys are older than the labels: Tint is shown as Fade, and Color as Tint. */
     enum class Blend(val key: String, val label: String, val amount: Double) {
         /** No blend: the photo, with only its [Wash.saturation]. The sheet no longer offers it; a wallpaper kept with it still reads. */
         None("none", "None", 0.0),
-        /** CSS normal blending, the color over the photo at the strength; shown as Blend, its key Tint's as it was. */
-        Tint("tint", "Blend", 0.45),
-        Multiply("multiply", "Multiply", 0.85),
-        Screen("screen", "Screen", 0.7),
+        /** CSS normal blending, the color over the photo at the strength; shown as Fade, its key Tint's as it was. */
+        Tint("tint", "Fade", 0.5),
+        Multiply("multiply", "Darken", 1.0),
+        Screen("screen", "Lighten", 1.0),
         /** The photo soft-lighting the gradient: the gradient's colors, lit and shaded by the photo. */
-        PhotoSoftLight("photo-soft-light", "Soft light", 1.0),
+        PhotoSoftLight("photo-soft-light", "Soft", 1.0),
         /** The photo hard-lighting the gradient; the same as the gradient overlaid on the photo. Its key is Overlay's, as it was. */
-        Overlay("overlay", "Hard light", 0.85),
+        Overlay("overlay", "Bold", 1.0),
         /** The gradient soft-lighting the photo: the photo, tinted gently. The sheet no longer offers it; a wallpaper kept with it still reads. */
         SoftLight("soft-light", "Soft overlay", 1.0),
-        Color("color", "Color", 0.85),
-        Duotone("duotone", "Duotone", 1.0),
+        Color("color", "Tint", 1.0),
+        Duotone("duotone", "Recolor", 1.0),
     }
 
     /** The least and most [Wash.saturation]. */
