@@ -35,6 +35,8 @@ Android keeps its live wallpaper, tilt-lighting and parallax. Its check sets the
 
 The web keeps Download and the picture's size, which the preview takes its shape from. On a wide window the controls are centered under the preview.
 
+The Mac's window has the web's wide layout, with the iPhone's preview and controls. Its check opens System Settings, since a change is on the desktop as soon as it is made. A sun button has Light and Dark, and Motion is a sixth effect, because only the Mac's wallpaper moves.
+
 ## Where the light and photo are
 
 Android and the web can't move either yet, so their kits get the iPhone's: `Spec.light` with `Lamp` in `WallpaperTexture.swift`, and `Place` in `WallpaperPicture.swift`. A wallpaper with neither draws as it does now, and the fixtures that exist don't change.

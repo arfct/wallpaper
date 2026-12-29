@@ -46,16 +46,14 @@ final class Updates: NSObject, SPUUpdaterDelegate {
     }
 }
 
-/// The updates' settings. The app has no Dock icon and so no menu bar of its own to hold them.
-struct UpdatesMenu: View {
+/// The updates' settings, in a menu. The app has no Dock icon and so no menu bar of its own to hold them.
+struct UpdatesItems: View {
     @Bindable private var updates = Updates.shared
 
     var body: some View {
         if let version = updates.version {
-            IconMenu("Updates", symbol: "arrow.trianglehead.2.clockwise") {
-                Section("Version \(version)") {
-                    Button("Check for Updates…") { updates.checkNow() }
-                }
+            Section("Version \(version)") {
+                Button("Check for Updates…") { updates.checkNow() }
                 Toggle("Check for Updates Automatically", isOn: $updates.checks)
                 Toggle("Install Updates Automatically", isOn: $updates.installs).disabled(!updates.checks)
                 Toggle("Beta Updates", isOn: $updates.beta)

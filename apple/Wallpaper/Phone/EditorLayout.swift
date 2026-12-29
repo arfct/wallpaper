@@ -51,7 +51,6 @@ struct DisplayReader: UIViewRepresentable {
 /// Where the editor's parts are. On a phone the preview is at the left and the
 /// controls run from its left edge to the buttons' right; on a wider display both are centered.
 struct EditorLayout {
-    static let button: CGFloat = 48
     /// How far the sheet of glass under the controls is from the display's edges, on a full preview.
     static let margin: CGFloat = 12
     /// The least radius of the sheet's corners. At a fold's hinge the display's are nearly square, and so are these.
@@ -80,7 +79,7 @@ struct EditorLayout {
         let foot = size.height - height - (full ? Self.margin + 16 : 28)
         let shown = full ? size : Screens.previewed(other, in: size)
         // Room for the buttons at the right, and as much at the left where the preview is centered.
-        let room = wide ? size.width - 2 * (edge + Self.button + 20) : size.width - side - edge - Self.button - 16
+        let room = wide ? size.width - 2 * (edge + RoundLabel.size + 20) : size.width - side - edge - RoundLabel.size - 16
         let scale = full ? 1 : min((foot - 20 - top) / shown.height, room / shown.width)
         let drawn = CGSize(width: shown.width * scale, height: shown.height * scale)
         // One on its side over an upright window is halfway down the room for it.
@@ -95,7 +94,7 @@ struct EditorLayout {
         shape = UnevenRoundedRectangle(cornerRadii: .init(topLeading: r.topLeading * scale, bottomLeading: r.bottomLeading * scale,
                                                           bottomTrailing: r.bottomTrailing * scale, topTrailing: r.topTrailing * scale), style: .continuous)
         // A safe area at the right alone is a fold's, with its camera at the top.
-        buttons = CGPoint(x: size.width - edge - Self.button, y: insets.right > insets.left ? max(top, 87) : top)
+        buttons = CGPoint(x: size.width - edge - RoundLabel.size, y: insets.right > insets.left ? max(top, 87) : top)
         let width = wide ? min(440, size.width - 2 * side) : size.width - (full ? 2 * (Self.margin + 20) : side + edge)
         controls = CGRect(x: wide ? (size.width - width) / 2 : full ? Self.margin + 20 : side, y: foot, width: width, height: height)
         least = wide ? 28 : 8

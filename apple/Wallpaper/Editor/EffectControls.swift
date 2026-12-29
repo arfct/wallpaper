@@ -11,6 +11,12 @@ struct EffectControls: View {
     @Binding var choosingFile: Bool
     @Binding var choosingPhoto: Bool
 
+    /// Those after the photo. Only the Mac's wallpaper moves.
+    #if os(macOS)
+    private static let offered: [Effect] = [.texture, .curve, .highlight, .motion]
+    #else
+    private static let offered: [Effect] = [.texture, .curve, .highlight]
+    #endif
     private static let row: CGFloat = 44
     private static let gap: CGFloat = 12
     private static let effects: CGFloat = 60
@@ -24,7 +30,7 @@ struct EffectControls: View {
                 button(nil)
                 Spacer(minLength: 0)
                 photo
-                ForEach([Effect.texture, .curve, .highlight], id: \.self) { effect in
+                ForEach(Self.offered, id: \.self) { effect in
                     Spacer(minLength: 0)
                     button(effect)
                 }
@@ -59,6 +65,11 @@ struct EffectControls: View {
             } end: { remove(.curve) }
         case .highlight:
             row(AmountSlider("Highlight strength", $model.reflect, in: 0...1)) { Text("Highlight") } end: { remove(.highlight) }
+        case .motion:
+            let seconds = Int(model.seconds.rounded())
+            row(AmountSlider("Duration", $model.seconds, in: WallpaperStore.secondsRange, stops: [30, 60, 90, 120, 150], step: 1, shows: "\(seconds) s", says: "\(seconds) seconds")) {
+                KindMenu("Motion", $model.motion, WallpaperStore.Motion.allCases.filter { $0 != .still }, \.label)
+            } end: { remove(.motion) }
         }
     }
 
@@ -75,6 +86,7 @@ struct EffectControls: View {
     private func icon(_ name: String, _ symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: symbol).font(.system(size: 19)).frame(width: 44, height: 44).contentShape(Rectangle()) }
             .buttonStyle(.plain)
+            .help(name)
             .accessibilityLabel(name)
     }
 
@@ -96,7 +108,7 @@ struct EffectControls: View {
             button(.photo)
         } else {
             Menu { sources } label: { EffectLabel(effect: .photo, selected: false, on: false) }
-                .buttonStyle(.plain)
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
                 .accessibilityLabel(Effect.photo.title)
         }
     }
@@ -108,8 +120,8 @@ struct EffectControls: View {
             selected = effect
         } label: { EffectLabel(effect: effect, selected: selected == effect, on: effect.map(model.has) ?? true) }
             .buttonStyle(.plain)
-            // Light shows only on a slope.
-            .disabled(effect == .highlight && !model.lights && !model.has(.highlight))
+            // Light shows only on a slope, and a photo stays still.
+            .disabled(effect == .highlight && !model.lights && !model.has(.highlight) || effect == .motion && model.has(.photo))
             .accessibilityLabel(effect?.title ?? "Color")
             .accessibilityValue(effect.map { model.has($0) ? "On" : "Off" } ?? "")
             .accessibilityAddTraits(selected == effect ? .isSelected : [])
@@ -117,13 +129,23 @@ struct EffectControls: View {
 }
 
 private extension WallpaperEditorModel.Effect {
-    /// What the phone calls it.
     var title: String {
         switch self {
         case .curve: "Bend"
         case .photo: "Image"
         case .texture: "Texture"
         case .highlight: "Lighting"
+        case .motion: "Motion"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .curve: "pano"
+        case .photo: "photo"
+        case .texture: "checkerboard.rectangle"
+        case .highlight: "lightbulb"
+        case .motion: "wind"
         }
     }
 }

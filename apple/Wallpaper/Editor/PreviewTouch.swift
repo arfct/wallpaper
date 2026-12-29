@@ -1,7 +1,7 @@
 import SwiftUI
 import WallpaperKit
 
-/// Changes the effect selected with a finger or two on the preview: a texture's
+/// Changes the effect selected by a drag or pinch on the preview: a texture's
 /// size, a curve's bend, where the light is, and the photo's place and size.
 struct PreviewTouch: View {
     let model: WallpaperEditorModel
@@ -90,6 +90,7 @@ struct PreviewTouch: View {
             model.lamp = SIMD2(at.x / picture.width, at.y / picture.height)
         case .photo:
             model.move(photoFrom: drag.place, by: moved, in: picture)
+        case .motion: break
         }
     }
 
@@ -113,7 +114,7 @@ private struct Spoken: ViewModifier {
     func body(content: Content) -> some View {
         let element = content.accessibilityElement()
         switch effect {
-        case .texture, .curve:
+        case .texture, .curve, .motion:
             element.accessibilityLabel("Preview")
         case .highlight:
             element.accessibilityLabel("Light")
