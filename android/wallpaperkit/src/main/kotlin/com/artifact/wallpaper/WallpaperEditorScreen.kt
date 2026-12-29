@@ -252,7 +252,7 @@ private fun Buttons(editor: WallpaperEditor, model: EditorModel, modifier: Modif
             MotionItems()
             if (about != null) DropdownMenuItem({ Text("About") }, { open = false; telling = true }, Modifier.testTag("editor-about"))
         }
-        if (telling && about != null) AboutSheet(about) { telling = false }
+        if (telling) about?.invoke { telling = false }
     }
 }
 

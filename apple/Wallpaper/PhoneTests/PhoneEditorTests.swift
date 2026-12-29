@@ -48,7 +48,7 @@ final class PhoneEditorTests: XCTestCase {
         app.buttons["About"].tap()
         let policy = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Privacy Policy'")).firstMatch
         XCTAssert(policy.waitForExistence(timeout: 3))
-        XCTAssert(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Version '")).firstMatch.exists)
+        XCTAssert(app.staticTexts.matching(NSPredicate(format: "label MATCHES 'Version [0-9.]+ · Build [0-9]+'")).firstMatch.exists)
         sleep(1)
         shoot("2 about")
         policy.tap()

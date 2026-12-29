@@ -13,6 +13,7 @@ settings:
 packages:
   Sparkle: {url: "https://github.com/sparkle-project/Sparkle", exactVersion: 2.10.1}
   WallpaperKit: {path: ../WallpaperKit}
+  AboutKit: {path: ../AboutKit}
 targets:
   ArtifactWallpaper:
     type: application
@@ -96,6 +97,7 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
     dependencies:
+      - {package: AboutKit}
       - {package: WallpaperKit, product: WallpaperKit}
   WallpaperPhoneTests:
     type: bundle.ui-testing

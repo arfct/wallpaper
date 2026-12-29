@@ -75,7 +75,8 @@ Tell us what goes wrong: support@artifact.com
 Collects no data. Shares no data. The evidence, in this repo:
 
 - `android/app/src/main/AndroidManifest.xml` declares no `uses-permission`. The merged release manifest (`./gradlew :app:processReleaseMainManifest`) has no `android.permission.INTERNET`; its only permission is `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`, which androidx.core defines for the app itself.
-- The dependencies are `wallpaper-core`, `wallpaperkit` and the androidx Compose and Activity libraries (`android/gradle/libs.versions.toml`). There is no ads, analytics or crash reporting library, and no Google Play services.
+- The dependencies are `wallpaper-core`, `wallpaperkit`, `aboutkit`, the androidx Compose and Activity libraries, and Google's Play In-App Updates library (`android/gradle/libs.versions.toml`). There is no ads, analytics or crash reporting library.
+- Opening About has the Play Store app check for a newer build. Google [says](https://developer.android.com/guide/playcore/in-app-updates#data-safety) that Play then collects device metadata, the app's version and its installed modules, encrypted and not shared, and leaves it to the developer how to answer the form. We receive none of it.
 - The Kotlin opens no network connection: there is no URL, socket or HTTP client in `android/`.
 - A photo comes back from Android's photo picker, its file picker or the camera app (`WallpaperPhotoPicker.kt`), so the app sees only the picture chosen and asks for no storage or camera permission.
 - A scaled copy of the photo, at most 3200 pixels on its long side, is kept in the app's files as `wallpaper/picture.png`, with the colors in `wallpaper/color.txt` and the places of the light and the photo in `wallpaper/placed.txt` (`OwnWallpaper.kt`). A camera photo passes through `camera/wallpaper.jpg` in the app's cache.

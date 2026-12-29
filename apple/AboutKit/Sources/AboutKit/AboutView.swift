@@ -1,16 +1,29 @@
 import SwiftUI
 
-/// The app's icon, name and version, and where to read about it, write to us and read the privacy policy, which App Review wants a link to in the app.
-struct AboutView: View {
+/// An app's icon, version and build, as its Info.plist has them, and its links, for a sheet. Share sends the site.
+public struct AboutView: View {
+    private let name: String
+    private let site: URL
+    private let support: String
+    private let privacy: URL
     @Environment(\.dismiss) private var dismiss
 
-    var body: some View {
+    /// `support` is an email address.
+    public init(name: String, site: URL, support: String, privacy: URL) {
+        self.name = name
+        self.site = site
+        self.support = support
+        self.privacy = privacy
+    }
+
+    public var body: some View {
         NavigationStack {
             List {
                 Section {
-                    Link(destination: URL(string: "https://wallpaper.fyi")!) { row("Website", "wallpaper.fyi") }
-                    Link(destination: URL(string: "mailto:support@artifact.com")!) { row("Support", "support@artifact.com") }
-                    Link(destination: URL(string: "https://artifact.com/privacy?Artifact+Wallpaper")!) { row("Privacy Policy") }
+                    Link(destination: site) { row("Website", site.host() ?? "") }
+                    ShareLink(item: site) { row("Share") }
+                    if let mail = URL(string: "mailto:\(support)") { Link(destination: mail) { row("Support", support) } }
+                    Link(destination: privacy) { row("Privacy Policy") }
                 } header: {
                     VStack(spacing: 4) {
                         if let icon = Self.icon {
@@ -19,7 +32,7 @@ struct AboutView: View {
                                 .padding(.bottom, 8)
                                 .accessibilityHidden(true)
                         }
-                        Text("Artifact Wallpaper").font(.title2.bold()).foregroundStyle(Color.primary)
+                        Text(name).font(.title2.bold()).foregroundStyle(Color.primary)
                         Text(Self.version).font(.subheadline).foregroundStyle(Color.secondary)
                     }
                     .textCase(nil)
@@ -39,17 +52,18 @@ struct AboutView: View {
             Spacer()
             Text(value).foregroundStyle(Color.secondary)
         }
+        .contentShape(Rectangle())
     }
 
     private static var version: String {
         let info = Bundle.main.infoDictionary ?? [:]
-        return "Version \(info["CFBundleShortVersionString"] as? String ?? "") (\(info["CFBundleVersion"] as? String ?? ""))"
+        return "Version \(info["CFBundleShortVersionString"] as? String ?? "") · Build \(info["CFBundleVersion"] as? String ?? "")"
     }
 
     /// The home screen's icon, square. The build names its files in the Info.plist.
     private static var icon: UIImage? {
         let icons = Bundle.main.infoDictionary?["CFBundleIcons"] as? [String: Any]
         let primary = icons?["CFBundlePrimaryIcon"] as? [String: Any]
-        return (primary?["CFBundleIconFiles"] as? [String])?.last.flatMap(UIImage.init(named:))
+        return (primary?["CFBundleIconFiles"] as? [String])?.last.flatMap { UIImage(named: $0) }
     }
 }

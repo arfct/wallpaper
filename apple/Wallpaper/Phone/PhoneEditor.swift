@@ -1,3 +1,4 @@
+import AboutKit
 import OSLog
 import PhotosUI
 import SwiftUI
@@ -96,7 +97,9 @@ struct PhoneEditor: View {
         }
         .onChange(of: model.photoVersion) { if model.has(.photo) { selected = .photo } }
         .sheet(isPresented: $settingUp) { ShortcutSetup { settingUp = false; set() } }
-        .sheet(isPresented: $about) { AboutView() }
+        .sheet(isPresented: $about) {
+            AboutView(name: "Artifact Wallpaper", site: URL(string: "https://wallpaper.fyi")!, support: "support@artifact.com", privacy: URL(string: "https://artifact.com/privacy?Artifact+Wallpaper")!)
+        }
         .onOpenURL { url in
             guard let outcome = WallpaperShortcut.outcome(url) else { return }
             if outcome == .set { shortcutWorks = true } else { Self.log.error("shortcut: \(url.query() ?? "no reason", privacy: .public)") }

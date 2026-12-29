@@ -164,7 +164,7 @@ Every question answered No or None. The app has no web view, no chat, no ads and
 Published 2026-12-28: **Data Not Collected.** No tracking. The evidence, in this repo:
 
 - `apple/Wallpaper/Phone/PrivacyInfo.xcprivacy` has `NSPrivacyTracking` false, no tracking domains, an empty `NSPrivacyCollectedDataTypes`, and one required-reason API: `UserDefaults`, reason `CA92.1`.
-- The app opens no network connection. `apple/Wallpaper/Phone`, `Editor`, `Shared` and `apple/WallpaperKit/Sources` have no `URLSession`, no `Network` or `WebKit` import and no web view. The links, the shortcut's iCloud link in `PhonePicture.swift` and the three in `AboutView.swift`, are opened by the system when a person taps them.
+- The app opens no network connection. `apple/Wallpaper/Phone`, `Editor`, `Shared`, `apple/AboutKit` and `apple/WallpaperKit/Sources` have no `URLSession`, no `Network` or `WebKit` import and no web view. The links, the shortcut's iCloud link in `PhonePicture.swift` and those in `apple/AboutKit`, are opened by the system when a person taps them.
 - The `WallpaperPhone` target depends on `WallpaperKit` alone (`project.yml`). There is no ads, analytics or crash reporting library. Sparkle belongs to the Mac target.
 - A photo comes from `PhotosPicker` or the Files picker (`PhoneEditor.swift`, `EditorParts.swift`), so the app receives only the item chosen and asks for no read permission.
 - Save to Photos asks for add-only access (`PHPhotoLibrary.requestAuthorization(for: .addOnly)` in `PhonePicture.swift`), with `NSPhotoLibraryAddUsageDescription` in `project.yml`.

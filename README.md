@@ -4,6 +4,7 @@ Wallpapers made of color, gradients, textures they light, and washed photos, for
 
 - `android/wallpaper-core`: the colors, washes and motion, in plain Kotlin.
 - `android/wallpaperkit`: the live wallpaper, what it keeps, and what edits it: a full-screen editor and a sheet.
+- `android/aboutkit`, `apple/AboutKit`: the About screen, for any of our apps ([About](#about)).
 - `android/app`: the standalone Android app, `com.artifact.wallpaper`.
 - `apple/WallpaperKit`: the Swift port of the colors, textures and washes.
 - `apple/Wallpaper`: the Mac app and its wallpaper extension, and the iPhone and iPad app ([README](apple/Wallpaper/README.md)).
@@ -49,6 +50,13 @@ Curve and Highlight (`reflect` on the line) are in `web/src/core/curve.ts` and `
 Random Colors picks one of Sanzo Wada's palettes. `palettes/sanzo-wada.json` is `data/palettes.min.json` from [arfct/sanzo-wada-colors](https://github.com/arfct/sanzo-wada-colors) at `573f0a7`, unedited, with its `NOTICE` beside it. There is a copy in each kit, and the web reads the Kotlin's. To update it, replace both copies and the commit here.
 
 A gradient holds two or three colors, so `WallpaperPalettes` offers the 299 palettes that have two or three and skips the 282 that have more.
+
+## About
+
+`android/aboutkit` and `apple/AboutKit` are the start of an About screen all our apps can have: the icon, the version and build, the website, Share, the support address and the privacy policy, which both stores require a link to inside the app. Neither knows anything about Wallpaper, and an app copies the folder it needs as it is.
+
+- **Android:** include `:aboutkit`, with `play-app-update` in the version catalog, and compose `AboutSheet(AboutLinks(site, support, privacy), onDismiss)`. Each time it opens, it asks Google Play for a newer build, and its Google Play row opens the app's page there. An app that isn't on Play passes `play = null`.
+- **iPhone and iPad:** add the package and show `AboutView(name:site:support:privacy:)` in a sheet. It doesn't check the App Store.
 
 ## Embedding
 

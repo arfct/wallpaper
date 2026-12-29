@@ -17,6 +17,8 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.artifact.about.AboutLinks
+import com.artifact.about.AboutSheet
 import com.artifact.wallpaper.OwnWallpaper
 import com.artifact.wallpaper.OwnWallpaperService
 import com.artifact.wallpaper.WallpaperEditor
@@ -29,8 +31,8 @@ class WallpaperApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        val about = OwnWallpaper.About("https://wallpaper.fyi", "support@artifact.com", "https://artifact.com/privacy?Artifact+Wallpaper")
-        OwnWallpaper.install(OwnWallpaper.Host(LiveWallpaper::class.java, files = "$packageName.files", debug = BuildConfig.DEBUG, about = about))
+        val about = AboutLinks("https://wallpaper.fyi", "support@artifact.com", "https://artifact.com/privacy?Artifact+Wallpaper")
+        OwnWallpaper.install(OwnWallpaper.Host(LiveWallpaper::class.java, files = "$packageName.files", debug = BuildConfig.DEBUG, about = { AboutSheet(about, it) }))
     }
 }
 
