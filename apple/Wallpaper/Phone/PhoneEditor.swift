@@ -22,12 +22,11 @@ struct PhoneEditor: View {
     @State private var choosingFile = false
     @State private var choosingPhoto = false
     @State private var item: PhotosPickerItem?
-    @State private var settingUp = false
+    /// Whether the shortcut turned out not to be there, so is offered.
+    @State private var missing = false
     @State private var about = false
     @State private var notice: String?
     @State private var working = false
-    /// Whether the shortcut has run to its end once, so is known to be there.
-    @AppStorage("shortcutWorks") private var shortcutWorks = false
     @Environment(\.displayScale) private var scale
     @Environment(\.openURL) private var openURL
 
@@ -96,14 +95,26 @@ struct PhoneEditor: View {
             }
         }
         .onChange(of: model.photoVersion) { if model.has(.photo) { selected = .photo } }
-        .sheet(isPresented: $settingUp) { ShortcutSetup { settingUp = false; set() } }
+        .alert("Add the Set Wallpaper Shortcut", isPresented: $missing) {
+            Button("Add Shortcut") { openURL(WallpaperShortcut.link) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("iOS lets only Shortcuts set the wallpaper. Add the shortcut once, then come back and tap Set Wallpaper.")
+        }
         .sheet(isPresented: $about) {
             AboutView(name: "Artifact Wallpaper", site: URL(string: "https://wallpaper.fyi")!, support: "support@artifact.com", privacy: URL(string: "https://artifact.com/privacy?Artifact+Wallpaper")!, appStoreID: 6853150773)
         }
         .onOpenURL { url in
-            guard let outcome = WallpaperShortcut.outcome(url) else { return }
-            if outcome == .set { shortcutWorks = true } else { Self.log.error("shortcut: \(url.query() ?? "no reason", privacy: .public)") }
-            tell(outcome == .set ? "Wallpaper set" : "The wallpaper wasn't set. Check that the Set Wallpaper shortcut is added and that your current wallpaper is an ordinary photo.")
+            switch WallpaperShortcut.outcome(url) {
+            case .set: tell("Wallpaper set")
+            case .missing:
+                open = true
+                missing = true
+            case .failed:
+                Self.log.error("shortcut: \(url.query() ?? "no reason", privacy: .public)")
+                tell("The wallpaper wasn't set. Shortcuts can only replace an ordinary photo, not Photo Shuffle, Weather, Astronomy, Color or Emoji.")
+            case nil: break
+            }
         }
     }
 
@@ -154,10 +165,13 @@ struct PhoneEditor: View {
         VStack(spacing: 12) {
             Button { open = false } label: { RoundLabel(symbol: "xmark") }
                 .accessibilityLabel("Close")
-            Button { if shortcutWorks { set() } else { settingUp = true } } label: { RoundLabel(symbol: "checkmark", tint: .blue) }
+            Button { set() } label: { RoundLabel(symbol: "checkmark", tint: .blue) }
                 .accessibilityLabel("Set Wallpaper")
                 // The checkmark symbol says it is selected.
                 .accessibilityRemoveTraits(.isSelected)
+                .disabled(working)
+            Button { save() } label: { RoundLabel(symbol: "square.and.arrow.down") }
+                .accessibilityLabel("Save to Photos")
                 .disabled(working)
             if let next = other ? Screens.current(display.size) : Screens.other(display.size) {
                 Button {
@@ -173,8 +187,6 @@ struct PhoneEditor: View {
             } label: { RoundLabel(symbol: full ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") }
                 .accessibilityLabel(full ? "Inset preview" : "Full screen preview")
             Menu {
-                Button("Save to Photos", systemImage: "square.and.arrow.down") { save() }
-                Button("Set Up Shortcut", systemImage: "square.2.layers.3d") { settingUp = true }
                 Button("About", systemImage: "info.circle") { about = true }
             } label: { RoundLabel(symbol: "ellipsis") }
                 .accessibilityLabel("More")
@@ -237,33 +249,5 @@ private struct RoundLabel: View {
             .frame(width: EditorLayout.button, height: EditorLayout.button)
             .contentShape(Circle())
             .glassEffect(.regular.tint(tint).interactive(), in: .circle)
-    }
-}
-
-/// How to add the shortcut that sets the wallpaper.
-private struct ShortcutSetup: View {
-    let set: () -> Void
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    Text("Tap Add Shortcut, then tap Add Shortcut again in Shortcuts.")
-                    Link(destination: WallpaperShortcut.link) { Label("Add Shortcut", systemImage: "square.2.layers.3d") }
-                } header: {
-                    Text("iOS doesn't let an app set the wallpaper. A shortcut can, so Artifact Wallpaper comes with one.")
-                        .font(.body).foregroundStyle(.primary).textCase(nil).padding(.bottom, 12)
-                }
-                Section { Text("Check that your current wallpaper is an ordinary photo. Shortcuts can't replace Photo Shuffle, Weather, Astronomy, Color or Emoji wallpapers.") }
-                Section {
-                    Text("Tap Set Wallpaper to replace the wallpaper on your Lock Screen and Home Screen; iOS asks for permission the first time.")
-                    Button("Set Wallpaper", systemImage: "photo.on.rectangle", action: set)
-                }
-            }
-            .navigationTitle("Set Up the Shortcut")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } }
-        }
     }
 }

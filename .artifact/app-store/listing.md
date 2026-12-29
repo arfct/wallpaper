@@ -55,11 +55,11 @@ Two more buttons sit beside the preview. One fills the screen with the preview. 
 
 GETTING IT ONTO YOUR SCREEN
 
-• Set Wallpaper is the blue check mark. The first time, it shows how to add a shortcut named Set Wallpaper: tap Add Shortcut, then Add Shortcut again in Shortcuts. Then tap Set Wallpaper. The shortcut replaces the wallpaper on your Lock Screen and Home Screen, and iOS asks for permission the first time. Once it has worked, the check mark runs it without the instructions.
+• Set Wallpaper is the blue check mark. It runs a shortcut named Set Wallpaper. If you don't have the shortcut yet, the app offers it: tap Add Shortcut, then Add Shortcut again in Shortcuts, then come back and tap Set Wallpaper. The shortcut replaces the wallpaper on your Lock Screen and Home Screen, and iOS asks for permission the first time.
 
 • The shortcut works only if your current wallpaper is an ordinary photo. Shortcuts can't replace Photo Shuffle, Weather, Astronomy, Color or Emoji wallpapers. If yours is one of those, use Save to Photos.
 
-• Save to Photos is under the three-dot button. It adds the picture to your library. Open it in Photos, tap Share, then tap Use as Wallpaper.
+• Save to Photos is the button under the check mark. It adds the picture to your library. Open it in Photos, tap Share, then tap Use as Wallpaper.
 
 The picture is made at the pixel size of your screen. On an iPhone Duo it is made for the inner screen, the outer screen shows the middle of it, and a button previews the screen the app isn't on.
 
@@ -94,7 +94,7 @@ HOW TO REACH EACH FEATURE
 4. Bend: tap Bend. The row has a menu (Vertical, Horizontal, Spherical, Pillow) and an amount slider. Drag on the preview to bend.
 5. Lighting: available once there is a Texture or a Bend. Drag on the preview to move the light. The row has a strength slider.
 6. The minus at the end of a row removes that effect.
-7. Buttons beside the preview, top to bottom: Close (X) shows the wallpaper alone, and a tap brings the editor back; Set Wallpaper (blue check mark); on a device with two screens only, a button that previews the other screen; Full screen preview; More (three dots), which has Save to Photos, Set Up Shortcut and About. About has the version and the privacy policy link.
+7. Buttons beside the preview, top to bottom: Close (X) shows the wallpaper alone, and a tap brings the editor back; Set Wallpaper (blue check mark); Save to Photos; on a device with two screens only, a button that previews the other screen; Full screen preview; More (three dots), which has About. About has the version and the privacy policy link.
 
 SET WALLPAPER
 iOS has no API for an app to set the wallpaper, and the app doesn't try to. It uses only public API:
@@ -102,12 +102,12 @@ iOS has no API for an app to set the wallpaper, and the app doesn't try to. It u
 - The person adds a shortcut named Set Wallpaper, once. The app's Add Shortcut button opens an iCloud link, which opens Shortcuts at its Add Shortcut screen. The shortcut has two actions: the app's Make Wallpaper, then Apple's Set Wallpaper Photo, for the Lock Screen and the Home Screen.
 - The check mark opens the public shortcuts://x-callback-url/run-shortcut URL with that shortcut's name. Shortcuts runs it, asks the person for permission the first time, and returns to the app through the app's own URL scheme (artifactwallpaper://set or artifactwallpaper://failed). The app then shows "Wallpaper set", or says it wasn't set and what to check.
 
-To test it: tap the check mark, tap Add Shortcut, tap Add Shortcut again in Shortcuts, return to the app and tap Set Wallpaper. Until the shortcut has succeeded once, the check mark shows these instructions; after that it runs the shortcut directly.
+To test it: tap the check mark. When Shortcuts reports that the shortcut isn't there, the app shows an alert. Tap Add Shortcut, tap Add Shortcut again in Shortcuts, return to the app and tap Set Wallpaper.
 
 One limit, which is Apple's: the Set Wallpaper Photo action fails unless the device's current wallpaper is an ordinary photo. It can't replace Photo Shuffle, Weather, Astronomy, Color or Emoji wallpapers. Please set a photo as the wallpaper in Settings before testing.
 
 SAVE TO PHOTOS
-More > Save to Photos asks for add-only access to the photo library (NSPhotoLibraryAddUsageDescription), and only at that moment. The app never asks to read the library. It adds one PNG, which Photos can set with Share > Use as Wallpaper. This path needs no shortcut.
+The Save to Photos button asks for add-only access to the photo library (NSPhotoLibraryAddUsageDescription), and only at that moment. The app never asks to read the library. It adds one PNG, which Photos can set with Share > Use as Wallpaper. This path needs no shortcut.
 
 PHOTOS AND FILES
 A photo comes from the system photo picker or the Files picker, so the app receives only the item chosen and asks for no permission. A copy is kept in the app's container until the photo is removed.
@@ -169,7 +169,7 @@ Published 2026-12-28: **Data Not Collected.** No tracking. The evidence, in this
 - A photo comes from `PhotosPicker` or the Files picker (`PhoneEditor.swift`, `EditorParts.swift`), so the app receives only the item chosen and asks for no read permission.
 - Save to Photos asks for add-only access (`PHPhotoLibrary.requestAuthorization(for: .addOnly)` in `PhonePicture.swift`), with `NSPhotoLibraryAddUsageDescription` in `project.yml`.
 - The wallpaper's settings and a copy of the chosen photo are in the app's Application Support folder, as `wallpaper/settings.json` and `wallpaper/photo` (`Shared/WallpaperStore.swift`). Removing the photo from the wallpaper deletes the copy.
-- `UserDefaults` holds the display's size, the screens of a device with two, and whether the shortcut has worked (`PhonePicture.swift`, `Screens.swift`, `PhoneEditor.swift`).
+- `UserDefaults` holds the display's size and the screens of a device with two (`PhonePicture.swift`, `Screens.swift`).
 - Errors are written to the device's own log with `OSLog`.
 - iOS's own backup may copy the app's files into the owner's iCloud account. That is iOS's backup and not collection by the app.
 

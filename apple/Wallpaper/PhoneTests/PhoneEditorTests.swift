@@ -25,17 +25,23 @@ final class PhoneEditorTests: XCTestCase {
         app.buttons["Show controls"].tap()
         XCTAssert(app.buttons["Set Wallpaper"].waitForExistence(timeout: 3))
 
-        app.buttons["More"].tap()
         app.buttons["Save to Photos"].tap()
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"].firstMatch
         if allow.waitForExistence(timeout: 5) { allow.tap() }
         XCTAssert(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Saved to Photos'")).firstMatch.waitForExistence(timeout: 20))
         shoot("4 saved")
 
-        app.buttons["More"].tap()
-        app.buttons["Set Up Shortcut"].tap()
-        XCTAssert(app.links["Add Shortcut"].waitForExistence(timeout: 3))
-        shoot("5 setup")
+    }
+
+    /// Set runs the shortcut, and offers it when it isn't there. Needs a simulator without it.
+    @MainActor func testSetOffersAMissingShortcut() {
+        let app = start()
+        app.buttons["Set Wallpaper"].tap()
+        XCTAssert(app.alerts.buttons["Add Shortcut"].waitForExistence(timeout: 20))
+        sleep(1)
+        shoot("1 missing")
+        app.alerts.buttons["Add Shortcut"].tap()
+        XCTAssert(XCUIApplication(bundleIdentifier: "com.apple.shortcuts").wait(for: .runningForeground, timeout: 15))
     }
 
     /// About has the version and the links, and Privacy Policy opens in the browser.
