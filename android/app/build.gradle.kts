@@ -52,6 +52,7 @@ android {
 
 dependencies {
     implementation(project(":wallpaperkit"))
+    implementation(project(":aboutkit"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.ui)

@@ -10,6 +10,7 @@ import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.util.Log
+import androidx.compose.runtime.Composable
 import java.io.File
 import com.artifact.wallpaper.core.ColorWallpaper
 import com.artifact.wallpaper.core.PhotoPlace
@@ -52,8 +53,8 @@ object OwnWallpaper {
      * [prefs] is the preferences file the motion switches are kept in, and
      * [files] the authority of a FileProvider with a `camera/` cache path, or
      * null to leave Camera out of the sheet. [still] is true where nothing
-     * should move, such as an e-ink screen. [privacy] is the address of the
-     * app's privacy policy, for the editor's More menu, or null to leave it
+     * should move, such as an e-ink screen. [about] is what the More menu's
+     * About shows until it calls what it is given, or null to leave About
      * out. [debug] turns on the log.
      */
     class Host(
@@ -62,7 +63,7 @@ object OwnWallpaper {
         val files: String? = null,
         val tag: String = "Wallpaper",
         val debug: Boolean = false,
-        val privacy: String? = null,
+        val about: (@Composable (onDismiss: () -> Unit) -> Unit)? = null,
         val still: (Context) -> Boolean = { false },
     )
 

@@ -28,7 +28,7 @@ Made from colors you pick
 Pick two colors for a gradient. Add a texture they light, bend it, or print a photo in them. The check mark sets it as your wallpaper through a shortcut you add once.
 ```
 
-## Description (4000): 3562
+## Description (4000): 3622
 
 ```
 You find a good photo for your Home Screen, set it, and half your app names disappear into it.
@@ -67,7 +67,7 @@ WHAT IT DOESN'T DO
 
 The wallpaper doesn't move. It is a still picture.
 
-There are no accounts, no ads and no analytics, and the app has no networking code of its own. It has two links: Add Shortcut opens in Shortcuts, and Privacy Policy opens in your browser.
+There are no accounts, no ads and no analytics, and the app has no networking code of its own. Its links open in other apps: Add Shortcut in Shortcuts, and the website, support address and privacy policy, under About, in your browser and mail app.
 
 It asks for one permission, to add to your photo library, and only when you tap Save to Photos. It can't read your library. You hand it the one photo you choose.
 
@@ -82,7 +82,7 @@ gradient,duotone,texture,background,lock,home,screen,photo,palette,linen,damask,
 
 No spaces after commas. No word repeats the name or the subtitle, and none is another company's trademark.
 
-## App Review notes (4000): 3943
+## App Review notes (4000): 3976
 
 ```
 No account or sign-in. The app opens straight into its editor, and every feature is on that one screen. It runs on iPhone and iPad. The wallpaper it makes is a still picture.
@@ -94,7 +94,7 @@ HOW TO REACH EACH FEATURE
 4. Bend: tap Bend. The row has a menu (Vertical, Horizontal, Spherical, Pillow) and an amount slider. Drag on the preview to bend.
 5. Lighting: available once there is a Texture or a Bend. Drag on the preview to move the light. The row has a strength slider.
 6. The minus at the end of a row removes that effect.
-7. Buttons beside the preview, top to bottom: Close (X) shows the wallpaper alone, and a tap brings the editor back; Set Wallpaper (blue check mark); on a device with two screens only, a button that previews the other screen; Full screen preview; More (three dots), which has Save to Photos, Set Up Shortcut and Privacy Policy.
+7. Buttons beside the preview, top to bottom: Close (X) shows the wallpaper alone, and a tap brings the editor back; Set Wallpaper (blue check mark); on a device with two screens only, a button that previews the other screen; Full screen preview; More (three dots), which has Save to Photos, Set Up Shortcut and About. About has the version and the privacy policy link.
 
 SET WALLPAPER
 iOS has no API for an app to set the wallpaper, and the app doesn't try to. It uses only public API:
@@ -113,7 +113,7 @@ PHOTOS AND FILES
 A photo comes from the system photo picker or the Files picker, so the app receives only the item chosen and asks for no permission. A copy is kept in the app's container until the photo is removed.
 
 NETWORK AND DATA
-The app has no network code of its own: no URLSession, sockets, web views, analytics, ads or third-party SDKs. Its only dependency is our own drawing library. Its two web addresses, the shortcut's iCloud link and the privacy policy, are opened by the system. Nothing is collected. The privacy manifest declares no collected data, no tracking, and UserDefaults with reason CA92.1.
+The app has no network code of its own: no URLSession, sockets, web views, analytics, ads or third-party SDKs. Its only dependency is our own drawing library. Its links, the shortcut's iCloud link and the three under About, are opened by the system. Nothing is collected. The privacy manifest declares no collected data, no tracking, and UserDefaults with reason CA92.1.
 
 THIRD-PARTY CONTENT
 Random Colors uses palettes from Sanzo Wada's A Dictionary of Color Combinations, taken from MIT-licensed data sets.
@@ -164,7 +164,7 @@ Every question answered No or None. The app has no web view, no chat, no ads and
 Published 2026-12-28: **Data Not Collected.** No tracking. The evidence, in this repo:
 
 - `apple/Wallpaper/Phone/PrivacyInfo.xcprivacy` has `NSPrivacyTracking` false, no tracking domains, an empty `NSPrivacyCollectedDataTypes`, and one required-reason API: `UserDefaults`, reason `CA92.1`.
-- The app opens no network connection. `apple/Wallpaper/Phone`, `Editor`, `Shared` and `apple/WallpaperKit/Sources` have no `URLSession`, no `Network` or `WebKit` import and no web view. The two web addresses, the shortcut's iCloud link in `PhonePicture.swift` and the privacy policy in `PhoneEditor.swift`, are opened by the system when a person taps them.
+- The app opens no network connection. `apple/Wallpaper/Phone`, `Editor`, `Shared`, `apple/AboutKit` and `apple/WallpaperKit/Sources` have no `URLSession`, no `Network` or `WebKit` import and no web view. The links, the shortcut's iCloud link in `PhonePicture.swift` and those in `apple/AboutKit`, are opened by the system when a person taps them.
 - The `WallpaperPhone` target depends on `WallpaperKit` alone (`project.yml`). There is no ads, analytics or crash reporting library. Sparkle belongs to the Mac target.
 - A photo comes from `PhotosPicker` or the Files picker (`PhoneEditor.swift`, `EditorParts.swift`), so the app receives only the item chosen and asks for no read permission.
 - Save to Photos asks for add-only access (`PHPhotoLibrary.requestAuthorization(for: .addOnly)` in `PhonePicture.swift`), with `NSPhotoLibraryAddUsageDescription` in `project.yml`.
@@ -194,9 +194,9 @@ The photo is Ansel Adams's The Tetons and the Snake River (1942, public domain, 
 | Name | 19 | 30 |
 | Subtitle | 25 | 30 |
 | Promotional text | 166 | 170 |
-| Description | 3562 | 4000 |
+| Description | 3622 | 4000 |
 | Keywords | 99 | 100 |
-| App Review notes | 3943 | 4000 |
+| App Review notes | 3976 | 4000 |
 
 ## Not verified
 

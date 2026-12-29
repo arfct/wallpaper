@@ -1,0 +1,32 @@
+// AGP 9 has built-in Kotlin; the kotlin-android plugin must not be applied.
+plugins {
+    alias(libs.plugins.android.library)
+    alias(libs.plugins.kotlin.compose)
+}
+
+android {
+    namespace = "com.artifact.about"
+    compileSdk = 37
+
+    defaultConfig {
+        minSdk = 30
+    }
+
+    buildFeatures {
+        compose = true
+    }
+}
+
+kotlin {
+    jvmToolchain(21)
+}
+
+dependencies {
+    // PlayStore's constructor takes its manager.
+    api(libs.play.app.update)
+
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.foundation)
+    implementation(libs.androidx.compose.material3)
+}
