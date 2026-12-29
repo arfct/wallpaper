@@ -18,7 +18,9 @@ struct WallpaperApp: App {
         Window("Artifact Wallpaper", id: "wallpaper") {
             WallpaperEditor(model: WallpaperEditorModel(WallpaperStore.load()), shape: shape)
         }
-        .windowResizability(.contentSize)
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentMinSize)
+        .defaultSize(width: 980, height: 720)
     }
 
     private var shape: CGFloat { NSScreen.main.map { $0.frame.width / $0.frame.height } ?? 1.6 }

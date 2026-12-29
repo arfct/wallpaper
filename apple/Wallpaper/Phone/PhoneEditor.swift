@@ -1,6 +1,5 @@
 import AboutKit
 import OSLog
-import PhotosUI
 import SwiftUI
 import WallpaperKit
 
@@ -21,7 +20,6 @@ struct PhoneEditor: View {
     @State private var display = Display()
     @State private var choosingFile = false
     @State private var choosingPhoto = false
-    @State private var item: PhotosPickerItem?
     /// Whether the shortcut turned out not to be there, so is offered.
     @State private var missing = false
     @State private var about = false
@@ -33,89 +31,64 @@ struct PhoneEditor: View {
     private static let log = Logger(subsystem: "com.artifact.wallpaper", category: "phone")
 
     var body: some View {
-        ZStack(alignment: .top) {
-            // Overlaid, because a part wider than the safe area would widen a stack.
-            DisplayReader(display: $display)
-                .background(.black)
-                .overlay(alignment: .topLeading) {
-                    if !open {
-                        Button { open = true } label: { WholePicture(model: model, kept: model.kept, size: display.size, picture: Screens.picture(covering: display.size, in: display.size)) }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Show controls")
-                    } else if display.size.width > 0 {
-                        ZStack(alignment: .topLeading) { editor(EditorLayout(display, rows: selected == .texture ? 2 : 1, full: full, other: other ? Screens.other(display.size) : nil)) }
-                            .containerShape(UnevenRoundedRectangle(cornerRadii: display.radii, style: .continuous))
-                    }
+        // Overlaid, because a part wider than the safe area would widen a stack.
+        DisplayReader(display: $display)
+            .background(.black)
+            .overlay(alignment: .topLeading) {
+                if !open {
+                    Button { open = true } label: { WholePicture(model: model, kept: model.kept, size: display.size, picture: Screens.picture(covering: display.size, in: display.size)) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Show controls")
+                } else if display.size.width > 0 {
+                    ZStack(alignment: .topLeading) { editor(EditorLayout(display, rows: selected == .texture ? 2 : 1, full: full, other: other ? Screens.other(display.size) : nil)) }
+                        .containerShape(UnevenRoundedRectangle(cornerRadii: display.radii, style: .continuous))
                 }
-                .ignoresSafeArea()
-            if let notice {
-                Text(notice).font(.callout).multilineTextAlignment(.center)
-                    .padding(.horizontal, 18).padding(.vertical, 12)
-                    .glassEffect(.regular, in: .rect(cornerRadius: 22))
-                    .padding(16)
-                    .frame(maxWidth: 480)
-                    .transition(.opacity)
             }
-        }
-        .animation(.snappy, value: selected)
-        .animation(.snappy, value: open)
-        .animation(.snappy, value: picking)
-        .animation(.snappy, value: full)
-        .animation(.snappy, value: other)
-        .preferredColorScheme(.dark)
-        .statusBarHidden()
-        .persistentSystemOverlays(open ? .automatic : .hidden)
-        .onChange(of: display.size) { was, size in
-            let largest = Screens.largest(size)
-            PhonePicture.display = PhonePicture.upright(CGSize(width: largest.width * scale, height: largest.height * scale))
-            // The app moved to the other screen.
-            if Screens.current(was) != Screens.current(size) { other = false }
-        }
-        .task(id: model.version) { await model.save() }
-        .task(id: notice) {
-            guard notice != nil else { return }
-            try? await Task.sleep(for: .seconds(8))
-            if !Task.isCancelled { withAnimation { notice = nil } }
-        }
-        .onChange(of: model.problem) { _, problem in
-            guard let problem else { return }
-            tell(problem)
-            model.problem = nil
-        }
-        .pictureImporter(isPresented: $choosingFile, model: model)
-        .photosPicker(isPresented: $choosingPhoto, selection: $item, matching: .images)
-        .onChange(of: item) { _, next in
-            guard let next else { return }
-            item = nil
-            Task {
-                do {
-                    guard let data = try await next.loadTransferable(type: Data.self) else { return }
-                    model.load(data)
-                } catch { model.problem = error.localizedDescription }
+            .ignoresSafeArea()
+            .saying($notice)
+            .animation(.snappy, value: selected)
+            .animation(.snappy, value: open)
+            .animation(.snappy, value: picking)
+            .animation(.snappy, value: full)
+            .animation(.snappy, value: other)
+            .preferredColorScheme(.dark)
+            .statusBarHidden()
+            .persistentSystemOverlays(open ? .automatic : .hidden)
+            .onChange(of: display.size) { was, size in
+                let largest = Screens.largest(size)
+                PhonePicture.display = PhonePicture.upright(CGSize(width: largest.width * scale, height: largest.height * scale))
+                // The app moved to the other screen.
+                if Screens.current(was) != Screens.current(size) { other = false }
             }
-        }
-        .onChange(of: model.photoVersion) { if model.has(.photo) { selected = .photo } }
-        .alert("Add the Set Wallpaper Shortcut", isPresented: $missing) {
-            Button("Add Shortcut") { openURL(WallpaperShortcut.link) }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("iOS lets only Shortcuts set the wallpaper. Add the shortcut once, then come back and tap Set Wallpaper.")
-        }
-        .sheet(isPresented: $about) {
-            AboutView(name: "Artifact Wallpaper", site: URL(string: "https://wallpaper.fyi")!, support: "support@artifact.com", privacy: URL(string: "https://artifact.com/privacy?Artifact+Wallpaper")!, appStoreID: 6853150773)
-        }
-        .onOpenURL { url in
-            switch WallpaperShortcut.outcome(url) {
-            case .set: tell("Wallpaper set")
-            case .missing:
-                open = true
-                missing = true
-            case .failed:
-                Self.log.error("shortcut: \(url.query() ?? "no reason", privacy: .public)")
-                tell("The wallpaper wasn't set. Shortcuts can only replace an ordinary photo, not Photo Shuffle, Weather, Astronomy, Color or Emoji.")
-            case nil: break
+            .task(id: model.version) { await model.save() }
+            .onChange(of: model.problem) { _, problem in
+                guard let problem else { return }
+                tell(problem)
+                model.problem = nil
             }
-        }
+            .picturePickers(file: $choosingFile, photo: $choosingPhoto, model: model)
+            .onChange(of: model.photoVersion) { if model.has(.photo) { selected = .photo } }
+            .alert("Add the Set Wallpaper Shortcut", isPresented: $missing) {
+                Button("Add Shortcut") { openURL(WallpaperShortcut.link) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("iOS lets only Shortcuts set the wallpaper. Add the shortcut once, then come back and tap Set Wallpaper.")
+            }
+            .sheet(isPresented: $about) {
+                AboutView(name: "Artifact Wallpaper", site: URL(string: "https://wallpaper.fyi")!, support: "support@artifact.com", privacy: URL(string: "https://artifact.com/privacy?Artifact+Wallpaper")!, appStoreID: 6853150773)
+            }
+            .onOpenURL { url in
+                switch WallpaperShortcut.outcome(url) {
+                case .set: tell("Wallpaper set")
+                case .missing:
+                    open = true
+                    missing = true
+                case .failed:
+                    Self.log.error("shortcut: \(url.query() ?? "no reason", privacy: .public)")
+                    tell("The wallpaper wasn't set. Shortcuts can only replace an ordinary photo, not Photo Shuffle, Weather, Astronomy, Color or Emoji.")
+                case nil: break
+                }
+            }
     }
 
     @ViewBuilder private func editor(_ layout: EditorLayout) -> some View {
@@ -136,29 +109,7 @@ struct PhoneEditor: View {
 
     private func preview(_ layout: EditorLayout) -> some View {
         let size = layout.preview.size
-        let picture = Screens.picture(covering: size, in: display.size)
-        let inset: CGFloat = 32
-        let panel = CGSize(width: min(216, size.width - 58 - 11), height: min(216, layout.foot - 12))
-        let dot = switch model.stop {
-        case .top: model.second == .auto ? size.height / 2 : layout.dots.top
-        case .middle: layout.middles.lowerBound + model.spec.bias * (layout.middles.upperBound - layout.middles.lowerBound)
-        case .bottom: layout.dots.bottom
-        }
-        return WallpaperPreview(model: model, size: size, picture: picture, shape: layout.shape, dots: selected == nil, inset: inset, ends: layout.dots, middles: layout.middles, picking: $picking)
-            .overlay { if let selected { PreviewTouch(model: model, effect: selected, size: size, picture: picture) } }
-            .overlay(alignment: .topLeading) {
-                if selected == nil, picking {
-                    ColorPanel(model: model)
-                        .padding(8)
-                        .frame(width: panel.width, height: panel.height)
-                        .background(.regularMaterial, in: .rect(cornerRadius: 18, style: .continuous))
-                        .environment(\.colorScheme, .light)
-                        .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
-                        .offset(x: 58, y: min(max(dot - panel.height / 2, 30), max(layout.foot - panel.height, 12)))
-                        .animation(.snappy, value: model.stop)
-                        .transition(.opacity)
-                }
-            }
+        return EditorPreview(model: model, place: PreviewPlace(size: size, picture: Screens.picture(covering: size, in: display.size), shape: layout.shape, dots: layout.dots, middles: layout.middles, foot: layout.foot), selected: selected, picking: $picking)
     }
 
     private var buttons: some View {
@@ -194,7 +145,7 @@ struct PhoneEditor: View {
         .buttonStyle(.plain)
     }
 
-    private func tell(_ text: String) { withAnimation { notice = text } }
+    private func tell(_ text: String) { notice = text }
 
     /// Runs the shortcut, on what is chosen now.
     private func set() {
@@ -236,18 +187,5 @@ private struct WholePicture: View {
             .frame(width: size.width, height: size.height)
             .clipped()
             .contentShape(Rectangle())
-    }
-}
-
-/// One of the round buttons beside the preview.
-private struct RoundLabel: View {
-    let symbol: String
-    var tint: Color?
-
-    var body: some View {
-        Image(systemName: symbol).font(.system(size: 17, weight: .medium)).foregroundStyle(.white)
-            .frame(width: EditorLayout.button, height: EditorLayout.button)
-            .contentShape(Circle())
-            .glassEffect(.regular.tint(tint).interactive(), in: .circle)
     }
 }

@@ -278,8 +278,8 @@ final class WallpaperEditorModel {
         choose(stop)
     }
 
-    /// What is on the colors, each added and taken off by itself, in the order of their rows.
-    enum Effect: String, CaseIterable { case curve = "Curve", photo = "Photo", texture = "Texture", highlight = "Highlight" }
+    /// What is on the colors, each added and taken off by itself.
+    enum Effect { case photo, texture, curve, highlight, motion }
 
     func has(_ effect: Effect) -> Bool {
         switch effect {
@@ -287,6 +287,8 @@ final class WallpaperEditorModel {
         case .photo: photo != nil
         case .texture: spec.texture != nil
         case .highlight: spec.reflect != nil
+        // A photo stays still.
+        case .motion: photo == nil && motion != .still
         }
     }
 
@@ -302,6 +304,7 @@ final class WallpaperEditorModel {
         case .texture: spec.texture = lastTexture
         // As much as suits the texture: glass and metal shine more than cloth.
         case .highlight: spec.reflect = spec.texture.map(\.kind.shine).flatMap { $0 > 0 ? $0 : nil } ?? 0.5
+        case .motion: motion = lastMotion
         }
     }
 
@@ -313,11 +316,15 @@ final class WallpaperEditorModel {
             if let texture = spec.texture { lastTexture = texture }
             spec.texture = nil
         case .highlight: (spec.reflect, spec.light) = (nil, nil)
+        case .motion:
+            if motion != .still { lastMotion = motion }
+            motion = .still
         }
     }
 
     /// The last texture there was, which adding one brings back.
     private var lastTexture = WallpaperTexture.Texture(.damask)
+    private var lastMotion = WallpaperStore.Motion.drift
 
     /// The texture's kind; another keeps the depth and size there are.
     var texture: WallpaperTexture.Kind {
