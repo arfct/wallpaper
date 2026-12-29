@@ -52,7 +52,9 @@ object OwnWallpaper {
      * [prefs] is the preferences file the motion switches are kept in, and
      * [files] the authority of a FileProvider with a `camera/` cache path, or
      * null to leave Camera out of the sheet. [still] is true where nothing
-     * should move, such as an e-ink screen. [debug] turns on the log.
+     * should move, such as an e-ink screen. [privacy] is the address of the
+     * app's privacy policy, for the editor's More menu, or null to leave it
+     * out. [debug] turns on the log.
      */
     class Host(
         val service: Class<out OwnWallpaperService>,
@@ -60,6 +62,7 @@ object OwnWallpaper {
         val files: String? = null,
         val tag: String = "Wallpaper",
         val debug: Boolean = false,
+        val privacy: String? = null,
         val still: (Context) -> Boolean = { false },
     )
 

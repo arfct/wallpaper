@@ -40,6 +40,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -70,6 +71,7 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -245,8 +247,23 @@ private fun Buttons(editor: WallpaperEditor, model: EditorModel, modifier: Modif
     var open by remember { mutableStateOf(false) }
     Box {
         Round(R.drawable.wallpaper_ic_more, "More", "editor-more", model.full) { open = true }
-        DropdownMenu(open, { open = false }, shape = RoundedCornerShape(16.dp)) { MotionItems() }
+        DropdownMenu(open, { open = false }, shape = RoundedCornerShape(16.dp)) {
+            MotionItems()
+            OwnWallpaper.host.privacy?.let { PrivacyItem(it) { open = false } }
+        }
     }
+}
+
+/** The menu's link to the privacy policy at [address]. */
+@Composable
+private fun PrivacyItem(address: String, close: () -> Unit) {
+    val links = LocalUriHandler.current
+    DropdownMenuItem(
+        text = { Text("Privacy Policy") },
+        // A phone may have no browser, which openUri throws for.
+        onClick = { close(); runCatching { links.openUri(address) } },
+        modifier = Modifier.testTag("editor-privacy"),
+    )
 }
 
 /** One of the round buttons beside the preview, or [over] it. */

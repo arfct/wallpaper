@@ -48,7 +48,7 @@ Needs Android 11 or later.
 
 ## Open testing
 
-Release notes for the open testing track, 0.2 (en-US) — 494 / 500. They describe the app to someone who has never seen it and use the editor's current labels. They take the place of the notes written for the first testers, which named the old editor's Curve, Highlight and Effects.
+Release notes for the open testing track, 1.0 (en-US) — 494 / 500. They describe the app to someone who has never seen it and use the editor's current labels. They take the place of the notes written for the first testers, which named the old editor's Curve, Highlight and Effects.
 
 ```
 Artifact Wallpaper is a live wallpaper made from colors you pick: one color, a gradient, or a photo with your colors over it.
