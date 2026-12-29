@@ -14,12 +14,13 @@
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" type="image/png" href="./icon-96.png" />
     <link rel="apple-touch-icon" href="./icon-180.png" />
+    <!-- Before anything is shown, so that neither page is seen on the way to the other. -->
+    <script>document.documentElement.toggleAttribute("data-home", !/\/edit\/?$/.test(location.pathname))</script>
     <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body class="fixed inset-0 touch-manipulation overflow-hidden bg-black font-[system-ui,sans-serif] text-base/5 text-white select-none">
-    <h1 class="sr-only">Artifact Wallpaper</h1>
     <!-- Where each part goes is worked out by layout.ts and put there by main.ts. -->
-    <main id="editor" data-part="color">
+    <main id="editor" data-part="color" aria-label="Editor">
       <section id="preview" class="absolute isolate" aria-label="Preview">
         <canvas id="picture" class="absolute size-full"></canvas>
         <div id="touch" class="absolute inset-0 touch-none focus-visible:outline-offset-4" hidden>
@@ -128,6 +129,19 @@
         </fieldset>
       </section>
     </main>
+    <!-- The opening page's words, on the wallpaper. -->
+    <section id="home" class="fixed inset-0 flex flex-col justify-end gap-6 pt-[max(24px,env(safe-area-inset-top))] pr-[max(24px,env(safe-area-inset-right))] pb-[max(24px,env(safe-area-inset-bottom))] pl-[max(24px,env(safe-area-inset-left))] sm:flex-row sm:items-end sm:justify-between sm:p-12" aria-labelledby="title">
+      <div class="flex max-w-[420px] flex-col gap-3">
+        <h1 id="title" class="text-[32px]/9 font-semibold tracking-tight sm:text-[40px]/11">Artifact Wallpaper</h1>
+        <p class="text-lg/6">Make a wallpaper from a color, a gradient, a texture or a photo.</p>
+        <!-- As in the editor's Get the App, below. -->
+        <p class="flex flex-wrap gap-x-6 gap-y-1">
+          <a class="app" href="https://testflight.apple.com/join/cFj1AHVS" target="_blank" rel="noopener">iOS → <span>TestFlight</span></a>
+          <a class="app" href="https://play.google.com/store/apps/details?id=com.artifact.wallpaper" target="_blank" rel="noopener">Android → <span>Play Store testing</span></a>
+        </p>
+      </div>
+      <a id="edit" class="flex h-16 flex-none items-center justify-center gap-3 rounded-full px-10 text-xl font-semibold" href="./edit"><svg class="w-7" viewBox="0 -960 960 960" aria-hidden="true"><path d="M200-200h57l391-391-57-57-391 391v57Zm-80 80v-170l528-527q12-11 26.5-17t30.5-6q16 0 31 6t26 18l55 56q12 11 17.5 26t5.5 30q0 16-5.5 30.5T817-647L290-120H120Zm640-584-56-56 56 56Zm-141 85-28-29 57 57-29-28Z" /></svg>Edit</a>
+    </section>
     <button id="alone" class="fixed inset-0 size-full focus-visible:-outline-offset-6" type="button" aria-label="Show Controls" hidden></button>
     <div id="stores" class="m-auto w-[min(300px,100%-32px)] flex-col gap-2 rounded-continuous-[28px] bg-sheet p-5 text-white backdrop-blur-[30px] backdrop-saturate-160 open:flex" popover role="dialog" aria-labelledby="stores-title">
       <h2 id="stores-title" class="mb-1 text-center font-semibold">Get the App</h2>

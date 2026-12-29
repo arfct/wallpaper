@@ -8,6 +8,7 @@ import { Drawing } from './drawing';
 import { Editor, type Effect, type Stop, type Type } from './editor';
 import { type Layout, layout, PICKER_X, pickerTop } from './layout';
 import { here, type Screen, screens } from './screens';
+import { caught, ink, next, turned } from './sequence';
 import { bent, percent, RANGES, Slider } from './slider';
 import { touches } from './touch';
 import type { Job } from './worker';
@@ -34,6 +35,8 @@ const fill = $<HTMLButtonElement>('#full');
 const close = $<HTMLButtonElement>('#close');
 const alone = $<HTMLButtonElement>('#alone');
 const problem = $('#problem');
+const home = $('#home');
+const edit = $<HTMLAnchorElement>('#edit');
 const stops: Record<Stop, HTMLElement> = {
   top: $('#top'),
   middle: $('#middle'),
@@ -50,7 +53,14 @@ const effects: Record<Effect | 'color', HTMLButtonElement> = {
 const FIRST =
   'gradient 0.80000 0.15500 62.000 0.40000 0.13500 300.000 mid 0.66000 0.23500 12.000 0.500';
 
-let editor = new Editor(readAddress(location.hash) ?? (read(FIRST) as Spec));
+/** `/edit` is the editor, and any other address the wallpaper by itself. The page can be in a folder of another site. */
+const opening = () => !/\/edit\/?$/.test(location.pathname);
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+
+/** Whether the wallpaper fills the window, with the page's words on it and no editor. */
+let opened = opening();
+const given = readAddress(location.hash);
+let editor = new Editor(given ?? (opened ? next() : (read(FIRST) as Spec)));
 /** The effect the row is for; without one it is for the colors. */
 let selected: Effect | undefined;
 /** Whether the color picker is on the preview. */
@@ -155,6 +165,75 @@ function changing(make: (value: number) => void) {
   };
 }
 
+/** How long each of the opening page's wallpapers is shown, and how long it takes to turn into the next. */
+const HOLD = 5000;
+const TURN = 3500;
+/** The two wallpapers a turn is between, and when it began. */
+let turning: { from: Spec; to: Spec; began?: number } | undefined;
+let holding = 0;
+
+/** Goes on to the opening page's next wallpaper, or to `to`. */
+function play(to = next(editor.spec)) {
+  turning = { from: editor.spec, to };
+  ask();
+}
+
+function stop() {
+  turning = undefined;
+  clearTimeout(holding);
+}
+
+/** Takes the turn as far as it is by now. */
+function turn() {
+  if (!turning) return;
+  const now = performance.now();
+  // From its first frame, so a page in the background doesn't miss it.
+  turning.began ??= now;
+  const t = (now - turning.began) / TURN;
+  editor.spec = turned(turning.from, turning.to, t);
+  if (t < 1) return ask();
+  turning = undefined;
+  holding = window.setTimeout(play, HOLD);
+}
+
+/** Where the preview is, and its corners. */
+interface Frame {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  corner: number;
+}
+let framed: Frame | undefined;
+/** What the preview is on its way from, between the whole window and its place in the editor. */
+let gliding: { from: Frame; began: number } | undefined;
+const GLIDE = 650;
+
+/** Puts the preview at `goal`, or on its way there. */
+function frame(goal: Frame) {
+  let at = goal;
+  if (gliding) {
+    const t = Math.min((performance.now() - gliding.began) / GLIDE, 1);
+    const left = (1 - t) ** 4;
+    const { from } = gliding;
+    const go = (key: keyof Frame) => goal[key] + (from[key] - goal[key]) * left;
+    at = { x: go('x'), y: go('y'), w: go('w'), h: go('h'), corner: go('corner') };
+    if (t < 1) ask();
+    else gliding = undefined;
+  }
+  framed = at;
+  const ratio = devicePixelRatio;
+  const whole = (v: number) => Math.max(Math.round(v * ratio), 1);
+  // Whole pixels, so that the drawing is shown as it is.
+  pixels = { w: whole(at.w), h: whole(at.h) };
+  property(preview, 'left', `${Math.round(at.x * ratio) / ratio}px`);
+  property(preview, 'top', `${Math.round(at.y * ratio) / ratio}px`);
+  property(preview, 'width', `${pixels.w / ratio}px`);
+  property(preview, 'height', `${pixels.h / ratio}px`);
+  property(preview, 'border-radius', `${at.corner}px`);
+  main.toggleAttribute('data-gliding', Boolean(gliding));
+}
+
 /** Where everything is. Worked out again when the window, the picture's shape or the rows change, and never in a drag. */
 let laid: Layout;
 /** The preview in the display's pixels. */
@@ -177,10 +256,7 @@ function place() {
     pad.paddingLeft,
   ].map(Number.parseFloat);
   laid = layout([across, down], { top, right, bottom, left }, [w, h], rows, over);
-  const whole = (v: number) => Math.max(Math.round(v * ratio), 1);
-  const { preview: at, buttons, controls, sheet } = laid;
-  // Whole pixels, so that the drawing is shown as it is.
-  pixels = { w: whole(at.w), h: whole(at.h) };
+  const { buttons, controls, sheet } = laid;
   const put = (of: HTMLElement, x: number, y: number, w?: number, h?: number) => {
     Object.assign(of.style, {
       left: `${Math.round(x * ratio) / ratio}px`,
@@ -189,8 +265,6 @@ function place() {
     if (w !== undefined) of.style.width = `${w}px`;
     if (h !== undefined) of.style.height = `${h}px`;
   };
-  put(preview, at.x, at.y, pixels.w / ratio, pixels.h / ratio);
-  preview.style.borderRadius = over ? '0' : `${corner * Math.min(at.w, at.h)}px`;
   put($('#buttons'), buttons.x, buttons.y);
   main.style.setProperty('--button', `${buttons.size}px`);
   main.style.setProperty('--gap', `${buttons.gap}px`);
@@ -203,8 +277,18 @@ function place() {
 
 /** Shows what the editor holds, everywhere it shows. */
 function show() {
+  turn();
   const { spec, photo } = editor;
   place();
+  const { preview: at } = laid;
+  const round = full || bare ? 0 : chosen().corner * Math.min(at.w, at.h);
+  frame(
+    opened ? { x: 0, y: 0, w: innerWidth, h: innerHeight, corner: 0 } : { ...at, corner: round },
+  );
+  if (opened) {
+    attribute(home, 'data-ink', ink(spec).ink);
+    if (!turning) edit.href = `./edit#${writeAddress(spec)}`;
+  }
   alone.hidden = !bare;
   for (const part of ['#buttons', '#sheet', '#controls']) $(part).hidden = bare;
 
@@ -235,6 +319,7 @@ function show() {
     hue: editor.pick.h,
   });
   clearTimeout(saving);
+  if (opened) return;
   // Safari refuses more than 100 changes of address in 10 seconds.
   saving = window.setTimeout(() => {
     // Back from signing in, the address has what the feedback sheet has yet to read.
@@ -467,6 +552,7 @@ async function load(picture?: Blob | null) {
     const photo = await drawing.load(picture);
     // Another was chosen since.
     if (own !== loads) return;
+    if (opened) begin();
     editor.load(photo);
     selected = 'photo';
     tell();
@@ -594,6 +680,35 @@ screen.addEventListener('change', ask);
 
 // The page
 
+/** Goes between the opening page and the editor, with the focus on what goes the other way or on. */
+function go(open: boolean, keys: boolean) {
+  stop();
+  opened = open;
+  bare = false;
+  document.documentElement.toggleAttribute('data-home', open);
+  home.inert = !open;
+  main.inert = open;
+  if (framed && !still.matches) gliding = { from: framed, began: performance.now() };
+  show();
+  (open ? edit : effects.color).focus({ focusVisible: keys, preventScroll: true } as FocusOptions);
+}
+
+/** Edits the wallpaper that is showing, as it is, a turn half done too. */
+function begin(keys = false) {
+  if (!editor.photo) editor = new Editor(caught(editor.spec));
+  history.pushState(null, '', `./edit#${writeAddress(editor.spec)}`);
+  go(false, keys);
+}
+edit.addEventListener('click', (e) => {
+  // Another tab opens the link.
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  begin(edit.matches(':focus-visible'));
+});
+addEventListener('popstate', () => {
+  if (opening() !== opened) go(!opened, false);
+});
+
 fill.addEventListener('click', () => {
   full = !full;
   const name = full ? 'Inset Preview' : 'Full Screen Preview';
@@ -620,6 +735,7 @@ addEventListener('resize', () => {
 addEventListener('hashchange', () => {
   const spec = readAddress(location.hash);
   if (!spec || writeAddress(spec) === writeAddress(editor.spec)) return;
+  stop();
   editor = new Editor(spec);
   selected = undefined;
   ask();
@@ -634,4 +750,13 @@ hue.style.setProperty(
   '--hues',
   `linear-gradient(to right, ${strip.map((c, i) => `${c} calc(${inset} + (100% - var(--bar)) * ${i / (strip.length - 1)})`).join(', ')})`,
 );
+home.inert = !opened;
+main.inert = opened;
+// A wallpaper in the address stays, and so does one made here.
+if (opened && !given && !still.matches) {
+  const to = editor.spec;
+  // The first texture rises out of its colors, once its tile is drawn.
+  editor.spec = { ...to, texture: undefined };
+  play(to);
+}
 show();
