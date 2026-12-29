@@ -170,10 +170,6 @@
   /* One of the opening page's links, large enough for a finger. */
   .app {
     @apply py-2 font-semibold underline-offset-4 hover:underline;
-
-    span {
-      @apply font-normal;
-    }
   }
 
   #full svg:last-child,
