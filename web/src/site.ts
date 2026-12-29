@@ -4,10 +4,18 @@ interface Env {
 }
 
 export default {
-  fetch(request: Request, env: Env): Response | Promise<Response> {
+  async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    if (url.hostname !== 'www.wallpaper.fyi') return env.ASSETS.fetch(request);
-    url.hostname = 'wallpaper.fyi';
-    return Response.redirect(url.href, 301);
+    if (url.hostname === 'www.wallpaper.fyi') {
+      url.hostname = 'wallpaper.fyi';
+      return Response.redirect(url.href, 301);
+    }
+    const file = await env.ASSETS.fetch(request);
+    if (file.status < 400) return file;
+    // `_headers` has browsers keep whatever is under /assets/ for a year, a 404 too. While a deploy
+    // spreads, a page can ask the other version for its script, and would stay broken.
+    const missing = new Response(file.body, file);
+    missing.headers.set('Cache-Control', 'no-store');
+    return missing;
   },
 };
