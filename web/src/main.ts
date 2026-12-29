@@ -168,17 +168,34 @@ function changing(make: (value: number) => void) {
 /** How long each of the opening page's wallpapers is shown, and how long it takes to turn into the next. */
 const HOLD = 5000;
 const TURN = 3500;
-/** The two wallpapers a turn is between, and when it began. */
-let turning: { from: Spec; to: Spec; began?: number } | undefined;
+/** How long a shuffle takes, which someone is waiting for. */
+const SHUFFLE = 900;
+/** The two wallpapers a turn is between, how long it takes, and when it began. */
+let turning: { from: Spec; to: Spec; length: number; began?: number } | undefined;
+/** Whether the wallpapers go on by themselves. */
+let playing = false;
 let holding = 0;
 
 /** Goes on to the opening page's next wallpaper, or to `to`. */
-function play(to = next(editor.spec)) {
-  turning = { from: editor.spec, to };
+function play(to = next(editor.spec), length = TURN) {
+  clearTimeout(holding);
+  turning = { from: editor.spec, to, length };
   ask();
 }
 
+/** Another wallpaper at once. A photo stays, in other colors. The sequence goes on after it, if it was. */
+function shuffle() {
+  if (editor.photo) {
+    editor.randomize();
+    return ask();
+  }
+  // From where a turn was going, whose texture may be half risen.
+  play(next(turning?.to ?? editor.spec), still.matches ? 0 : SHUFFLE);
+}
+$('#shuffle').addEventListener('click', shuffle);
+
 function stop() {
+  playing = false;
   turning = undefined;
   clearTimeout(holding);
 }
@@ -189,11 +206,13 @@ function turn() {
   const now = performance.now();
   // From its first frame, so a page in the background doesn't miss it.
   turning.began ??= now;
-  const t = (now - turning.began) / TURN;
+  const t = turning.length ? (now - turning.began) / turning.length : 1;
   editor.spec = turned(turning.from, turning.to, t);
   if (t < 1) return ask();
   turning = undefined;
-  holding = window.setTimeout(play, HOLD);
+  // An address with a wallpaper in it goes along with a shuffle.
+  if (location.hash) history.replaceState(null, '', `./#${writeAddress(editor.spec)}`);
+  if (playing) holding = window.setTimeout(play, HOLD);
 }
 
 /** Where the preview is, and its corners. */
@@ -762,6 +781,7 @@ if (opened && !given && !still.matches) {
   const to = editor.spec;
   // The first texture rises out of its colors, once its tile is drawn.
   editor.spec = { ...to, texture: undefined };
+  playing = true;
   play(to);
 }
 show();

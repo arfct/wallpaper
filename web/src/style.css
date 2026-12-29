@@ -61,11 +61,10 @@
   }
 }
 
-/* The wallpaper's lowest color, spread out behind the words. A filter, since a text-shadow this wide would be over the line before it. Edit has a background of its own, and is over Download's. */
+/* The wallpaper's lowest color, spread out behind the words. A filter, since a text-shadow this wide would be over the line before it. Edit has a background of its own, and is over the other buttons'. */
 #words,
-#save {
-  filter: drop-shadow(0 0 3px var(--lowest)) drop-shadow(0 0 12px var(--lowest))
-    drop-shadow(0 0 28px var(--lowest));
+#plain {
+  filter: drop-shadow(0 0 24px var(--lowest)) drop-shadow(0 0 56px var(--lowest));
 }
 
 #edit {
@@ -148,15 +147,23 @@
 
   /* One of the opening page's buttons. */
   .big {
-    @apply flex h-16 items-center justify-center gap-3 rounded-full px-6 text-xl font-semibold hover:scale-103 disabled:scale-100 disabled:opacity-50;
+    @apply flex h-16 items-center justify-center gap-3 rounded-full px-6 text-xl font-semibold hover:scale-103 max-[389px]:px-4 disabled:scale-100 disabled:opacity-50;
     transition:
       color var(--fade),
       background var(--fade),
       scale var(--fade);
 
-    /* The narrowest phones have room for the words alone. */
+    /* A phone has room for the words alone. */
     svg {
-      @apply w-7 max-[359px]:hidden;
+      @apply w-7 max-[479px]:hidden;
+    }
+
+    &#shuffle {
+      @apply w-16 flex-none px-0 max-[389px]:w-14;
+
+      svg {
+        @apply block;
+      }
     }
   }
 

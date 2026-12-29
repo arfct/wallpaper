@@ -49,6 +49,20 @@ test('a turn starts and ends at the two it is between', () => {
   expect(turned(from, to, 1)).toBe(to);
 });
 
+test('a texture half risen goes on rising under other colors', () => {
+  const at = (t: number) =>
+    turned({ ...a, texture: { ...linen, depth: 0.2 } }, { ...b, texture: linen }, t).texture?.depth;
+  expect(at(0)).toBeCloseTo(0.2);
+  expect(at(0.5)).toBeCloseTo(0.4);
+  expect(at(1)).toBe(0.6);
+});
+
+test('a turn can start at one color', () => {
+  const solid: Spec = { first: { l: 0.5, c: 0.1, h: 30 }, gradient: false, bias: 0.5 };
+  const start = turned(solid, b, 0);
+  for (const color of [start.first, start.mid, start.second]) expect(color?.l).toBeCloseTo(0.5);
+});
+
 test('a texture is flat when it gives way to another', () => {
   const at = (t: number) => turned({ ...a, texture: linen }, { ...b, texture: damask }, t).texture;
   expect(at(0.34)?.kind).toBe('linen');

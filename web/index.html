@@ -144,8 +144,11 @@
           <a class="app" href="https://play.google.com/store/apps/details?id=com.artifact.wallpaper" target="_blank" rel="noopener">Android → <span>Play Store testing</span></a>
         </p>
       </div>
-      <div class="flex flex-none gap-3">
-        <button id="save" class="big border-2 border-current" type="button"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M480-320 280-520l56-58 104 104v-326h80v326l104-104 56 58-200 200ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z" /></svg>Download</button>
+      <div class="flex flex-none gap-3 max-[389px]:gap-2">
+        <div id="plain" class="flex gap-[inherit]">
+          <button id="save" class="big border-2 border-current" type="button"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M480-320 280-520l56-58 104 104v-326h80v326l104-104 56 58-200 200ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z" /></svg>Download</button>
+          <button id="shuffle" class="big border-2 border-current" type="button" title="Shuffle" aria-label="Shuffle"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M560-160v-80h104L537-367l57-57 126 126v-102h80v240H560Zm-344 0-56-56 504-504H560v-80h240v240h-80v-104L216-160Zm151-377L160-744l56-56 207 207-56 56Z" /></svg></button>
+        </div>
         <a id="edit" class="big flex-1 sm:px-10" href="./edit"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M200-200h57l391-391-57-57-391 391v57Zm-80 80v-170l528-527q12-11 26.5-17t30.5-6q16 0 31 6t26 18l55 56q12 11 17.5 26t5.5 30q0 16-5.5 30.5T817-647L290-120H120Zm640-584-56-56 56 56Zm-141 85-28-29 57 57-29-28Z" /></svg>Edit</a>
       </div>
     </section>

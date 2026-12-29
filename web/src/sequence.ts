@@ -67,22 +67,24 @@ const smooth = (t: number) => t * t * (3 - 2 * t);
 
 /** One texture sinks into the colors before another rises. It lies flat between, for as long as its tile may take to draw. */
 function risen(a: Texture | undefined, b: Texture | undefined, t: number): Texture | undefined {
-  if (a?.kind === b?.kind) return b;
+  if (a && b && a.kind === b.kind) {
+    return { ...b, depth: a.depth + (b.depth - a.depth) * smooth(t) };
+  }
   if (a && t < 0.35) return { ...a, depth: a.depth * (1 - smooth(t / 0.35)) };
   if (b) return { ...b, depth: b.depth * smooth(clamp((t - 0.6) / 0.4)) };
   return undefined;
 }
 
-/** `t` of the way from `a` to `b`, two of this sequence's. Each color goes round the hues, since straight across is through gray. */
+/** `t` of the way from `a`, any wallpaper, to `b`, one of this sequence's. Each color goes round the hues, since straight across is through gray. */
 export function turned(a: Spec, b: Spec, t: number): Spec {
   if (t >= 1) return b;
   const k = smooth(clamp(t));
   const mid = (spec: Spec) => spec.mid ?? colorAt(spec, 0.5);
   return {
     ...b,
-    first: mix(a.first, b.first, k),
+    first: mix(colorAt(a, 0), b.first, k),
     mid: mix(mid(a), mid(b), k),
-    second: mix(a.second ?? a.first, b.second ?? b.first, k),
+    second: mix(colorAt(a, 1), b.second ?? b.first, k),
     texture: risen(a.texture, b.texture, clamp(t)),
   };
 }
