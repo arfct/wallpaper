@@ -89,6 +89,11 @@ class PhotoWashTest {
     }
 
     @Test
+    fun aBlendStartsWholeAndBlendAtHalf() {
+        for (blend in Blend.entries - Blend.None) assertEquals(if (blend == Blend.Tint) 0.5 else 1.0, blend.amount, 0.0)
+    }
+
+    @Test
     fun saturationRunsFromGrayThroughThePhotoToMoreVivid() {
         val w = 16; val h = 16
         val photo = ByteArray(w * h * 4).also { px -> for (i in 0 until w * h) { px[i * 4] = 200.toByte(); px[i * 4 + 1] = 120; px[i * 4 + 2] = 60; px[i * 4 + 3] = -1 } }

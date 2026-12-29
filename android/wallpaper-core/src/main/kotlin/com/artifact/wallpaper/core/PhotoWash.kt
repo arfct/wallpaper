@@ -34,16 +34,16 @@ object PhotoWash {
         /** No blend: the photo, with only its [Wash.saturation]. The sheet no longer offers it; a wallpaper kept with it still reads. */
         None("none", "None", 0.0),
         /** CSS normal blending, the color over the photo at the strength; shown as Blend, its key Tint's as it was. */
-        Tint("tint", "Blend", 0.45),
-        Multiply("multiply", "Multiply", 0.85),
-        Screen("screen", "Screen", 0.7),
+        Tint("tint", "Blend", 0.5),
+        Multiply("multiply", "Multiply", 1.0),
+        Screen("screen", "Screen", 1.0),
         /** The photo soft-lighting the gradient: the gradient's colors, lit and shaded by the photo. */
         PhotoSoftLight("photo-soft-light", "Soft light", 1.0),
         /** The photo hard-lighting the gradient; the same as the gradient overlaid on the photo. Its key is Overlay's, as it was. */
-        Overlay("overlay", "Hard light", 0.85),
+        Overlay("overlay", "Hard light", 1.0),
         /** The gradient soft-lighting the photo: the photo, tinted gently. The sheet no longer offers it; a wallpaper kept with it still reads. */
         SoftLight("soft-light", "Soft overlay", 1.0),
-        Color("color", "Color", 0.85),
+        Color("color", "Color", 1.0),
         Duotone("duotone", "Duotone", 1.0),
     }
 

@@ -26,13 +26,13 @@ import {
 /** Each blend by the key a wallpaper is kept with, and the strength it starts at. Tint's and Overlay's keys are older than their labels. */
 export const BLENDS = {
   none: { label: 'None', amount: 0 },
-  tint: { label: 'Blend', amount: 0.45 },
+  tint: { label: 'Blend', amount: 0.5 },
   duotone: { label: 'Duotone', amount: 1 },
-  multiply: { label: 'Multiply', amount: 0.85 },
-  screen: { label: 'Screen', amount: 0.7 },
+  multiply: { label: 'Multiply', amount: 1 },
+  screen: { label: 'Screen', amount: 1 },
   'photo-soft-light': { label: 'Soft light', amount: 1 },
-  overlay: { label: 'Hard light', amount: 0.85 },
-  color: { label: 'Color', amount: 0.85 },
+  overlay: { label: 'Hard light', amount: 1 },
+  color: { label: 'Color', amount: 1 },
   'soft-light': { label: 'Soft overlay', amount: 1 },
 } as const;
 

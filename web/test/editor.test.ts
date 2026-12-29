@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { bottom, top } from '../src/core/color';
 import { read, write } from '../src/core/line';
+import { BLENDS, OFFERED } from '../src/core/wash';
 import { Editor } from '../src/editor';
 
 const editor = (line: string) => {
@@ -89,4 +90,16 @@ test('bending the other way starts from flat', () => {
   expect(made.spec.curve?.amount).toBe(0.7);
   made.turn('horizontal');
   expect(made.spec.curve).toEqual({ axis: 'horizontal', amount: 0 });
+});
+
+test('a blend starts whole, Blend at half, and each keeps its own strength', () => {
+  const made = editor('solid 0.50000 0.10000 250.000');
+  for (const blend of OFFERED) {
+    made.blend = blend;
+    expect(made.wash.amount, BLENDS[blend].label).toBe(blend === 'tint' ? 0.5 : 1);
+  }
+  made.strength = 0.3;
+  made.blend = 'tint';
+  made.blend = OFFERED[OFFERED.length - 1];
+  expect(made.wash.amount).toBe(0.3);
 });

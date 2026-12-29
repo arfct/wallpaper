@@ -27,7 +27,7 @@ Each slider has its value beside it, as a whole percentage in digits of one widt
 ## The editor
 
 - The wallpaper is drawn small in the display's shape and corners, on black. Under it are a row for the selected effect and the effects: Color, Image, Texture, Bend, Lighting. An effect that is off is dimmed, and choosing it adds it. The minus on its row takes it off.
-- Color's row has the kind of gradient, Swap and Random. The middle color is moved by its dot on the preview, and has no slider. With a photo there is a second row, the blend and its strength, because the blend is how the colors lie over the photo.
+- Color's row has the kind of gradient, Swap and Random. The middle color is moved by its dot on the preview, and has no slider. With a photo there is a second row, the blend and its strength, because the blend is how the colors lie over the photo. A blend starts at 100%, and Blend at 50% (Nicholas, 2026-12-29).
 - Image's row chooses the photo: a button for each place one can come from (Photos and Files on the iPhone and Mac, the camera too on Android, one button on the web), and the minus.
 - On the preview, the colors have their dots and the picker beside them. With an effect selected, a drag or pinch changes it: a texture's size, a curve's bend, where the light is, the photo's place and size.
 - A button fills the display with the preview, with the controls on a sheet over it.

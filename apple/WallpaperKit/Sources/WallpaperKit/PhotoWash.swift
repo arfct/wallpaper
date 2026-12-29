@@ -42,10 +42,8 @@ public enum PhotoWash {
         public var amount: Double {
             switch self {
             case .none: 0
-            case .tint: 0.45
-            case .screen: 0.7
-            case .multiply, .overlay, .color: 0.85
-            case .photoSoftLight, .softLight, .duotone: 1
+            case .tint: 0.5
+            default: 1
             }
         }
     }
