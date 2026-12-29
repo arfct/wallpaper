@@ -26,7 +26,9 @@ The checks build the Mac and iOS apps too. [docs/releasing.md](docs/releasing.md
 
 ## Web
 
-`npm run dev` in `web` serves the page. A shader draws the wallpaper on the page (`renderer.ts`), in a worker (`painter.ts`) so that drawing never holds up a drag; the downloaded picture is drawn by `src/core`, which the fixture checks. A change to the drawing is made in both. Photos stay in the browser: nothing is uploaded.
+`npm run dev` in `web` serves the page. A shader draws the wallpaper on the page (`renderer.ts`), in a worker (`painter.ts`) so that drawing never holds up a drag; the downloaded picture is drawn by `src/core`, which the fixture checks. A change to the drawing is made in both. Photos stay in the browser, unless someone sends feedback with a picture of the page that shows one.
+
+Send Feedback opens [Revision](https://github.com/arfct/revision)'s sheet, which `index.html` loads from `feedback.artifact.com`. The button stays hidden if the script doesn't load. Reports go to the repo that the relay's `wrangler.jsonc` names for `wallpaper`: `arfct/internal`, because this one is public.
 
 Styles are Tailwind, in `index.html` and `src/style.css`. `src/squircle.css` is a copy of `box.css` from arfct/squircle; change it there first.
 
