@@ -235,6 +235,8 @@ function show() {
   clearTimeout(saving);
   // Safari refuses more than 100 changes of address in 10 seconds.
   saving = window.setTimeout(() => {
+    // Back from signing in, the address has what the feedback sheet has yet to read.
+    if (/[#&]feedback_(token|error)=/.test(location.hash)) return;
     const address = `#${writeAddress(spec)}`;
     if (address !== location.hash) history.replaceState(null, '', address);
   }, 250);
