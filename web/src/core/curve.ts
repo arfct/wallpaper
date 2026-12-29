@@ -7,6 +7,7 @@
  * to the screen where it ends, and a bulge's pattern closes up without limit.
  * The gradient is the light on it, and stays on the screen.
  */
+import type { Soft } from './blur';
 import { clamp } from './color';
 
 /** Bent from top to bottom, from side to side, every way as a ball, or both ways at once as a pillow, whose lines stay straight. */
@@ -162,17 +163,41 @@ export function reader(
     return turn < size ? turn : 2 * size - 1 - turn;
   };
   const a: Spot = [0, 0, 0, 0];
-  const b: Spot = [0, 0, 0, 0];
-  /** How many reads the sheet between `a` and `b` takes. */
-  const reads = () =>
-    clamp(Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) * scale - 0.01), 1, TAPS);
+  /** How many reads the sheet between two places takes. */
+  const reads = (ax: number, ay: number, bx: number, by: number) => {
+    const [dx, dy] = [bx - ax, by - ay];
+    return clamp(Math.ceil(Math.sqrt(dx * dx + dy * dy) * scale - 0.01), 1, TAPS);
+  };
+  // A pixel's right side is the next one's left, and its bottom the top of the one below, so each is found once.
+  let nextX = Number.NaN;
+  let nextY = Number.NaN;
+  let sideX = 0;
+  let sideY = 0;
+  const rows: number[] = [];
+  const topX: number[] = [];
+  const topY: number[] = [];
   return (x: number, y: number, out: { [k: number]: number }, count: number) => {
-    on(x, y + 0.5, a);
-    on(x + 1, y + 0.5, b);
-    const across = reads();
-    on(x + 0.5, y, a);
-    on(x + 0.5, y + 1, b);
-    const down = reads();
+    if (x !== nextX || y !== nextY) {
+      on(x, y + 0.5, a);
+      sideX = a[0];
+      sideY = a[1];
+    }
+    on(x + 1, y + 0.5, a);
+    const across = reads(sideX, sideY, a[0], a[1]);
+    sideX = a[0];
+    sideY = a[1];
+    nextX = x + 1;
+    nextY = y;
+    if (rows[x] !== y) {
+      on(x + 0.5, y, a);
+      topX[x] = a[0];
+      topY[x] = a[1];
+    }
+    on(x + 0.5, y + 1, a);
+    const down = reads(topX[x], topY[x], a[0], a[1]);
+    topX[x] = a[0];
+    topY[x] = a[1];
+    rows[x] = y + 1;
     const taps = across * down;
     for (let k = 0; k < count; k++) out[k] = 0;
     for (let tap = 0; tap < taps; tap++) {
@@ -183,8 +208,10 @@ export function reader(
       const y0 = Math.floor(py);
       const fx = px - x0;
       const fy = py - y0;
-      const [l, r] = [inside(x0, pw), inside(x0 + 1, pw)];
-      const [t, d] = [inside(y0, ph) * pw, inside(y0 + 1, ph) * pw];
+      const l = inside(x0, pw);
+      const r = inside(x0 + 1, pw);
+      const t = inside(y0, ph) * pw;
+      const d = inside(y0 + 1, ph) * pw;
       for (let k = 0; k < count; k++) {
         const top = values[(t + l) * n + k] * (1 - fx) + values[(t + r) * n + k] * fx;
         const bottom = values[(d + l) * n + k] * (1 - fx) + values[(d + r) * n + k] * fx;
@@ -201,21 +228,28 @@ export function needs(curve: Curve | undefined, w: number, h: number): [number, 
   return [Math.ceil(w * zoom), Math.ceil(h * zoom)];
 }
 
-/** A photo at the size it `needs`, laid on the sheet, or seen through what `on` finds instead. */
+/** A photo at the size it `needs`, laid on the sheet, or seen through what `on` finds instead. `soft` is the photo once blurred, to read in its place. */
 export function lay(
   photo: Uint8ClampedArray<ArrayBuffer>,
   curve: Curve | undefined,
   w: number,
   h: number,
   on = sheet(curve, w, h),
+  soft?: Soft,
 ): Uint8ClampedArray<ArrayBuffer> {
   if (!on) return photo;
   const zoom = bendOf(curve)?.zoom ?? 1;
   const [pw, ph] = needs(curve, w, h);
+  const { px, w: sw, h: sh, shrunk } = soft ?? { px: photo, w: pw, h: ph, shrunk: 1 };
   const read = reader(
     on,
-    { values: photo, w: pw, h: ph, n: 4 },
-    { midX: pw / 2, midY: ph / 2, scale: pw / (w * zoom), wraps: false },
+    { values: px, w: sw, h: sh, n: 4 },
+    {
+      midX: pw / 2 / shrunk,
+      midY: ph / 2 / shrunk,
+      scale: pw / (w * zoom) / shrunk,
+      wraps: false,
+    },
   );
   const out = new Uint8ClampedArray(w * h * 4);
   const v = [0, 0, 0, 255];

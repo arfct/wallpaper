@@ -52,13 +52,27 @@ public enum WallpaperTexture {
         /// How far in points a slope all the way over moves the photo seen through it.
         var bends: Double {
             switch self {
-            case .linen, .mosaic: 6
+            case .mosaic: 0
+            case .linen: 6
             case .herringbone: 7
             case .damask: 14
-            case .reeded: 20
+            case .reeded: 16
             case .plaster: 22
             case .hammered: 28
             case .seeded: 30
+            }
+        }
+
+        /// How far in points it scatters the photo seen through it: plaster soaks it up, and clear glass hardly does.
+        var blurs: Double {
+            switch self {
+            case .seeded: 1
+            case .linen: 1.2
+            case .damask: 1.5
+            case .herringbone, .mosaic: 1.6
+            case .hammered: 3
+            case .plaster: 5
+            case .reeded: 1.8
             }
         }
 
@@ -376,9 +390,27 @@ public enum WallpaperTexture {
         let middle: SIMD2<Double>
         /// How many pixels a slope all the way over moves the photo.
         let far: Double
+        /// How many pixels Mosaic's squares and the lines between are, or 0, and how far each is one color, from 0 to 1.
+        let square: Double
+        let depth: Double
+        /// Reeded bends the photo by its slope and not its lean, so the most at a rib's edges, where the glass is steep.
+        let steep: Bool
+        /// The least of 1 - lean² that is divided by the root of.
+        private static let steepest = 0.04
+        /// How far across it a square's middle is.
+        private static let squareMiddle = 0.375
+
+        init(sheet: WallpaperCurve.Sheet?, tile: Tile, half: SIMD2<Double>, middle: SIMD2<Double>, far: Double, square: Double, depth: Double, steep: Bool) {
+            (self.sheet, self.tile, self.half, self.middle, self.far, self.square, self.depth, self.steep) = (sheet, tile, half, middle, far, square, depth, steep)
+        }
 
         mutating func spot(_ x: Double, _ y: Double) -> WallpaperCurve.Spot {
             var spot = sheet?.spot(x, y) ?? .init(at: SIMD2(x, y) - half)
+            if square > 0 {
+                let at = middle + spot.at
+                spot.at += (((at / square).rounded(.down) + Self.squareMiddle) * square - at) * depth
+                return spot
+            }
             let p = middle + spot.at - 0.5
             let corner = p.rounded(.down)
             let f = SIMD2<Float>(p - corner)
@@ -389,21 +421,32 @@ public enum WallpaperTexture {
             let top = tile.values[up + l] * (1 - f.x) + tile.values[up + r] * f.x
             let bottom = tile.values[down + l] * (1 - f.x) + tile.values[down + r] * f.x
             let lean = top * (1 - f.y) + bottom * f.y
-            spot.at -= SIMD2(Double(lean.x), Double(lean.y)) * far
+            var slope = SIMD2(Double(lean.x), Double(lean.y))
+            if steep {
+                slope.x /= max(1 - slope.x * slope.x, Self.steepest).squareRoot()
+                slope.y /= max(1 - slope.y * slope.y, Self.steepest).squareRoot()
+            }
+            spot.at -= slope * far
             return spot
         }
     }
 
-    /// `photo`, at the size `WallpaperCurve.needs`, laid on the sheet and seen through the texture, at `unit` pixels a point.
+    /// `photo`, at the size `WallpaperCurve.needs`, laid on the sheet and seen through the texture, which scatters it by `Kind.blurs`, at `unit` pixels a point. Mosaic lays it in squares of one color each.
     public static func behind(_ photo: [UInt8], _ spec: ColorWallpaper.Spec, width w: Int, height h: Int, unit: Double) -> [UInt8] {
         guard let texture = spec.texture, texture.depth > 0 else { return WallpaperCurve.lay(photo, spec.curve, width: w, height: h) }
         let tile = tile(texture, unit: unit)
         let start = start(texture.kind, tile, width: w, height: h)
         let half = SIMD2(Double(w), Double(h)) / 2
         // A larger texture is thicker.
-        let far = ColorWallpaper.clamp(texture.depth) * texture.kind.bends * scale(texture) * unit
-        let glass = Glass(sheet: .init(spec.curve, width: w, height: h), tile: tile, half: half, middle: half + SIMD2(Double(start.x), Double(start.y)), far: far)
-        return WallpaperCurve.lay(photo, spec.curve, width: w, height: h, on: glass)
+        let depth = ColorWallpaper.clamp(texture.depth)
+        let by = depth * scale(texture) * unit
+        // Mosaic's squares are 4 points.
+        let square = texture.kind == .mosaic ? 4 * Double(tile.w) / texture.kind.across : 0
+        let needs = WallpaperCurve.needs(spec.curve, width: w, height: h)
+        let blur = texture.kind.blurs * by * (Double(needs.width) / (Double(w) * (WallpaperCurve.Bend(spec.curve)?.zoom ?? 1)))
+        let soft = WallpaperBlur.soften(photo, width: needs.width, height: needs.height, by: blur)
+        let glass = Glass(sheet: .init(spec.curve, width: w, height: h), tile: tile, half: half, middle: half + SIMD2(Double(start.x), Double(start.y)), far: by * texture.kind.bends, square: square, depth: depth, steep: texture.kind == .reeded)
+        return WallpaperCurve.lay(photo, spec.curve, width: w, height: h, on: glass, soft: soft)
     }
 
     /// How much a photo's own color goes toward white full in the light, and toward black full in the shade.

@@ -5,10 +5,21 @@
  * after Android's live wallpaper (`OwnWallpaperService.kt`).
  */
 import { NOISE, P3_TO_SRGB, type Spec, STEPS, unitFor } from './core/color';
-import { AXES, bendOf, lay, needs, PHOTO_GLOW, PHOTO_LIT, PHOTO_SHADE } from './core/curve';
+import {
+  AXES,
+  bendOf,
+  type Curve,
+  lay,
+  needs,
+  PHOTO_GLOW,
+  PHOTO_LIT,
+  PHOTO_SHADE,
+  sheet,
+} from './core/curve';
 import { fitted, type PhotoPlace, type Size, WHOLE } from './core/place';
 import {
   bendsBy,
+  blursBy,
   GLOW,
   KINDS,
   type Kind,
@@ -18,7 +29,11 @@ import {
   RAKE,
   SETTLE,
   SIDE,
+  SQUARE,
+  STEEP,
+  softened,
   start,
+  type Texture,
   tileWidth,
   WRAP,
 } from './core/texture';
@@ -33,6 +48,8 @@ const PLACES = 33;
 const PHOTO_MOST = 2560;
 /** The most a side of the copy Duotone's lightness is read from. */
 const SMALL_MOST = 768;
+/** The least a blur is, in the pixels it is drawn at: one wider is drawn at fewer. */
+const BLUR_LEAST = 2;
 
 const is = (blend: Blend) => `blend == ${BLEND_KEYS.indexOf(blend)}`;
 
@@ -56,6 +73,8 @@ uniform vec3 shown;
 uniform float place;
 uniform float depth;
 uniform float bends;
+uniform float square;
+uniform bool steep;
 uniform int axis;
 uniform float eye;
 uniform float bow;
@@ -174,10 +193,18 @@ void main() {
   vec3 c;
   if (blend >= 0) {
     // Seen through the texture: behind in texture.ts. Past the edges of the part that shows, the photo turns back.
-    vec2 part = 0.5 + (on - size / 2.0 - m.xy * bends) / (size * zoom);
+    vec2 lean = depth > 0.0 ? m.xy / depth : m.xy;
+    vec2 slope = steep ? m.xy * inversesqrt(max(1.0 - lean * lean, ${STEEP})) : m.xy;
+    vec2 seen = on - slope * bends;
+    if (square > 0.0) seen = mix(on, (floor((on + start) / square) + ${SQUARE.middle}) * square - start, depth);
+    vec2 part = 0.5 + (seen - size / 2.0) / (size * zoom);
     part = 1.0 - abs(1.0 - mod(part, 2.0));
     float scale = max(size.x / photoSize.x, size.y / photoSize.y);
-    vec3 b = texture(photo, shown.xy + (part - 0.5) * size / (photoSize * scale * shown.z)).rgb;
+    vec2 share = size / (photoSize * scale * shown.z);
+    vec2 uv = shown.xy + (part - 0.5) * share;
+    // A square's edge is a jump in the photo and not a small copy of it.
+    vec2 each = share / (size * zoom);
+    vec3 b = (square > 0.0 ? textureGrad(photo, uv, dFdx(on) * each, dFdy(on) * each) : texture(photo, uv)).rgb;
     c = mix(b, washed(b, t), amount);
     c = mix(vec3(dot(LUMA, c)), c, saturation);
   } else {
@@ -214,6 +241,32 @@ void main() {
   if (!wide) c = encode(clamp(toSrgb * decode(clamp(c, 0.0, 1.0)), 0.0, 1.0));
   vec3 n = vec3(hash(xy), hash(xy + vec2(71.3, 53.9)), hash(xy + vec2(29.3, 61.1))) - 0.5;
   color = vec4(c + n * noise, 1.0);
+}`;
+
+/** Blurs a photo one way, across or down: `soften` in blur.ts. */
+const BLUR = `#version 300 es
+precision highp float;
+uniform sampler2D photo;
+uniform vec2 target;
+uniform vec4 part;
+uniform vec2 way;
+out vec4 color;
+
+void main() {
+  vec2 at = gl_FragCoord.xy / target;
+  // Half a deviation between reads, out to three: as near a Gaussian as eight bits show.
+  vec2 dx = vec2(max(1.0 / target.x, way.x / 2.0), 0.0) * part.zw;
+  vec2 dy = vec2(0.0, max(1.0 / target.y, way.y / 2.0)) * part.zw;
+  vec3 sum = vec3(0.0);
+  float all = 0.0;
+  for (int i = -6; i <= 6; i++) {
+    float s = float(i) / 2.0;
+    vec2 p = 1.0 - abs(1.0 - mod(at + s * way, 2.0));
+    float share = exp(-s * s / 2.0);
+    sum += textureGrad(photo, part.xy + (p - 0.5) * part.zw, dx, dy).rgb * share;
+    all += share;
+  }
+  color = vec4(sum / all, 1.0);
 }`;
 
 const SAMPLERS = ['colors', 'tile', 'lights', 'photo'] as const;
@@ -272,15 +325,30 @@ class Tiles {
   }
 }
 
+/** A program and where its uniforms are. */
+interface Program {
+  program: WebGLProgram;
+  at: Record<string, WebGLUniformLocation | null>;
+}
+
 export class Renderer {
   private gl: WebGL2RenderingContext;
-  private at: Record<string, WebGLUniformLocation | null> = {};
+  private main!: Program;
+  private blur!: Program;
+  /** The photo once blurred across, and once blurred both ways, each with what draws into it. */
+  private soft: { texture: WebGLTexture; frame: WebGLFramebuffer }[] = [];
   private textures = {} as Record<Sampler, WebGLTexture>;
   private wide = false;
   private hasTile = false;
   private stale = true;
   /** What the lookups now on the processor were made from. */
-  private made: { colors?: string; lights?: string; photo?: Photo; stretch?: string } = {};
+  private made: {
+    colors?: string;
+    lights?: string;
+    photo?: Photo;
+    stretch?: string;
+    soft?: string;
+  } = {};
   private place = 0;
   private stretched = { low: 0, span: 1 };
   private tiles: Tiles;
@@ -316,30 +384,16 @@ export class Renderer {
     const { gl } = this;
     if ('drawingBufferColorSpace' in gl) gl.drawingBufferColorSpace = 'display-p3';
     this.wide = gl.drawingBufferColorSpace === 'display-p3';
-    const program = gl.createProgram();
-    for (const [type, source] of [
-      [gl.VERTEX_SHADER, VERTEX],
-      [gl.FRAGMENT_SHADER, FRAGMENT],
-    ] as const) {
-      const shader = gl.createShader(type)!;
-      gl.shaderSource(shader, source);
-      gl.compileShader(shader);
-      gl.attachShader(program, shader);
-      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS) && !gl.isContextLost()) {
-        throw new Error(gl.getShaderInfoLog(shader) ?? 'shader');
-      }
-    }
-    gl.linkProgram(program);
-    gl.useProgram(program);
-    const count = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS) ?? 0;
-    for (let i = 0; i < count; i++) {
-      const { name } = gl.getActiveUniform(program, i)!;
-      this.at[name] = gl.getUniformLocation(program, name);
-    }
+    this.blur = this.program(BLUR);
+    gl.useProgram(this.blur.program);
+    gl.uniform1i(this.blur.at.photo, SAMPLERS.indexOf('photo'));
+    this.main = this.program(FRAGMENT);
+    const { at } = this.main;
+    gl.useProgram(this.main.program);
     SAMPLERS.forEach((name, unit) => {
       this.textures[name] = gl.createTexture();
       this.bind(name);
-      gl.uniform1i(this.at[name], unit);
+      gl.uniform1i(at[name], unit);
       const wrap = name === 'tile' ? gl.REPEAT : gl.CLAMP_TO_EDGE;
       const mipped = name === 'tile' || name === 'photo';
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
@@ -359,11 +413,80 @@ export class Renderer {
         gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 16);
       }
     }
-    gl.uniform1i(this.at.wide, this.wide ? 1 : 0);
-    gl.uniformMatrix3fv(this.at.toSrgb, true, P3_TO_SRGB as number[]);
+    this.soft = [0, 1].map(() => {
+      const texture = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE0 + SAMPLERS.indexOf('photo'));
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.MIRRORED_REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.MIRRORED_REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      if (sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 16);
+      return { texture, frame: gl.createFramebuffer() };
+    });
+    gl.uniform1i(at.wide, this.wide ? 1 : 0);
+    gl.uniformMatrix3fv(at.toSrgb, true, P3_TO_SRGB as number[]);
     this.made = {};
     this.hasTile = false;
     this.stale = true;
+  }
+
+  private program(fragment: string): Program {
+    const { gl } = this;
+    const program = gl.createProgram();
+    for (const [type, source] of [
+      [gl.VERTEX_SHADER, VERTEX],
+      [gl.FRAGMENT_SHADER, fragment],
+    ] as const) {
+      const shader = gl.createShader(type)!;
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      gl.attachShader(program, shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS) && !gl.isContextLost()) {
+        throw new Error(gl.getShaderInfoLog(shader) ?? 'shader');
+      }
+    }
+    gl.linkProgram(program);
+    const at: Program['at'] = {};
+    const count = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS) ?? 0;
+    for (let i = 0; i < count; i++) {
+      const { name } = gl.getActiveUniform(program, i)!;
+      at[name] = gl.getUniformLocation(program, name);
+    }
+    return { program, at };
+  }
+
+  /** Blurs the part of the photo that shows, `part`, as `texture` does, and leaves it bound in the photo's place. It is kept until something it was made from changes. */
+  private soften(texture: Texture, curve: Curve | undefined, w: number, h: number, part: number[]) {
+    const { gl, made, blur, soft } = this;
+    const [pw, ph] = needs(curve, w, h);
+    const scale = pw / (w * (bendOf(curve)?.zoom ?? 1));
+    const by = blursBy(texture, unitFor(w, h)) * scale;
+    const fewer = Math.max(by / BLUR_LEAST, 1);
+    const [sw, sh] = [Math.ceil(pw / fewer), Math.ceil(ph / fewer)];
+    const key = [pw, ph, by, ...part].join();
+    if (made.soft !== key) {
+      made.soft = key;
+      gl.useProgram(blur.program);
+      gl.viewport(0, 0, sw, sh);
+      gl.uniform2f(blur.at.target, sw, sh);
+      this.bind('photo');
+      soft.forEach(({ texture, frame }, i) => {
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+        gl.bindTexture(gl.TEXTURE_2D, i ? soft[0].texture : this.textures.photo);
+        gl.uniform4fv(blur.at.part, i ? [0.5, 0.5, 1, 1] : part);
+        gl.uniform2f(blur.at.way, i ? 0 : by / pw, i ? by / ph : 0);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+      });
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.useProgram(this.main.program);
+    }
+    gl.activeTexture(gl.TEXTURE0 + SAMPLERS.indexOf('photo'));
+    gl.bindTexture(gl.TEXTURE_2D, soft[1].texture);
   }
 
   private bind(name: Sampler) {
@@ -379,13 +502,13 @@ export class Renderer {
 
   /** Draws `spec`, over the part of `photo` at `shown` if there is one, at `w` by `h` pixels. */
   draw(spec: Spec, photo: Photo | undefined, w: number, h: number, shown: PhotoPlace = WHOLE) {
-    const { gl, at, canvas, made } = this;
+    const { gl, canvas, made } = this;
+    const { at } = this.main;
     if (w < 1 || h < 1 || gl.isContextLost()) return;
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
     }
-    gl.viewport(0, 0, w, h);
 
     const { first, gradient, second, mid, bias, texture, curve, reflect } = spec;
     const wash = photo && spec.wash;
@@ -409,7 +532,10 @@ export class Renderer {
       gl.uniform2f(at.start, ...start(texture.kind, width, height, w, h));
       gl.uniform1f(at.depth, texture.depth);
       gl.uniform1f(at.bends, bendsBy(texture, unitFor(w, h)));
-    }
+      const square = texture.kind === 'mosaic' ? (SQUARE.across * width) / across : 0;
+      gl.uniform1f(at.square, square);
+      gl.uniform1i(at.steep, texture.kind === 'reeded' ? 1 : 0);
+    } else gl.uniform1f(at.square, 0);
     if (texture || curve || reflect) {
       if (made.lights !== colors) {
         made.lights = colors;
@@ -441,6 +567,7 @@ export class Renderer {
     if (photo && made.photo !== photo) {
       made.photo = photo;
       made.stretch = undefined;
+      made.soft = undefined;
       this.bind('photo');
       const bytes = new Uint8Array(photo.px.buffer);
       gl.texImage2D(
@@ -460,24 +587,39 @@ export class Renderer {
       // The lightness is stretched over the part of the photo that shows.
       const [sw, sh] = w > h ? [256, Math.ceil((256 * h) / w)] : [Math.ceil((256 * w) / h), 256];
       const { x, y, zoom } = shown;
-      const shape = [sw, sh, curve?.axis, curve?.amount, x, y, zoom].join();
-      if (made.stretch !== shape) {
-        made.stretch = shape;
+      const shape: unknown[] = [sw, sh, curve?.axis, curve?.amount, x, y, zoom];
+      if (texture) shape.push(texture.kind, texture.depth, texture.size);
+      const key = shape.join();
+      if (made.stretch !== key) {
+        made.stretch = key;
         const [pw, ph] = needs(curve, sw, sh);
-        this.stretched = stretch(lay(cover(photo.small, pw, ph, shown), curve, sw, sh));
+        const small = cover(photo.small, pw, ph, shown);
+        const soft = texture?.depth ? softened(small, texture, curve, sw, sh) : undefined;
+        const on = sheet(curve, sw, sh);
+        this.stretched = stretch(on ? lay(small, curve, sw, sh, on, soft) : (soft?.px ?? small));
       }
       gl.uniform2f(at.stretched, this.stretched.low, this.stretched.span);
     }
     if (photo) {
-      gl.uniform2f(at.photoSize, photo.w, photo.h);
       const { x, y, zoom } = fitted(shown, [photo.w, photo.h], needs(curve, w, h));
-      gl.uniform3f(at.shown, x, y, zoom);
+      if (texture?.depth) {
+        const scale = Math.max(w / photo.w, h / photo.h) * zoom;
+        this.soften(texture, curve, w, h, [x, y, w / (photo.w * scale), h / (photo.h * scale)]);
+        // Only the part that shows is in it.
+        gl.uniform2f(at.photoSize, w, h);
+        gl.uniform3f(at.shown, 0.5, 0.5, 1);
+      } else {
+        this.bind('photo');
+        gl.uniform2f(at.photoSize, photo.w, photo.h);
+        gl.uniform3f(at.shown, x, y, zoom);
+      }
     }
     gl.uniform1i(at.blend, photo ? BLEND_KEYS.indexOf(wash?.blend ?? 'none') : -1);
     gl.uniform1f(at.amount, wash?.amount ?? 0);
     gl.uniform1f(at.saturation, wash?.saturation ?? 1);
     gl.uniform1f(at.noise, photo || gradient || texture || curve || reflect ? NOISE / 255 : 0);
     gl.uniform2f(at.size, w, h);
+    gl.viewport(0, 0, w, h);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 }

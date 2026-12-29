@@ -2,7 +2,16 @@
 import { expect, test } from 'vitest';
 import { lay, needs } from '../src/core/curve';
 import { read } from '../src/core/line';
-import { behind, bendsBy, KIND_KEYS, shine, start, tile, tileWidth } from '../src/core/texture';
+import {
+  behind,
+  bendsBy,
+  blursBy,
+  KIND_KEYS,
+  shine,
+  start,
+  tile,
+  tileWidth,
+} from '../src/core/texture';
 
 const GRAY = 'gradient 0.80000 0.00000 0.000 0.40000 0.00000 0.000';
 const [W, H, UNIT] = [120, 90, 1];
@@ -44,18 +53,20 @@ test.each(KIND_KEYS)('%s moves the photo by its slopes, and flat leaves it alone
 });
 
 test('a photo turns back at its edges', () => {
-  const look = spec('texture reeded 1 2');
+  const look = spec('texture hammered 1 2');
   const texture = look.texture!;
+  // The blur evens the turn itself, so only what is well past it is held to its place.
+  const clear = 2 * blursBy(texture, UNIT);
   const px = behind(places(W, H), look, W, H, UNIT);
-  const { w: tw, h: th, values } = tile('reeded', tileWidth(texture, UNIT));
-  const [sx, sy] = start('reeded', tw, th, W, H);
+  const { w: tw, h: th, values } = tile('hammered', tileWidth(texture, UNIT));
+  const [sx, sy] = start('hammered', tw, th, W, H);
   let off = 0;
   let count = 0;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const n = (((y + sy) % th) * tw + ((x + sx) % tw)) * 3;
       const from = x + 0.5 - values[n] * bendsBy(texture, UNIT);
-      if (from > -2 && from < W + 2) continue;
+      if (from > -clear && from < W + clear) continue;
       off += Math.abs(px[(y * W + x) * 4] + 0.5 - (from < 0 ? -from : 2 * W - from));
       count++;
     }
@@ -100,4 +111,20 @@ test('a Highlight only lightens a photo, and lights nothing on a flat one', () =
     expect(lit.every((v, i) => v >= plain[i])).toBe(true);
     expect(lit.some((v, i) => v > plain[i] + 20)).toBe(true);
   }
+});
+
+test('Mosaic shows one color of the photo in each square', () => {
+  const look = spec('texture mosaic 1 2');
+  const px = behind(places(W, H), look, W, H, UNIT);
+  const { w: tw, h: th } = tile('mosaic', tileWidth(look.texture!, UNIT));
+  const [sx, sy] = start('mosaic', tw, th, W, H);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      // Eight pixels a square here, the line after it with it.
+      if ((x + sx) % 8 === 0 || (y + sy) % 8 === 0) continue;
+      const p = (y * W + x) * 4;
+      // Within the rounding of a pixel read more than once.
+      if (x) expect(Math.abs(px[p] - px[p - 4])).toBeLessThanOrEqual(1);
+      if (y) expect(Math.abs(px[p + 1] - px[p + 1 - W * 4])).toBeLessThanOrEqual(1);
+    }
 });

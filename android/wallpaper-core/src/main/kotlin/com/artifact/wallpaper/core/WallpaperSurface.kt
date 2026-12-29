@@ -403,33 +403,33 @@ internal object WallpaperSurface {
         }
     }
 
-    private class Blow(val x: Double, val y: Double, val deep: Double)
+    private class Blow(val x: Double, val y: Double, val r: Double)
 
-    /** Beaten metal: every blow a shallow bowl, with ridges where the bowls meet. */
+    /** Beaten metal: round blows into a flat sheet. One alone keeps its round edge, and two that meet share a straight ridge. */
     private fun hammered(w: Int, scale: Double): (Double) -> Row {
         val across = Kind.Hammered.across
         val blows = ArrayList<Blow>()
-        var n = 0
-        while (blows.size < 190) {
-            val blow = Blow(roll(61, n) * across, roll(62, n) * across, (0.9 + 0.25 * roll(63, n)) / 29.3)
-            n++
+        for (n in 0 until 6000) {
+            val blow = Blow(roll(61, n) * across, roll(62, n) * across, 12.5 + 3.5 * (roll(63, n) - 0.5))
+            // Nearer than two of them are wide, so some meet and some leave the sheet between.
             val clear = blows.all { other ->
                 val dx = apart(blow.x, other.x, across); val dy = apart(blow.y, other.y, across)
-                dx * dx + dy * dy > 16 * 16
+                dx * dx + dy * dy > 19.5 * 19.5
             }
             if (clear) blows += blow
         }
-        val reach = 34.0; val ridge = 1.1
         return { y ->
-            val row = Row(DoubleArray(w) { 40.0 }, DoubleArray(w))
+            val row = Row(DoubleArray(w), DoubleArray(w))
             for (blow in blows) {
+                val r = blow.r
                 val down = apart(y, blow.y, across)
+                // As far as its rounded rim goes.
+                val reach = r * 1.05
                 if (abs(down) >= reach) continue
                 near(blow.x, reach, w, scale) { i, right ->
-                    val bowl = (right * right + down * down) * blow.deep
-                    // The lower of the two, rounded where they are nearly level.
-                    val level = max(ridge - abs(bowl - row.height[i]), 0.0)
-                    row.height[i] = min(bowl, row.height[i]) - level * level / (4 * ridge)
+                    val bowl = 3.4 * ((right * right + down * down) / (r * r) - 1)
+                    val level = max(0.3 - abs(bowl - row.height[i]), 0.0)
+                    row.height[i] = min(bowl, row.height[i]) - level * level / 1.2
                 }
             }
             row

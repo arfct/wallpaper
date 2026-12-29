@@ -42,18 +42,27 @@ object WallpaperTexture {
      * as far as 0.7 of the most a normal can. [middle] is how far down the
      * tile the screen's middle is: Damask's is the middle of a figure.
      * [shine] is the Highlight it starts with, and [bends] how far in dp a
-     * slope all the way over moves the photo seen through it.
+     * slope all the way over moves the photo seen through it. [blurs] is how
+     * far in dp it scatters that photo: plaster soaks it up, and clear glass
+     * hardly does.
      */
-    enum class Kind(val key: String, val label: String, val across: Double, val down: Double, val slope: Double, val shine: Double, val bends: Double, val middle: Double = 0.5) {
-        Damask("damask", "Damask", 190.0, 285.0, 1.0, shine = 0.2, bends = 14.0, middle = 0.75),
-        Linen("linen", "Linen", 125.0, 125.0, 1.0, shine = 0.0, bends = 6.0),
-        Herringbone("herringbone", "Herringbone", 80.0, 80.0, 0.75, shine = 0.1, bends = 7.0),
-        Reeded("reeded", "Reeded", 72.0, 24.0, 1.05, shine = 0.8, bends = 20.0),
-        Seeded("seeded", "Seeded", 240.0, 240.0, 0.8, shine = 0.4, bends = 30.0),
-        Plaster("plaster", "Plaster", 300.0, 300.0, 0.24, shine = 0.0, bends = 22.0),
-        Hammered("hammered", "Hammered", 300.0, 300.0, 0.95, shine = 0.9, bends = 28.0),
-        Mosaic("mosaic", "Mosaic", 256.0, 256.0, 1.0, shine = 0.4, bends = 6.0),
+    enum class Kind(val key: String, val label: String, val across: Double, val down: Double, val slope: Double, val shine: Double, val bends: Double, val blurs: Double, val middle: Double = 0.5) {
+        Damask("damask", "Damask", 190.0, 285.0, 1.0, shine = 0.2, bends = 14.0, blurs = 1.5, middle = 0.75),
+        Linen("linen", "Linen", 125.0, 125.0, 1.0, shine = 0.0, bends = 6.0, blurs = 1.2),
+        Herringbone("herringbone", "Herringbone", 80.0, 80.0, 0.75, shine = 0.1, bends = 7.0, blurs = 1.6),
+        Reeded("reeded", "Reeded", 72.0, 24.0, 1.05, shine = 0.8, bends = 16.0, blurs = 1.8),
+        Seeded("seeded", "Seeded", 240.0, 240.0, 0.8, shine = 0.4, bends = 30.0, blurs = 1.0),
+        Plaster("plaster", "Plaster", 300.0, 300.0, 0.24, shine = 0.0, bends = 22.0, blurs = 5.0),
+        Hammered("hammered", "Hammered", 300.0, 300.0, 0.95, shine = 0.9, bends = 28.0, blurs = 3.0),
+        Mosaic("mosaic", "Mosaic", 256.0, 256.0, 1.0, shine = 0.4, bends = 0.0, blurs = 1.6),
     }
+
+    /** Mosaic's squares and the lines between are this many dp, and the square's middle is [SQUARE_MIDDLE] of the way across. Each shows one color of the photo. */
+    private const val SQUARE = 4.0
+    private const val SQUARE_MIDDLE = 0.375
+
+    /** Reeded bends the photo by its slope and not its lean, so the most at a rib's edges, where the glass is steep. This is the least of 1 - lean² it is divided by the root of. */
+    private const val STEEP = 0.04
 
     const val SIZE_MIN = 0.5
     const val SIZE_MAX = 2.0
@@ -369,24 +378,36 @@ object WallpaperTexture {
      * [photo], [pw] by [ph], laid on the sheet of a picture [w] by [h] and
      * seen through the texture as through a pane of glass whose back is flat:
      * a slope shows what is behind its higher side, so a bump makes it
-     * larger. Past its edges the photo turns back. [photo] is in the
+     * larger. Past its edges the photo turns back. The texture scatters it
+     * too, by [Kind.blurs], and Mosaic lays it in squares of one color each. [photo] is in the
      * picture's shape, at the size [WallpaperCurve.needs] or a smaller one
      * where it has no more detail.
      */
     fun behind(photo: ByteArray, pw: Int, ph: Int, spec: ColorWallpaper.Spec, w: Int, h: Int, unit: Double = ColorWallpaper.unit(w, h), stopped: () -> Boolean = ColorWallpaper.NEVER): ByteArray {
-        val texture = spec.texture?.takeIf { it.depth > 0 } ?: return WallpaperCurve.lay(photo, pw, ph, spec.curve, w, h, stopped, null)
+        val texture = spec.texture?.takeIf { it.depth > 0 } ?: return WallpaperCurve.lay(photo, pw, ph, spec.curve, w, h, stopped, through = null)
         val tile = tile(texture, unit, stopped)
         val values = tile.values; val tw = tile.w; val th = tile.h
         val (startX, startY) = start(texture.kind, tile, w, h)
         // A larger texture is thicker, and moves the photo further.
-        val far = texture.depth.coerceAtMost(1.0) * texture.kind.bends * texture.size.coerceIn(SIZE_MIN, SIZE_MAX) * unit
+        val depth = texture.depth.coerceAtMost(1.0)
+        val by = depth * texture.size.coerceIn(SIZE_MIN, SIZE_MAX) * unit
+        val far = by * texture.kind.bends
+        val steep = texture.kind == Kind.Reeded
+        val square = if (texture.kind == Kind.Mosaic) SQUARE * tw / Kind.Mosaic.across else 0.0
+        val scale = pw / (w * (WallpaperCurve.bend(spec.curve)?.zoom ?: 1.0))
+        val soft = WallpaperBlur.soften(photo, pw, ph, texture.kind.blurs * by * scale, stopped)
         val sheet = WallpaperCurve.sheet(spec.curve, w, h)
         val midX = startX + w / 2.0 - 0.5; val midY = startY + h / 2.0 - 0.5
-        return WallpaperCurve.lay(photo, pw, ph, spec.curve, w, h, stopped) {
+        return WallpaperCurve.lay(photo, pw, ph, spec.curve, w, h, stopped, soft) {
             val on = sheet?.finder()
             WallpaperCurve.Finder { x, y, out ->
                 if (on != null) on.spot(x, y, out) else { out[0] = x - w / 2.0; out[1] = y - h / 2.0 }
                 val px = midX + out[0]; val py = midY + out[1]
+                if (square > 0) {
+                    out[0] += ((floor((px + 0.5) / square) + SQUARE_MIDDLE) * square - (px + 0.5)) * depth
+                    out[1] += ((floor((py + 0.5) / square) + SQUARE_MIDDLE) * square - (py + 0.5)) * depth
+                    return@Finder
+                }
                 val x0 = floor(px).toInt(); val y0 = floor(py).toInt()
                 val fx = px - x0; val fy = py - y0
                 val l = Math.floorMod(x0, tw); val r = if (l + 1 == tw) 0 else l + 1
@@ -394,7 +415,8 @@ object WallpaperTexture {
                 for (k in 0..1) {
                     val top = values[(t * tw + l) * 3 + k] * (1 - fx) + values[(t * tw + r) * 3 + k] * fx
                     val bottom = values[(d + l) * 3 + k] * (1 - fx) + values[(d + r) * 3 + k] * fx
-                    out[k] -= (top * (1 - fy) + bottom * fy) * far
+                    val lean = top * (1 - fy) + bottom * fy
+                    out[k] -= (if (steep) lean / sqrt((1 - lean * lean).coerceAtLeast(STEEP)) else lean) * far
                 }
             }
         }

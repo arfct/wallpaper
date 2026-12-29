@@ -427,33 +427,33 @@ enum WallpaperSurface {
         }
     }
 
-    /// Beaten metal: every blow a shallow bowl, with ridges where the bowls meet.
+    /// Beaten metal: round blows into a flat sheet. One alone keeps its round edge, and two that meet share a straight ridge.
     private static func hammered(_ w: Int, _ scale: Double) -> @Sendable (Double) -> Row {
         let across = WallpaperTexture.Kind.hammered.across
-        struct Blow { let x, y, deep: Double }
+        struct Blow { let x, y, r: Double }
         var blows: [Blow] = []
-        var n = 0
-        while blows.count < 190 {
-            let (x, y, deep) = (roll(61, n) * across, roll(62, n) * across, (0.9 + 0.25 * roll(63, n)) / 29.3)
-            n += 1
+        for n in 0..<6000 {
+            let (x, y) = (roll(61, n) * across, roll(62, n) * across)
+            // Nearer than two of them are wide, so some meet and some leave the sheet between.
             let clear = blows.allSatisfy { other in
                 let (dx, dy) = (apart(x, other.x, across), apart(y, other.y, across))
-                return dx * dx + dy * dy > 16 * 16
+                return dx * dx + dy * dy > 19.5 * 19.5
             }
-            if clear { blows.append(Blow(x: x, y: y, deep: deep)) }
+            if clear { blows.append(Blow(x: x, y: y, r: 12.5 + 3.5 * (roll(63, n) - 0.5))) }
         }
         let all = blows
-        let reach = 34.0, ridge = 1.1
         return { y in
-            var row = Row(height: .init(repeating: 40, count: w), sheen: .init(repeating: 0, count: w))
+            let flat = [Double](repeating: 0, count: w)
+            var row = Row(height: flat, sheen: flat)
             for blow in all {
                 let down = apart(y, blow.y, across)
+                // As far as its rounded rim goes.
+                let reach = blow.r * 1.05
                 guard abs(down) < reach else { continue }
                 near(blow.x, reach, w, scale) { i, right in
-                    let bowl = (right * right + down * down) * blow.deep
-                    // The lower of the two, rounded where they are nearly level.
-                    let level = max(ridge - abs(bowl - row.height[i]), 0)
-                    row.height[i] = min(bowl, row.height[i]) - level * level / (4 * ridge)
+                    let bowl = 3.4 * ((right * right + down * down) / (blow.r * blow.r) - 1)
+                    let level = max(0.3 - abs(bowl - row.height[i]), 0)
+                    row.height[i] = min(bowl, row.height[i]) - level * level / 1.2
                 }
             }
             return row

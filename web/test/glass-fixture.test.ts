@@ -32,6 +32,10 @@ const LINES = [
         `${COLORS} texture hammered 0.700 1.500 curve ${axis} ${amount.toFixed(3)} reflect 0.800 wash photo-soft-light 1.000`,
     ),
   ),
+  // Blurred enough to be done at fewer pixels.
+  ...['plaster', 'reeded', 'mosaic', 'hammered'].map(
+    (kind) => `${COLORS} texture ${kind} 1.000 2.000 curve pillow 0.500 wash tint 0.000`,
+  ),
   `${COLORS} curve vertical 0.700 reflect 1.000 wash multiply 0.500`,
   `${COLORS} reflect 1.000 wash duotone 1.000`,
 ];
