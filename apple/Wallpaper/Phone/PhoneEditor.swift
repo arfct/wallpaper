@@ -29,6 +29,7 @@ struct PhoneEditor: View {
     @Environment(\.displayScale) private var scale
     @Environment(\.openURL) private var openURL
 
+    private static let privacy = URL(string: "https://artifact.com/privacy?Artifact+Wallpaper")!
     private static let log = Logger(subsystem: "com.artifact.wallpaper", category: "phone")
 
     var body: some View {
@@ -170,6 +171,7 @@ struct PhoneEditor: View {
             Menu {
                 Button("Save to Photos", systemImage: "square.and.arrow.down") { save() }
                 Button("Set Up Shortcut", systemImage: "square.2.layers.3d") { settingUp = true }
+                Button("Privacy Policy", systemImage: "hand.raised") { openURL(Self.privacy) }
             } label: { RoundLabel(symbol: "ellipsis") }
                 .accessibilityLabel("More")
         }

@@ -29,7 +29,7 @@ class WallpaperApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        OwnWallpaper.install(OwnWallpaper.Host(LiveWallpaper::class.java, files = "$packageName.files", debug = BuildConfig.DEBUG))
+        OwnWallpaper.install(OwnWallpaper.Host(LiveWallpaper::class.java, files = "$packageName.files", debug = BuildConfig.DEBUG, privacy = "https://artifact.com/privacy?Artifact+Wallpaper"))
     }
 }
 

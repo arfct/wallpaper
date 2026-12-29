@@ -26,6 +26,7 @@ final class PhoneEditorTests: XCTestCase {
         XCTAssert(app.buttons["Set Wallpaper"].waitForExistence(timeout: 3))
 
         app.buttons["More"].tap()
+        XCTAssert(app.buttons["Privacy Policy"].waitForExistence(timeout: 3))
         app.buttons["Save to Photos"].tap()
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"].firstMatch
         if allow.waitForExistence(timeout: 5) { allow.tap() }
