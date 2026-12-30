@@ -32,7 +32,7 @@ unconfirmed: [date, status, category, tags, media]
 
 Artifact Wallpaper lights its eight textures with the colors of the gradient. Each texture is drawn from shapes as a surface of heights. A slope that faces the gradient's lightest color turns toward that color, and one that faces away turns toward the darkest. Hammered, in the first image, is a tile of 190 shallow bowls with a ridge wherever two meet. A photo behind a texture is seen through it as through a pane of glass, so Reeded's ribs cut the mountains in the second image into strips.
 
-Random Colors takes the colors from the 299 palettes of two or three colors in Sanzo Wada's A Dictionary of Color Combinations. A photo takes them by one of seven blends, starting on Recolor, which prints it in the colors with the darker one in the shadows.
+Random Colors takes the colors from the 299 palettes of two or three colors in Sanzo Wada's A Dictionary of Color Combinations. A photo takes them by one of seven blends, starting on Recolor, which prints it in the colors, the top one in the highlights and the bottom one in the shadows.
 
 On Android it is a live wallpaper, and with Tilt-lighting on, tipping the phone moves the light over the texture. The Mac app adds its tiles to the Wallpaper pane of System Settings. iOS lets no app set the wallpaper, so on iPhone and iPad the app makes a picture that a shortcut sets or that is saved to Photos, and wallpaper.fyi offers the picture as a download. The Kotlin, the Swift and the TypeScript draw the same picture, to within one 8-bit step. Artifact Wallpaper began in December 2026 inside Quicksilver for Android, which embeds it.
 
