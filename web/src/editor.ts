@@ -164,7 +164,7 @@ export class Editor {
 
   /** Puts another palette in the colors' place, over the same texture or photo. */
   randomize() {
-    this.spec = random(this.spec);
+    this.spec = random(this.spec, this.has('photo') && this.wash.blend === 'duotone');
     this.choose('top');
   }
 

@@ -3,6 +3,7 @@ package com.artifact.wallpaper.core
 import com.artifact.wallpaper.core.ColorWallpaper.Spec
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class WallpaperPalettesTest {
@@ -23,5 +24,11 @@ class WallpaperPalettesTest {
             assertEquals(0.5, next.bias)
             spec = next
         }
+    }
+
+    @Test
+    fun recolorsRandomPaletteHasItsLighterEndOnTop() {
+        val spec = Spec(ColorWallpaper.parse("#1e1e1e")!!)
+        repeat(200) { WallpaperPalettes.random(spec, recolor = true).let { assertTrue(it.first.l >= it.second!!.l) } }
     }
 }

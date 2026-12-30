@@ -23,9 +23,13 @@ const apply = (palette: Oklch[], spec: Spec): Spec => ({
 
 const colors = ({ first, second, mid }: Spec) => JSON.stringify([first, second, mid]);
 
-/** `spec` in the colors of a palette other than the one it has. */
-export function random(spec: Spec): Spec {
-  const others = PALETTES.map((palette) => apply(palette, spec)).filter(
+/** `palette` with the lighter of its ends on top, so Recolor keeps a photo's light and dark. */
+const lit = (palette: Oklch[]): Oklch[] =>
+  palette[0].l < palette[palette.length - 1].l ? [...palette].reverse() : palette;
+
+/** `spec` in the colors of a palette other than the one it has, for Recolor with the lighter end on top. */
+export function random(spec: Spec, recolor = false): Spec {
+  const others = PALETTES.map((palette) => apply(recolor ? lit(palette) : palette, spec)).filter(
     (next) => colors(next) !== colors(spec),
   );
   return others[Math.floor(Math.random() * others.length)];

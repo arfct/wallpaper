@@ -181,6 +181,24 @@ final class PhoneEditorTests: XCTestCase {
         XCTAssertEqual(app.buttons["Texture"].value as? String, "On")
     }
 
+    /// Swapping the colors of a photo in Recolor turns its light and dark over, and a second swap puts them back.
+    @MainActor func testSwapTurnsRecolorOver() {
+        let app = start()
+        app.buttons["Image"].tap()
+        app.buttons["Choose Photo…"].tap()
+        sleep(4)
+        app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo, '")).firstMatch.tap()
+        XCTAssert(app.buttons["Remove Image"].waitForExistence(timeout: 10))
+        app.buttons["Color"].firstMatch.tap()
+        XCTAssert(app.buttons["Blend: Recolor"].waitForExistence(timeout: 3))
+        choose("Custom", app)
+        for name in ["1 before", "2 swapped", "3 back"] {
+            sleep(2)
+            shoot(name)
+            app.buttons["Swap Colors"].tap()
+        }
+    }
+
     /// A drag from the middle and a pinch make the texture larger, and a drag toward it smaller.
     @MainActor func testTheTextureIsSizedOnThePreview() {
         let app = start()

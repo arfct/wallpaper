@@ -258,7 +258,7 @@ final class WallpaperEditorModel {
 
     /// Puts another palette in the colors' place, over the same texture or photo.
     func randomize() {
-        spec = WallpaperPalettes.random(spec)
+        spec = WallpaperPalettes.random(spec, recolor: has(.photo) && blend == .duotone)
         choose(.top)
     }
 

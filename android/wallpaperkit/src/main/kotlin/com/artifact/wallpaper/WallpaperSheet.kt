@@ -374,7 +374,7 @@ fun WallpaperSheet(
                         }
                     }
                     Spacer(Modifier.weight(1f))
-                    SheetButton(R.drawable.wallpaper_ic_random, "Random Colors", "color-random", on = false) { show(WallpaperPalettes.random(spec), false) }
+                    SheetButton(R.drawable.wallpaper_ic_random, "Random Colors", "color-random", on = false) { show(WallpaperPalettes.random(spec, recolor = photoMode && wash.blend == PhotoWash.Blend.Duotone), false) }
                 }
             }
         }

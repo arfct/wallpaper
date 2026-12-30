@@ -77,16 +77,16 @@ public enum PhotoWash {
 
     typealias Stop = (at: Double, color: ColorWallpaper.Oklch)
 
-    /// Duotone's ramp from the photo's darkest to its lightest: between a
-    /// chosen pair, through their middle color as far from
-    /// each as on the gradient, or a monotone of one color.
+    /// Duotone's ramp from the photo's darkest to its lightest: from the
+    /// bottom color of a chosen pair to the top one, whichever is darker,
+    /// through their middle color as far from each as on the gradient, or a
+    /// monotone of one color.
     static func tones(_ spec: ColorWallpaper.Spec) -> [Stop] {
         let first = ColorWallpaper.fit(spec.first)
         if spec.gradient, let second = spec.second.map(ColorWallpaper.fit) {
-            let (dark, light) = second.l <= first.l ? (second, first) : (first, second)
-            guard let mid = spec.middle.map(ColorWallpaper.fit) else { return [(0, dark), (1, light)] }
-            // The bias is from the top color, and this ramp is from the darker.
-            return [(0, dark), (second.l <= first.l ? 1 - spec.bias : spec.bias, mid), (1, light)]
+            guard let mid = spec.middle.map(ColorWallpaper.fit) else { return [(0, second), (1, first)] }
+            // The bias is from the top color, and this ramp is from the bottom one.
+            return [(0, second), (1 - spec.bias, mid), (1, first)]
         }
         let shadow = ColorWallpaper.darker(first, by: max(first.l - shadowL, 0))
         let highlight = ColorWallpaper.Pick(l: highlightL, vivid: ColorWallpaper.vivid(first) * 0.5, h: first.h).color

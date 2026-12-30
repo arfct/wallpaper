@@ -117,7 +117,7 @@ internal class EditorModel(private val editor: WallpaperEditor, start: ColorWall
     }
 
     fun removeMiddle() { spec = spec.copy(mid = null, bias = 0.5); choose(Stop.Bottom) }
-    fun randomize() { spec = WallpaperPalettes.random(spec); choose(Stop.Top) }
+    fun randomize() { spec = WallpaperPalettes.random(spec, recolor = editor.photoMode && wash.blend == PhotoWash.Blend.Duotone); choose(Stop.Top) }
     fun swap() { if (spec.gradient) { spec = spec.swapped; choose(stop) } }
 
     // The effects
