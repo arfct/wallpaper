@@ -379,7 +379,7 @@ object WallpaperTexture {
      * seen through the texture as through a pane of glass whose back is flat:
      * a slope shows what is behind its higher side, so a bump makes it
      * larger. Past its edges the photo turns back. The texture scatters it
-     * too, by [Kind.blurs], and Mosaic lays it in squares of one color each. [photo] is in the
+     * too, by [Kind.blurs] and the wash's blur, and Mosaic lays it in squares of one color each. [photo] is in the
      * picture's shape, at the size [WallpaperCurve.needs] or a smaller one
      * where it has no more detail.
      */
@@ -395,7 +395,7 @@ object WallpaperTexture {
         val steep = texture.kind == Kind.Reeded
         val square = if (texture.kind == Kind.Mosaic) SQUARE * tw / Kind.Mosaic.across else 0.0
         val scale = pw / (w * (WallpaperCurve.bend(spec.curve)?.zoom ?: 1.0))
-        val soft = WallpaperBlur.soften(photo, pw, ph, texture.kind.blurs * by * scale, stopped)
+        val soft = WallpaperBlur.soften(photo, pw, ph, texture.kind.blurs * (spec.wash?.blur ?: 1.0) * by * scale, stopped)
         val sheet = WallpaperCurve.sheet(spec.curve, w, h)
         val midX = startX + w / 2.0 - 0.5; val midY = startY + h / 2.0 - 0.5
         return WallpaperCurve.lay(photo, pw, ph, spec.curve, w, h, stopped, soft) {

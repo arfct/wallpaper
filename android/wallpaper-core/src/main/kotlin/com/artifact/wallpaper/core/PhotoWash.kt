@@ -51,12 +51,17 @@ object PhotoWash {
     const val SATURATION_MIN = 0.0
     const val SATURATION_MAX = 2.0
 
+    /** The least and most [Wash.blur]. */
+    const val BLUR_MIN = 0.0
+    const val BLUR_MAX = 2.0
+
     /**
      * How the color lies over the photo: [blend], [amount] from 0 (the
      * photo) to 1 (the blend whole), and the [saturation] of the result,
-     * 1 as it is.
+     * 1 as it is. [blur] is how much of its own blur a texture over the
+     * photo has.
      */
-    data class Wash(val blend: Blend, val amount: Double = blend.amount, val saturation: Double = 1.0) {
+    data class Wash(val blend: Blend, val amount: Double = blend.amount, val saturation: Double = 1.0, val blur: Double = 1.0) {
         /** Whether it leaves the photo as it is. */
         val bare: Boolean get() = (blend == Blend.None || amount <= 0.0) && saturation == 1.0
     }

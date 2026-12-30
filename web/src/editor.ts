@@ -22,7 +22,7 @@ import { type Curve, needs } from './core/curve';
 import { random } from './core/palettes';
 import { moved, type PhotoPlace, type Size, WHOLE, zoomed } from './core/place';
 import { KINDS, type Kind, lampAt, SIZE_MAX, SIZE_MIN, type Texture } from './core/texture';
-import { BLENDS, type Blend, type Wash } from './core/wash';
+import { BLENDS, BLUR_MAX, type Blend, type Wash } from './core/wash';
 import type { Photo } from './drawing';
 import { whole } from './slider';
 
@@ -263,6 +263,15 @@ export class Editor {
 
   set strength(amount: number) {
     this.wash = { ...this.wash, amount };
+  }
+
+  /** How much of its own blur the texture has over the photo. */
+  get blur(): number {
+    return this.wash.blur ?? 1;
+  }
+
+  set blur(blur: number) {
+    this.wash = { ...this.wash, blur: whole(clamp(blur, 0, BLUR_MAX)) };
   }
 
   /** Puts a photo behind the texture, if there is one, in another photo's place: it starts as Duotone, whole, with the lighter color on top. */

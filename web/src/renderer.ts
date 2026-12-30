@@ -456,12 +456,19 @@ export class Renderer {
     return { program, at };
   }
 
-  /** Blurs the part of the photo that shows, `part`, as `texture` does, and leaves it bound in the photo's place. It is kept until something it was made from changes. */
-  private soften(texture: Texture, curve: Curve | undefined, w: number, h: number, part: number[]) {
+  /** Blurs the part of the photo that shows, `part`, as `texture` does, by `amount` of its own blur, and leaves it bound in the photo's place. It is kept until something it was made from changes. */
+  private soften(
+    texture: Texture,
+    curve: Curve | undefined,
+    w: number,
+    h: number,
+    part: number[],
+    amount?: number,
+  ) {
     const { gl, made, blur, soft } = this;
     const [pw, ph] = needs(curve, w, h);
     const scale = pw / (w * (bendOf(curve)?.zoom ?? 1));
-    const by = blursBy(texture, unitFor(w, h)) * scale;
+    const by = blursBy(texture, unitFor(w, h), amount) * scale;
     const fewer = Math.max(by / BLUR_LEAST, 1);
     const [sw, sh] = [Math.ceil(pw / fewer), Math.ceil(ph / fewer)];
     const key = [pw, ph, by, ...part].join();
@@ -588,13 +595,15 @@ export class Renderer {
       const [sw, sh] = w > h ? [256, Math.ceil((256 * h) / w)] : [Math.ceil((256 * w) / h), 256];
       const { x, y, zoom } = shown;
       const shape: unknown[] = [sw, sh, curve?.axis, curve?.amount, x, y, zoom];
-      if (texture) shape.push(texture.kind, texture.depth, texture.size);
+      if (texture) shape.push(texture.kind, texture.depth, texture.size, wash?.blur);
       const key = shape.join();
       if (made.stretch !== key) {
         made.stretch = key;
         const [pw, ph] = needs(curve, sw, sh);
         const small = cover(photo.small, pw, ph, shown);
-        const soft = texture?.depth ? softened(small, texture, curve, sw, sh) : undefined;
+        const soft = texture?.depth
+          ? softened(small, texture, curve, sw, sh, wash?.blur)
+          : undefined;
         const on = sheet(curve, sw, sh);
         this.stretched = stretch(on ? lay(small, curve, sw, sh, on, soft) : (soft?.px ?? small));
       }
@@ -604,7 +613,8 @@ export class Renderer {
       const { x, y, zoom } = fitted(shown, [photo.w, photo.h], needs(curve, w, h));
       if (texture?.depth) {
         const scale = Math.max(w / photo.w, h / photo.h) * zoom;
-        this.soften(texture, curve, w, h, [x, y, w / (photo.w * scale), h / (photo.h * scale)]);
+        const part = [x, y, w / (photo.w * scale), h / (photo.h * scale)];
+        this.soften(texture, curve, w, h, part, wash?.blur);
         // Only the part that shows is in it.
         gl.uniform2f(at.photoSize, w, h);
         gl.uniform3f(at.shown, 0.5, 0.5, 1);

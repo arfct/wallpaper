@@ -33,6 +33,8 @@ data class SliderStops(val from: Int, val to: Int, val stops: List<Int>) {
         /** Photo strength, texture depth and highlight strength. */
         val AMOUNT = SliderStops(0, 100, listOf(0, 25, 50, 75, 100))
         val SIZE = SliderStops(50, 200, listOf(50, 100, 150, 200))
+        /** How much of its own blur a texture has over a photo. */
+        val BLUR = SliderStops(0, 200, listOf(0, 50, 100, 150, 200))
         val CURVE = SliderStops(-100, 100, listOf(-100, -50, 0, 50, 100))
         val MIDDLE = SliderStops(25, 75, listOf(25, 50, 75))
     }

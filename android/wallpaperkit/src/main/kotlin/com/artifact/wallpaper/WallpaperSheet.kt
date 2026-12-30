@@ -238,7 +238,7 @@ fun WallpaperSheet(
     // (no wash, or None) opens as the first blend at no strength, so it looks as it was.
     var wash by remember {
         val kept = start.wash?.takeIf { it.blend != PhotoWash.Blend.None }
-        mutableStateOf(kept ?: if (photoMode) PhotoWash.Wash(BLENDS[0], 0.0) else PhotoWash.Wash(PhotoWash.Blend.Duotone))
+        mutableStateOf(kept ?: if (photoMode) PhotoWash.Wash(BLENDS[0], 0.0, blur = start.wash?.blur ?: 1.0) else PhotoWash.Wash(PhotoWash.Blend.Duotone))
     }
     val strengths = remember { mutableMapOf<PhotoWash.Blend, Double>().also { m -> start.wash?.let { m[it.blend] = it.amount } } }
     // A saturation kept from before the slider went stays as it was; the colors chosen are the way to change it now.
@@ -337,7 +337,7 @@ fun WallpaperSheet(
                             { PhotoMenu(editor, R.drawable.wallpaper_ic_panorama, "Change photo") },
                             { KindMenu("Blend", "wallpaper-blend", BLENDS, wash.blend, { it.label }, { "wash-${it.key}" }) { blend ->
                                 strengths[wash.blend] = wash.amount
-                                wash = PhotoWash.Wash(blend, strengths[blend] ?: blend.amount)
+                                wash = PhotoWash.Wash(blend, strengths[blend] ?: blend.amount, blur = wash.blur)
                             } },
                             "Strength", wash.amount, SliderStops.AMOUNT, "wash-amount",
                             remove = "Remove photo" to "photo-remove", onRemove = { editor.removePhoto() },

@@ -50,12 +50,15 @@ export const OFFERED: readonly Blend[] = [
 ];
 
 export const SATURATION_MAX = 2;
+/** The most of its own blur a texture can have. */
+export const BLUR_MAX = 2;
 
-/** `amount` from 0, the photo, to 1, the blend whole, and the `saturation` of the result, 1 as it is. */
+/** `amount` from 0, the photo, to 1, the blend whole, and the `saturation` of the result, 1 as it is. `blur` is how much of its own blur a texture over the photo has, 1 where it is missing. */
 export interface Wash {
   blend: Blend;
   amount: number;
   saturation: number;
+  blur?: number;
 }
 
 export const isBare = ({ blend, amount, saturation }: Wash): boolean =>

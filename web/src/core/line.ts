@@ -3,13 +3,13 @@
  * `gradient`, the colors as L C H, then `mid` with its L C H and bias, then
  * `texture` with its key, depth and size, then `curve` with its axis and amount
  * (Android doesn't have it), then `wash` with its blend, amount,
- * and saturation where it is not 1.
+ * and saturation where it is not 1, and after that the photo's blur where that is not 1.
  */
 
 import { BIAS_MAX, BIAS_MIN, clamp, type Oklch, type Spec } from './color';
 import { AXES } from './curve';
 import { isKind, SIZE_MAX, SIZE_MIN } from './texture';
-import { BLENDS, isBlend, SATURATION_MAX } from './wash';
+import { BLENDS, BLUR_MAX, isBlend, SATURATION_MAX } from './wash';
 
 const lch = ({ l, c, h }: Oklch) => `${l.toFixed(5)} ${c.toFixed(5)} ${h.toFixed(3)}`;
 
@@ -26,9 +26,10 @@ export function write(spec: Spec): string {
   if (spec.curve) parts.push('curve', spec.curve.axis, spec.curve.amount.toFixed(3));
   if (spec.reflect) parts.push('reflect', spec.reflect.toFixed(3));
   if (spec.wash) {
-    const { blend, amount, saturation } = spec.wash;
+    const { blend, amount, saturation, blur = 1 } = spec.wash;
     parts.push('wash', blend, amount.toFixed(3));
-    if (saturation !== 1) parts.push(saturation.toFixed(3));
+    if (saturation !== 1 || blur !== 1) parts.push(saturation.toFixed(3));
+    if (blur !== 1) parts.push(blur.toFixed(3));
   }
   return parts.join(' ');
 }
@@ -93,6 +94,7 @@ export function read(line: string): Spec | undefined {
       amount: clamp(values[0] ?? BLENDS[blend].amount),
       saturation: clamp(values[1] ?? 1, 0, SATURATION_MAX),
     };
+    if (values[2] !== undefined) spec.wash.blur = clamp(values[2], 0, BLUR_MAX);
   }
   return spec;
 }

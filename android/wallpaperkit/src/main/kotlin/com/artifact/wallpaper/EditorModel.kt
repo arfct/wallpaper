@@ -45,7 +45,7 @@ internal class EditorModel(private val editor: WallpaperEditor, start: ColorWall
 
     /** How the colors lie over the photo. One kept bare opens as the first blend at no strength, so it looks as it was. */
     private var wash by mutableStateOf(
-        start.wash?.takeIf { it.blend != PhotoWash.Blend.None } ?: if (editor.photoMode) PhotoWash.Wash(BLENDS[0], 0.0, start.wash?.saturation ?: 1.0) else PhotoWash.Wash(PhotoWash.Blend.Duotone),
+        start.wash?.takeIf { it.blend != PhotoWash.Blend.None } ?: if (editor.photoMode) PhotoWash.Wash(BLENDS[0], 0.0, start.wash?.saturation ?: 1.0, start.wash?.blur ?: 1.0) else PhotoWash.Wash(PhotoWash.Blend.Duotone),
     )
     private val strengths = mutableMapOf<PhotoWash.Blend, Double>()
 
@@ -191,12 +191,17 @@ internal class EditorModel(private val editor: WallpaperEditor, start: ColorWall
         get() = washing
         set(blend) {
             strengths[wash.blend] = wash.amount
-            wash = PhotoWash.Wash(blend, strengths[blend] ?: blend.amount, wash.saturation)
+            wash = PhotoWash.Wash(blend, strengths[blend] ?: blend.amount, wash.saturation, wash.blur)
         }
 
     var strength: Int
         get() = percent(wash.amount)
         set(to) { wash = wash.copy(amount = SliderStops.AMOUNT.whole(to.toDouble()) / 100.0) }
+
+    /** How much of its own blur the texture has over the photo. */
+    var blur: Int
+        get() = percent(wash.blur)
+        set(to) { wash = wash.copy(blur = SliderStops.BLUR.whole(to.toDouble()) / 100.0) }
 
     // The colors alone, so that a Highlight's strength doesn't look for the lightest again.
     private val colors by derivedStateOf { spec.copy(texture = null, curve = null, reflect = null, light = null) }

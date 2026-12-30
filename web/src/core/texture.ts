@@ -354,7 +354,7 @@ export function behind(
   h: number,
   unit = unitFor(w, h),
 ): Uint8ClampedArray<ArrayBuffer> {
-  const { texture, curve } = spec;
+  const { texture, curve, wash } = spec;
   if (!texture?.depth) return lay(photo, curve, w, h);
   const { w: tw, h: th, values } = tile(texture.kind, tileWidth(texture, unit));
   const [sx, sy] = start(texture.kind, tw, th, w, h);
@@ -362,7 +362,7 @@ export function behind(
   const far = depth * bendsBy(texture, unit);
   const square = texture.kind === 'mosaic' ? (SQUARE.across * tw) / KINDS.mosaic.across : 0;
   const steep = texture.kind === 'reeded';
-  const soft = softened(photo, texture, curve, w, h, unit);
+  const soft = softened(photo, texture, curve, w, h, wash?.blur, unit);
   const on = sheet(curve, w, h);
   const through: Sheet = (x, y, out) => {
     if (on) on(x, y, out);
@@ -401,23 +401,24 @@ export function behind(
 export const bendsBy = ({ kind, size }: Texture, unit: number): number =>
   KINDS[kind].bends * clamp(size, SIZE_MIN, SIZE_MAX) * unit;
 
-/** How many pixels `texture` blurs the photo behind it: more the deeper it is, and the larger. */
-export const blursBy = ({ kind, depth, size }: Texture, unit: number): number =>
-  KINDS[kind].blurs * clamp(depth) * clamp(size, SIZE_MIN, SIZE_MAX) * unit;
+/** How many pixels `texture` blurs the photo behind it: more the deeper it is, and the larger, and by the wash's `blur`. */
+export const blursBy = ({ kind, depth, size }: Texture, unit: number, blur = 1): number =>
+  KINDS[kind].blurs * clamp(depth) * clamp(size, SIZE_MIN, SIZE_MAX) * unit * blur;
 
-/** `photo`, at the size `curve` needs, blurred as `texture` does in a picture `w` by `h`. */
+/** `photo`, at the size `curve` needs, blurred as `texture` does in a picture `w` by `h`, by `blur` of its own. */
 export function softened(
   photo: Uint8ClampedArray<ArrayBuffer>,
   texture: Texture,
   curve: Curve | undefined,
   w: number,
   h: number,
+  blur = 1,
   unit = unitFor(w, h),
 ): Soft {
   const [pw, ph] = needs(curve, w, h);
   // The photo's pixels to the picture's.
   const scale = pw / (w * (bendOf(curve)?.zoom ?? 1));
-  return soften(photo, pw, ph, blursBy(texture, unit) * scale);
+  return soften(photo, pw, ph, blursBy(texture, unit, blur) * scale);
 }
 
 /** Lights a photo already on the sheet as its texture and curve face the gradient's light, in the photo's own colors. */

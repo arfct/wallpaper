@@ -36,6 +36,10 @@ const LINES = [
   ...['plaster', 'reeded', 'mosaic', 'hammered'].map(
     (kind) => `${COLORS} texture ${kind} 1.000 2.000 curve pillow 0.500 wash tint 0.000`,
   ),
+  // None of the texture's own blur, part of it, and the most.
+  ...['0.000', '0.500', '2.000'].map(
+    (blur) => `${COLORS} texture plaster 1.000 1.000 wash tint 0.000 1.000 ${blur}`,
+  ),
   `${COLORS} curve vertical 0.700 reflect 1.000 wash multiply 0.500`,
   `${COLORS} reflect 1.000 wash duotone 1.000`,
 ];

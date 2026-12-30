@@ -181,6 +181,38 @@ final class PhoneEditorTests: XCTestCase {
         XCTAssertEqual(app.buttons["Texture"].value as? String, "On")
     }
 
+    /// Blur is on the image's row, and works only with a texture, whose blur it changes.
+    @MainActor func testBlurChangesTheTexturesOwn() {
+        let app = start()
+        app.buttons["Image"].tap()
+        app.buttons["Choose Photo…"].tap()
+        sleep(4)
+        app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo, '")).firstMatch.tap()
+        XCTAssert(app.buttons["Remove Image"].waitForExistence(timeout: 10))
+        let blur = app.sliders["Image blur"]
+        XCTAssert(blur.waitForExistence(timeout: 3))
+        XCTAssertFalse(blur.isEnabled)
+        sleep(1)
+        shoot("0 no texture")
+        app.buttons["Texture"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Texture: '")).firstMatch.tap()
+        app.buttons["Plaster"].tap()
+        app.sliders["Texture depth"].adjust(toNormalizedSliderPosition: 1)
+        app.buttons["Image"].tap()
+        XCTAssert(blur.isEnabled)
+        XCTAssertEqual(blur.value as? String, "100%")
+        for (name, position) in [("1 none", 0.0), ("2 middle", 0.5), ("3 most", 1.0)] {
+            blur.adjust(toNormalizedSliderPosition: position)
+            sleep(2)
+            shoot(name)
+        }
+        XCTAssertEqual(blur.value as? String, "200%")
+        app.terminate()
+        app.launch()
+        app.buttons["Image"].tap()
+        XCTAssertEqual(app.sliders["Image blur"].value as? String, "200%")
+    }
+
     /// A photo starts with the lighter color on top. Swapping the colors in Recolor turns its light and dark over, and a second swap puts them back.
     @MainActor func testSwapTurnsRecolorOver() {
         let app = start()

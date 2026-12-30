@@ -52,7 +52,7 @@ final class WallpaperEditorModel {
         spec.wash = nil
         self.spec = spec
         pick = ColorWallpaper.pick(spec.first, hue: spec.first.h)
-        wash = kept.wash.flatMap { $0.blend == .none ? nil : $0 } ?? PhotoWash.Wash(.tint, amount: kept.photo == nil ? nil : 0, saturation: kept.wash?.saturation ?? 1)
+        wash = kept.wash.flatMap { $0.blend == .none ? nil : $0 } ?? PhotoWash.Wash(.tint, amount: kept.photo == nil ? nil : 0, saturation: kept.wash?.saturation ?? 1, blur: kept.wash?.blur ?? 1)
         if let data = kept.photo { show(data) }
         photoVersion = 0
     }
@@ -399,13 +399,19 @@ final class WallpaperEditorModel {
         get { wash.blend }
         set {
             strengths[wash.blend] = wash.amount
-            wash = PhotoWash.Wash(newValue, amount: strengths[newValue], saturation: wash.saturation)
+            wash = PhotoWash.Wash(newValue, amount: strengths[newValue], saturation: wash.saturation, blur: wash.blur)
         }
     }
 
     var strength: Double {
         get { wash.amount }
         set { wash.amount = newValue }
+    }
+
+    /// How much of its own blur the texture has over the photo.
+    var blur: Double {
+        get { wash.blur }
+        set { wash.blur = min(max(newValue, PhotoWash.blurRange.lowerBound), PhotoWash.blurRange.upperBound) }
     }
 
     /// Puts a photo chosen here behind the texture, if there is one, in another photo's place: it starts as Duotone, whole, with the lighter color on top.
