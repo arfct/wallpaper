@@ -39,6 +39,16 @@ test('swapping turns Recolor over', () => {
   expect([...now.slice(-3)]).toEqual([...was.slice(0, 3)]);
 });
 
+test('a photo starts with the lighter color on top', () => {
+  const made = editor(`${THREE} 0.300`);
+  const photo = { id: 0, file: new Blob(), w: 400, h: 200 };
+  made.load(photo);
+  expect(write(made.spec)).toBe(`${THREE} 0.300`);
+  made.swap();
+  made.load(photo);
+  expect(write(made.spec)).toBe(`${THREE} 0.300`);
+});
+
 test('effects are added and taken off apart', () => {
   const made = editor(`${THREE} 0.500`);
   made.addTexture();

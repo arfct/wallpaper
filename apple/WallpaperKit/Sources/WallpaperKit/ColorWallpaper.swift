@@ -69,6 +69,17 @@ public enum ColorWallpaper {
             return spec
         }
 
+        /// The gradient turned over; one color as it is. An automatic one becomes chosen colors, since its own run from light to dark.
+        public var swapped: Spec {
+            guard gradient else { return self }
+            var spec = chosen
+            (spec.first, spec.second, spec.bias) = (bottom, top, 1 - spec.bias)
+            return spec
+        }
+
+        /// With the lighter of its ends on top, so Recolor keeps a photo's light and dark.
+        public var lightTop: Spec { gradient && top.l < bottom.l ? swapped : self }
+
         /// This one's colors on the texture, curve and lightboxes of `other`.
         public func surfaced(as other: Spec?) -> Spec {
             var spec = self

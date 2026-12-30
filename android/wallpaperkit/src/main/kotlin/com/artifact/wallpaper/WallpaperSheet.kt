@@ -241,9 +241,6 @@ fun WallpaperSheet(
         mutableStateOf(kept ?: if (photoMode) PhotoWash.Wash(BLENDS[0], 0.0) else PhotoWash.Wash(PhotoWash.Blend.Duotone))
     }
     val strengths = remember { mutableMapOf<PhotoWash.Blend, Double>().also { m -> start.wash?.let { m[it.blend] = it.amount } } }
-    // Each photo picked starts as Duotone, whole.
-    val picks = remember { editor.picks }
-    LaunchedEffect(editor.picks) { if (editor.picks != picks) { strengths.clear(); wash = PhotoWash.Wash(PhotoWash.Blend.Duotone) } }
     // A saturation kept from before the slider went stays as it was; the colors chosen are the way to change it now.
     val saturation = remember { start.wash?.saturation ?: 1.0 }
     // A wash of nothing stays where the photo has an effect: without one the line would be a color's.
@@ -275,10 +272,14 @@ fun WallpaperSheet(
         else if (bottom) spec = spec.copy(gradient = true, second = color) else spec = spec.copy(first = color)
     }
     // The gradient turned over; the picker stays on the end it was on, which has the other's color now.
-    fun swap() {
-        spec = spec.swapped
+    fun turn(to: ColorWallpaper.Spec) {
+        spec = to
         picker = pickerFor(if (middle) spec.middle ?: spec.first else if (bottom) spec.below else spec.first, picker.hue)
     }
+    fun swap() = turn(spec.swapped)
+    // Each photo picked starts as Duotone, whole, with the lighter color on top.
+    val picks = remember { editor.picks }
+    LaunchedEffect(editor.picks) { if (editor.picks != picks) { strengths.clear(); wash = PhotoWash.Wash(PhotoWash.Blend.Duotone); turn(spec.lightTop) } }
     fun second(mode: Second) {
         val from = spec
         if (mode == from.mode) return

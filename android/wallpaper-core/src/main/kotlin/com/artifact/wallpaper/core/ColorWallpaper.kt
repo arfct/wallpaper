@@ -86,6 +86,9 @@ object ColorWallpaper {
         /** The gradient turned over; one color as it is. An automatic one becomes chosen colors, since its own run from light to dark. */
         val swapped: Spec get() = if (gradient) chosen.let { it.copy(first = it.bottom, second = it.top, bias = 1.0 - it.bias) } else this
 
+        /** With the lighter of its ends on top, so Recolor keeps a photo's light and dark. */
+        val lightTop: Spec get() = if (gradient && top.l < bottom.l) swapped else this
+
         /** Whether it has a surface to light: a texture, a curve or a Highlight. */
         val lit: Boolean get() = texture != null || curve != null || (reflect ?: 0.0) > 0.0
 

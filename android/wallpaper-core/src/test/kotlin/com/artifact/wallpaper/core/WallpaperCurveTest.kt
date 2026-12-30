@@ -114,5 +114,7 @@ class WallpaperCurveTest {
         val auto = Spec(Oklch(0.6, 0.1, 200.0), gradient = true)
         assertEquals(auto.bottom, auto.swapped.first); assertEquals(auto.top, auto.swapped.second); assertEquals(auto.first, auto.swapped.mid)
         assertEquals(Spec(light), Spec(light).swapped)
+        for (spec in listOf(custom, over)) assertTrue(spec.lightTop.top.l >= spec.lightTop.bottom.l)
+        for (spec in listOf(auto, Spec(light))) assertEquals(spec, spec.lightTop)
     }
 }

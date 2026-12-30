@@ -156,8 +156,8 @@ internal class EditorModel(private val editor: WallpaperEditor, start: ColorWall
         selected = null
     }
 
-    /** A photo was chosen: it starts as Duotone, whole. */
-    fun photoPicked() { fresh(); selected = Effect.Photo }
+    /** A photo was chosen: it starts as Duotone, whole, with the lighter color on top. */
+    fun photoPicked() { fresh(); spec = spec.lightTop; choose(stop); selected = Effect.Photo }
 
     private fun fresh() { wash = PhotoWash.Wash(PhotoWash.Blend.Duotone); strengths.clear() }
 
