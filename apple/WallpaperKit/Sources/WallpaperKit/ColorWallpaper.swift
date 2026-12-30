@@ -505,7 +505,8 @@ public enum ColorWallpaper {
     /// The spec as one line, the one Android keeps: `solid` or `gradient`,
     /// the colors as L C H, then `mid` with its L C H and bias, then
     /// `texture` with its key, depth and size, `curve` with its axis and amount,
-    /// `reflect` with its amount, then `wash` with its blend, amount, and saturation where it is not 1.
+    /// `reflect` with its amount, then `wash` with its blend, amount, and saturation where it is not 1,
+    /// and after that the photo's blur where that is not 1.
     public static func write(_ spec: Spec) -> String {
         var parts = [spec.gradient ? "gradient" : "solid", lch(spec.first)]
         if let second = spec.second {
@@ -517,7 +518,8 @@ public enum ColorWallpaper {
         if let reflect = spec.reflect, reflect > 0 { parts += ["reflect", decimals(reflect, 3)] }
         if let wash = spec.wash {
             parts += ["wash", wash.blend.rawValue, decimals(wash.amount, 3)]
-            if wash.saturation != 1 { parts.append(decimals(wash.saturation, 3)) }
+            if wash.saturation != 1 || wash.blur != 1 { parts.append(decimals(wash.saturation, 3)) }
+            if wash.blur != 1 { parts.append(decimals(wash.blur, 3)) }
         }
         return parts.joined(separator: " ")
     }
@@ -563,7 +565,8 @@ public enum ColorWallpaper {
             guard washAt + 1 < all.count, let blend = PhotoWash.Blend(rawValue: all[washAt + 1]), let values = doubles(all[(washAt + 2)...]) else { return nil }
             spec.wash = PhotoWash.Wash(
                 blend, amount: values.first.map { clamp($0) } ?? blend.amount,
-                saturation: values.count > 1 ? min(max(values[1], 0), PhotoWash.saturationMax) : 1)
+                saturation: values.count > 1 ? min(max(values[1], 0), PhotoWash.saturationMax) : 1,
+                blur: values.count > 2 ? min(max(values[2], PhotoWash.blurRange.lowerBound), PhotoWash.blurRange.upperBound) : 1)
         }
         return spec
     }

@@ -611,7 +611,8 @@ object ColorWallpaper {
      * texture `texture`, its key, its depth and its size, then for a curve
      * `curve`, its axis and its amount, then for a Highlight `reflect` and its
      * amount, then for a wash over the photo `wash`, its
-     * blend's key, its amount, and its saturation where it is not 1.
+     * blend's key, its amount, and its saturation where it is not 1,
+     * and after that the photo's blur where that is not 1.
      */
     fun write(spec: Spec): String = buildString {
         append(if (spec.gradient) "gradient" else "solid")
@@ -623,7 +624,8 @@ object ColorWallpaper {
         spec.reflect?.takeIf { it > 0.0 }?.let { append(" reflect ").append("%.3f".format(java.util.Locale.ROOT, it)) }
         spec.wash?.let {
             append(" wash ").append(it.blend.key).append(' ').append("%.3f".format(java.util.Locale.ROOT, it.amount))
-            if (it.saturation != 1.0) append(' ').append("%.3f".format(java.util.Locale.ROOT, it.saturation))
+            if (it.saturation != 1.0 || it.blur != 1.0) append(' ').append("%.3f".format(java.util.Locale.ROOT, it.saturation))
+            if (it.blur != 1.0) append(' ').append("%.3f".format(java.util.Locale.ROOT, it.blur))
         }
     }
 
@@ -656,6 +658,7 @@ object ColorWallpaper {
                 blend,
                 all.getOrNull(at + 2)?.toDouble()?.coerceIn(0.0, 1.0) ?: blend.amount,
                 all.getOrNull(at + 3)?.toDouble()?.coerceIn(PhotoWash.SATURATION_MIN, PhotoWash.SATURATION_MAX) ?: 1.0,
+                all.getOrNull(at + 4)?.toDouble()?.coerceIn(PhotoWash.BLUR_MIN, PhotoWash.BLUR_MAX) ?: 1.0,
             )
         }
         val gradient = when (parts[0]) { "gradient" -> true; "solid" -> false; else -> return null }

@@ -431,7 +431,7 @@ public enum WallpaperTexture {
         }
     }
 
-    /// `photo`, at the size `WallpaperCurve.needs`, laid on the sheet and seen through the texture, which scatters it by `Kind.blurs`, at `unit` pixels a point. Mosaic lays it in squares of one color each.
+    /// `photo`, at the size `WallpaperCurve.needs`, laid on the sheet and seen through the texture, which scatters it by `Kind.blurs` and the wash's `blur`, at `unit` pixels a point. Mosaic lays it in squares of one color each.
     public static func behind(_ photo: [UInt8], _ spec: ColorWallpaper.Spec, width w: Int, height h: Int, unit: Double) -> [UInt8] {
         guard let texture = spec.texture, texture.depth > 0 else { return WallpaperCurve.lay(photo, spec.curve, width: w, height: h) }
         let tile = tile(texture, unit: unit)
@@ -443,7 +443,7 @@ public enum WallpaperTexture {
         // Mosaic's squares are 4 points.
         let square = texture.kind == .mosaic ? 4 * Double(tile.w) / texture.kind.across : 0
         let needs = WallpaperCurve.needs(spec.curve, width: w, height: h)
-        let blur = texture.kind.blurs * by * (Double(needs.width) / (Double(w) * (WallpaperCurve.Bend(spec.curve)?.zoom ?? 1)))
+        let blur = texture.kind.blurs * (spec.wash?.blur ?? 1) * by * (Double(needs.width) / (Double(w) * (WallpaperCurve.Bend(spec.curve)?.zoom ?? 1)))
         let soft = WallpaperBlur.soften(photo, width: needs.width, height: needs.height, by: blur)
         let glass = Glass(sheet: .init(spec.curve, width: w, height: h), tile: tile, half: half, middle: half + SIMD2(Double(start.x), Double(start.y)), far: by * texture.kind.bends, square: square, depth: depth, steep: texture.kind == .reeded)
         return WallpaperCurve.lay(photo, spec.curve, width: w, height: h, on: glass, soft: soft)

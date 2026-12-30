@@ -77,6 +77,12 @@
             <span class="flex-1"></span>
             <button class="icon" data-remove="photo" type="button" title="Remove Image" aria-label="Remove Image"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M200-440v-80h560v80H200Z" /></svg></button>
           </div>
+          <div id="blur" class="row" data-row="photo" hidden>
+            <span>Blur</span>
+            <div class="slider" data-slider="blur"><input type="range" min="0" max="2" step="0.01" aria-label="Image blur" /></div>
+          <span class="value" aria-hidden="true"></span>
+            <span class="w-7.5"></span>
+          </div>
           <div class="row" data-row="texture" hidden>
             <label class="menu"><span class="sr-only">Texture</span><select id="kind"></select></label>
             <div class="slider" data-slider="depth"><input type="range" min="0" max="1" step="0.01" aria-label="Texture depth" /></div>

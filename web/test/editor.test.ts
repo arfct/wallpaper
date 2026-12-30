@@ -49,6 +49,22 @@ test('a photo starts with the lighter color on top', () => {
   expect(write(made.spec)).toBe(`${THREE} 0.300`);
 });
 
+test("blur is the photo's, and stays through another blend", () => {
+  const made = editor(`${THREE} 0.300`);
+  const photo = { id: 0, file: new Blob(), w: 400, h: 200 };
+  made.load(photo);
+  expect(made.blur).toBe(1);
+  expect(write(made.look)).toMatch(/ wash duotone 1.000$/);
+  made.blur = 0.5;
+  made.blend = 'multiply';
+  expect(write(made.look)).toMatch(/ wash multiply 1.000 1.000 0.500$/);
+  expect(read(write(made.look))?.wash?.blur).toBe(0.5);
+  made.blur = 3;
+  expect(made.blur).toBe(2);
+  made.load(photo);
+  expect(made.blur).toBe(1);
+});
+
 test('effects are added and taken off apart', () => {
   const made = editor(`${THREE} 0.500`);
   made.addTexture();

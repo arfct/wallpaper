@@ -20,8 +20,8 @@ struct EffectControls: View {
     private static let row: CGFloat = 44
     private static let gap: CGFloat = 12
     private static let effects: CGFloat = 60
-    /// How many rows are over the effects: a texture has its size too, and the colors how they lie over a photo.
-    static func rows(_ selected: Effect?, _ model: WallpaperEditorModel) -> Int { selected == .texture || selected == nil && model.has(.photo) ? 2 : 1 }
+    /// How many rows are over the effects: a texture has its size too, a photo its blur, and the colors how they lie over a photo.
+    static func rows(_ selected: Effect?, _ model: WallpaperEditorModel) -> Int { selected == .texture || selected == .photo || selected == nil && model.has(.photo) ? 2 : 1 }
     static func height(rows: Int) -> CGFloat { CGFloat(rows) * row + gap + 1 + gap + effects }
 
     var body: some View {
@@ -63,6 +63,9 @@ struct EffectControls: View {
                 remove(.photo)
             }
             .frame(height: Self.row)
+            // Only a texture blurs the photo.
+            row(AmountSlider("Image blur", $model.blur, in: PhotoWash.blurRange, stops: [0, 0.5, 1, 1.5, 2])) { Text("Blur") } end: { Color.clear }
+                .disabled(!model.has(.texture)).opacity(model.has(.texture) ? 1 : 0.4)
         case .texture:
             row(AmountSlider("Texture depth", $model.depth, in: 0...1)) {
                 KindMenu("Texture", $model.texture, WallpaperTexture.Kind.allCases, \.label)

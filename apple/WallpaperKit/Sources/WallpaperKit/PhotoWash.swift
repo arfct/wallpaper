@@ -50,18 +50,23 @@ public enum PhotoWash {
     }
 
     public static let saturationMax = 2.0
+    /// How much of its own blur a texture can have over the photo.
+    public static let blurRange = 0.0...2.0
 
     /// How the color lies over the photo: `amount` from 0, the photo, to 1,
     /// the blend whole, and the `saturation` of the result, 1 as it is.
+    /// `blur` is how much of its own blur a texture over the photo has.
     public struct Wash: Equatable, Sendable {
         public var blend: Blend
         public var amount: Double
         public var saturation: Double
+        public var blur: Double
 
-        public init(_ blend: Blend, amount: Double? = nil, saturation: Double = 1) {
+        public init(_ blend: Blend, amount: Double? = nil, saturation: Double = 1, blur: Double = 1) {
             self.blend = blend
             self.amount = amount ?? blend.amount
             self.saturation = saturation
+            self.blur = blur
         }
 
         /// Whether it leaves the photo as it is.

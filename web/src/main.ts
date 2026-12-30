@@ -123,6 +123,13 @@ const sliders = {
       editor.strength = amount;
     }),
   ),
+  blur: new Slider(
+    $('[data-slider=blur]'),
+    RANGES.blur,
+    changing((blur) => {
+      editor.blur = blur;
+    }),
+  ),
   depth: new Slider(
     $('[data-slider=depth]'),
     RANGES.depth,
@@ -255,7 +262,8 @@ let laidFor = '';
 
 function place() {
   const { w, h, corner } = chosen();
-  const rows = selected === 'texture' || (!selected && editor.has('photo')) ? 2 : 1;
+  const rows =
+    selected === 'texture' || selected === 'photo' || (!selected && editor.has('photo')) ? 2 : 1;
   const over = full || bare;
   const [across, down, ratio] = [innerWidth, innerHeight, devicePixelRatio];
   const key = [w, h, corner, rows, over, across, down, ratio].join();
@@ -395,6 +403,9 @@ function showColors() {
 function showEffect(effect: Effect) {
   const { spec, photoPlace } = editor;
   const { texture, curve, reflect } = spec;
+  // Only a texture blurs the photo.
+  sliders.blur.show(editor.blur, !texture);
+  $('#blur').title = texture ? '' : 'Blur needs a texture';
   if (texture) {
     kind.value = texture.kind;
     sliders.depth.show(texture.depth);

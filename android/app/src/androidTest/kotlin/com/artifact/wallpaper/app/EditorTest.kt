@@ -90,6 +90,7 @@ class EditorTest {
         slides("highlight-amount", 0.2f, 0.75f, "75%", 0.6f, "60%", 99, "99%")
         photo()
         node("photo-files").assertExists(); node("photo-photos").assertExists(); node("wash-amount").assertDoesNotExist()
+        slides("photo-blur", 0.5f, 0.25f, "50%", 0.4f, "80%", 101, "101%")
         tap("effect-color")
         slides("wash-amount", 1f, 0.5f, "50%", 0.4f, "40%", 24, "24%")
     }
@@ -114,6 +115,16 @@ class EditorTest {
         tap("effect-remove")
         assertEquals("Off", node("effect-image").says())
         assertFalse(editor.photoMode)
+    }
+
+    /** Only a texture blurs the photo, so without one there is nothing for Blur to change. */
+    @Test
+    fun blurNeedsATexture() {
+        photo()
+        node("photo-blur").assertIsNotEnabled()
+        tap("effect-texture"); tap("effect-image")
+        node("photo-blur").assertIsEnabled()
+        assertEquals("100%", node("photo-blur").says())
     }
 
     /** Puts a photo twice as wide as it is tall in the editor, as the picker would. */

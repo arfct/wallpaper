@@ -225,8 +225,8 @@ fun WallpaperEditorScreen(editor: WallpaperEditor) {
             val taken = WindowInsets.systemBars.union(WindowInsets.displayCutout)
             val insets = with(density) { DpRect(taken.getLeft(this, LayoutDirection.Ltr).toDp(), taken.getTop(this).toDp(), taken.getRight(this, LayoutDirection.Ltr).toDp(), taken.getBottom(this).toDp()) }
             val names = with(density) { 14.sp.toDp() }
-            // A texture has its size too, and the colors how they lie over a photo.
-            val rows = if (model.selected == Effect.Texture || model.selected == null && model.has(Effect.Photo)) 2 else 1
+            // A texture has its size too, a photo its blur, and the colors how they lie over a photo.
+            val rows = if (model.selected == Effect.Texture || model.selected == Effect.Photo || model.selected == null && model.has(Effect.Photo)) 2 else 1
             val layout = EditorLayout(DpSize(maxWidth, maxHeight), insets, display(), rows, names, model.full)
             Preview(editor, model, layout)
             AnimatedVisibility(model.full, Modifier.at(layout.sheet), enter = fadeIn(), exit = fadeOut()) {
@@ -282,15 +282,20 @@ private fun Controls(editor: WallpaperEditor, model: EditorModel, modifier: Modi
             if (model.has(Effect.Photo)) Setting({ KindMenu("Blend", "wallpaper-blend", if (model.blend in BLENDS) BLENDS else BLENDS + model.blend, model.blend, { it.label }, { "wash-${it.key}" }, inset = 0.dp) { model.blend = it } },
                 { AmountSlider("Photo strength", { model.strength }, SliderStops.AMOUNT, "wash-amount", it) { p -> model.strength = p } }) { Spacer(Modifier.size(48.dp)) }
         }
-        Effect.Photo -> Row(Modifier.fillMaxWidth().height(ROW), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            BoxWithConstraints(Modifier.weight(1f)) {
-                // Three with their pictures don't fit on a narrow phone. Larger type can still run past the end, so they scroll.
-                val pictures = maxWidth >= 300.dp
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    photoSources().forEach { (source, icon) -> Choice(icon.takeIf { pictures }, source.name, source.title, "photo-${source.name.lowercase()}") { editor.pick(source) } }
+        Effect.Photo -> {
+            Row(Modifier.fillMaxWidth().height(ROW), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                BoxWithConstraints(Modifier.weight(1f)) {
+                    // Three with their pictures don't fit on a narrow phone. Larger type can still run past the end, so they scroll.
+                    val pictures = maxWidth >= 300.dp
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        photoSources().forEach { (source, icon) -> Choice(icon.takeIf { pictures }, source.name, source.title, "photo-${source.name.lowercase()}") { editor.pick(source) } }
+                    }
                 }
+                Remove(model)
             }
-            Remove(model)
+            // Only a texture blurs the photo.
+            val textured = model.has(Effect.Texture)
+            Setting({ Name("Blur", textured) }, { AmountSlider("Image blur", { model.blur }, SliderStops.BLUR, "photo-blur", it, enabled = textured) { p -> model.blur = p } }) { Spacer(Modifier.size(48.dp)) }
         }
         Effect.Texture -> {
             Setting({ KindMenu("Texture", "wallpaper-texture", WallpaperTexture.Kind.entries, model.texture, { it.label }, { "texture-${it.key}" }, inset = 0.dp) { model.texture = it } },
@@ -329,7 +334,7 @@ private fun Setting(title: @Composable () -> Unit, slider: @Composable (Modifier
 }
 
 @Composable
-private fun Name(name: String) = Text(name, style = MaterialTheme.typography.bodyLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun Name(name: String, enabled: Boolean = true) = Text(name, Modifier.alpha(if (enabled) 1f else 0.38f), style = MaterialTheme.typography.bodyLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
 
 @Composable
 private fun Remove(model: EditorModel) = Plain(R.drawable.wallpaper_ic_remove, "Remove ${model.selected?.title?.lowercase()}", "effect-remove") { model.remove() }
