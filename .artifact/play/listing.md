@@ -16,7 +16,7 @@ Artifact Wallpaper
 Pick two colors and get a gradient wallpaper that shifts as you tilt the phone.
 ```
 
-## Full description — 2207 / 4000
+## Full description — 2237 / 4000
 
 ```
 You find a good photo for your home screen, set it, and half your app names disappear into it.
@@ -29,7 +29,7 @@ WHAT YOU CAN ADD
 
 Under the preview are five buttons: Color, Image, Texture, Bend and Lighting. Tap one that is off to add it. The minus on its row takes it off.
 
-Image: choose a file or a photo, or take one with the camera app. Your colors go over it in one of seven blends. It starts on Recolor, which prints the photo in your colors with the darker one in the shadows. Drag on the preview to move the photo, and pinch to make it larger.
+Image: choose a file or a photo, or take one with the camera app. Your colors go over it in one of seven blends. It starts on Recolor, which prints the photo in your colors, the top one in the highlights and the bottom one in the shadows. Drag on the preview to move the photo, and pinch to make it larger.
 
 Texture: Damask, Linen, Herringbone, Reeded, Seeded, Plaster, Hammered or Mosaic. Your colors light it. Two sliders set its depth and Size, and a pinch on the preview sizes it too.
 

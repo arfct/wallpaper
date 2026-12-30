@@ -258,16 +258,26 @@ final class WallpaperEditorModel {
 
     /// Puts another palette in the colors' place, over the same texture or photo.
     func randomize() {
-        spec = WallpaperPalettes.random(spec)
+        spec = WallpaperPalettes.random(spec, recolor: has(.photo) && blend == .duotone)
         choose(.top)
     }
 
-    /// Turns the gradient over. Auto's becomes three chosen colors, since its own run from light to dark.
     func swap() {
         guard spec.gradient else { return }
-        var turned = spec.chosen
-        (turned.first, turned.second, turned.bias) = (spec.bottom, spec.top, 1 - turned.bias)
-        spec = turned
+        spec = spec.swapped
+        choose(stop)
+    }
+
+    /// Puts the lighter color on top in both looks, so a photo new in Recolor isn't a negative.
+    private func lightTop() {
+        chosenDark = dark
+        if case .custom(let colors) = chosenDark { chosenDark = .custom(colors.lightTop) }
+        if let light {
+            self.light = light.lightTop
+            spec = colors(chosenDark, from: lightSpec)
+        } else {
+            spec = spec.lightTop
+        }
         choose(stop)
     }
 
@@ -398,9 +408,10 @@ final class WallpaperEditorModel {
         set { wash.amount = newValue }
     }
 
-    /// Puts a photo chosen here behind the texture, if there is one, in another photo's place: it starts as Duotone, whole.
+    /// Puts a photo chosen here behind the texture, if there is one, in another photo's place: it starts as Duotone, whole, with the lighter color on top.
     func load(_ data: Data) {
         guard show(data) else { return }
+        lightTop()
         strengths = [:]
         photoPlace = .init()
         wash = PhotoWash.Wash(.duotone, amount: 1)

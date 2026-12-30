@@ -164,7 +164,7 @@ export class Editor {
 
   /** Puts another palette in the colors' place, over the same texture or photo. */
   randomize() {
-    this.spec = random(this.spec);
+    this.spec = random(this.spec, this.has('photo') && this.wash.blend === 'duotone');
     this.choose('top');
   }
 
@@ -265,10 +265,11 @@ export class Editor {
     this.wash = { ...this.wash, amount };
   }
 
-  /** Puts a photo behind the texture, if there is one, in another photo's place: it starts as Duotone, whole. */
+  /** Puts a photo behind the texture, if there is one, in another photo's place: it starts as Duotone, whole, with the lighter color on top. */
   load(photo: Photo) {
     this.removePhoto();
     this.photo = photo;
+    if (top(this.spec).l < bottom(this.spec).l) this.swap();
   }
 
   /** Moves the photo from `start` by a drag of `dx` and `dy` across a preview of `size`. */

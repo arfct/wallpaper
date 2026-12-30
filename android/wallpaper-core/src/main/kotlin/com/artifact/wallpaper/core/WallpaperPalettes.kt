@@ -25,7 +25,10 @@ object WallpaperPalettes {
     fun apply(palette: List<Oklch>, spec: Spec): Spec =
         spec.copy(first = palette.first(), gradient = true, second = palette.last(), mid = palette.getOrNull(1).takeIf { palette.size == 3 }, bias = 0.5)
 
-    /** [spec] in the colors of a palette other than the one it has. */
-    fun random(spec: Spec, random: Random = Random.Default): Spec =
-        all.map { apply(it, spec) }.filter { it.first != spec.first || it.second != spec.second || it.mid != spec.mid }.random(random)
+    /** [palette] with the lighter of its ends on top, so Recolor keeps a photo's light and dark. */
+    fun lit(palette: List<Oklch>): List<Oklch> = if (palette.first().l < palette.last().l) palette.reversed() else palette
+
+    /** [spec] in the colors of a palette other than the one it has, for Recolor with the lighter end on top. */
+    fun random(spec: Spec, random: Random = Random.Default, recolor: Boolean = false): Spec =
+        all.map { apply(if (recolor) lit(it) else it, spec) }.filter { it.first != spec.first || it.second != spec.second || it.mid != spec.mid }.random(random)
 }

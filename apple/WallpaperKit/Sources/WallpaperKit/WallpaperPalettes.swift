@@ -20,9 +20,14 @@ public enum WallpaperPalettes {
         return next
     }
 
-    /// `spec` in the colors of a palette other than the one it has.
-    public static func random(_ spec: ColorWallpaper.Spec) -> ColorWallpaper.Spec {
-        all.map { apply($0, to: spec) }
+    /// `palette` with the lighter of its ends on top, so Recolor keeps a photo's light and dark.
+    static func lit(_ palette: [ColorWallpaper.Oklch]) -> [ColorWallpaper.Oklch] {
+        palette[0].l < palette[palette.count - 1].l ? palette.reversed() : palette
+    }
+
+    /// `spec` in the colors of a palette other than the one it has, for Recolor with the lighter end on top.
+    public static func random(_ spec: ColorWallpaper.Spec, recolor: Bool = false) -> ColorWallpaper.Spec {
+        all.map { apply(recolor ? lit($0) : $0, to: spec) }
             .filter { $0.first != spec.first || $0.second != spec.second || $0.mid != spec.mid }
             .randomElement()!
     }

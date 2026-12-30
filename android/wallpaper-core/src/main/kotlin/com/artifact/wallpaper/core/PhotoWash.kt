@@ -71,7 +71,7 @@ object PhotoWash {
     /**
      * Duotone's ramp from the photo's darkest to its lightest, as stops
      * of position and color. A gradient with a chosen second color runs
-     * between its two colors, the darker taking the shadows, and through
+     * from its bottom color to its top one, whichever is darker, and through
      * its middle color, a tritone, as far from each as on the gradient
      * ([ColorWallpaper.Spec.bias]). Otherwise
      * the color is a monotone: from its shade at [SHADOW_L], bent as
@@ -82,10 +82,9 @@ object PhotoWash {
         val first = ColorWallpaper.fit(spec.first)
         val second = spec.second?.takeIf { spec.gradient }?.let(ColorWallpaper::fit)
         if (second != null) {
-            val (dark, light) = if (second.l <= first.l) second to first else first to second
-            val mid = spec.middle?.let(ColorWallpaper::fit) ?: return listOf(0.0 to dark, 1.0 to light)
-            // The bias is from the top color, and this ramp is from the darker.
-            return listOf(0.0 to dark, (if (second.l <= first.l) 1.0 - spec.bias else spec.bias) to mid, 1.0 to light)
+            val mid = spec.middle?.let(ColorWallpaper::fit) ?: return listOf(0.0 to second, 1.0 to first)
+            // The bias is from the top color, and this ramp is from the bottom one.
+            return listOf(0.0 to second, 1.0 - spec.bias to mid, 1.0 to first)
         }
         val shadow = ColorWallpaper.darker(first, (first.l - SHADOW_L).coerceAtLeast(0.0))
         val highlight = ColorWallpaper.Pick(HIGHLIGHT_L, ColorWallpaper.vivid(first) * 0.5, first.h).color

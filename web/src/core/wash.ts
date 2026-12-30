@@ -69,23 +69,22 @@ const CLIP = 0.01;
 
 type Stop = [at: number, color: Oklch];
 
-/** Duotone's ramp from the photo's darkest to its lightest: between a chosen pair, through their middle color as far from each as on the gradient, or a monotone of one color. */
+/** Duotone's ramp from the photo's darkest to its lightest: from the bottom color of a chosen pair to the top one, whichever is darker, through their middle color as far from each as on the gradient, or a monotone of one color. */
 function tones(spec: Spec): Stop[] {
   const first = fit(spec.first);
   if (spec.gradient && spec.second) {
     const second = fit(spec.second);
-    const [dark, light] = second.l <= first.l ? [second, first] : [first, second];
     const mid = middle(spec);
     return mid
       ? [
-          [0, dark],
-          // The bias is from the top color, and this ramp is from the darker.
-          [second.l <= first.l ? 1 - spec.bias : spec.bias, fit(mid)],
-          [1, light],
+          [0, second],
+          // The bias is from the top color, and this ramp is from the bottom one.
+          [1 - spec.bias, fit(mid)],
+          [1, first],
         ]
       : [
-          [0, dark],
-          [1, light],
+          [0, second],
+          [1, first],
         ];
   }
   return [

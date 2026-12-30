@@ -28,7 +28,7 @@ Made from colors you pick
 Pick two colors for a gradient. Add a texture they light, bend it, or print a photo in them. The check mark sets it as your wallpaper through a shortcut you add once.
 ```
 
-## Description (4000): 3622
+## Description (4000): 3652
 
 ```
 You find a good photo for your Home Screen, set it, and half your app names disappear into it.
@@ -43,7 +43,7 @@ Under the preview are five buttons: Color, Image, Texture, Bend and Lighting. Ta
 
 Color: Solid, Auto or Custom. Auto makes the gradient from one color. Custom has a top and a bottom color, and a middle one you can slide up or down. The arrows turn the gradient over. The dice puts in one of 299 palettes of two or three colors from Sanzo Wada's A Dictionary of Color Combinations.
 
-Image: choose a photo from your library or a picture from Files. Your colors go over it in one of seven blends: Recolor, Darken, Lighten, Soft, Bold, Tint or Fade. It starts on Recolor, which prints the photo in your colors with the darker one in the shadows. Drag on the preview to move the photo, and pinch to make it larger.
+Image: choose a photo from your library or a picture from Files. Your colors go over it in one of seven blends: Recolor, Darken, Lighten, Soft, Bold, Tint or Fade. It starts on Recolor, which prints the photo in your colors, the top one in the highlights and the bottom one in the shadows. Drag on the preview to move the photo, and pinch to make it larger.
 
 Texture: Damask, Linen, Herringbone, Reeded, Seeded, Plaster, Hammered or Mosaic. Your colors light it, and a photo is seen through it. Two sliders set its depth and Size, and a pinch on the preview sizes it too.
 
@@ -194,7 +194,7 @@ The photo is Ansel Adams's The Tetons and the Snake River (1942, public domain, 
 | Name | 19 | 30 |
 | Subtitle | 25 | 30 |
 | Promotional text | 166 | 170 |
-| Description | 3622 | 4000 |
+| Description | 3652 | 4000 |
 | Keywords | 99 | 100 |
 | App Review notes | 3976 | 4000 |
 
