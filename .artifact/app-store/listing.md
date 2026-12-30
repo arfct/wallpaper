@@ -28,7 +28,7 @@ Made from colors you pick
 Pick two colors for a gradient. Add a texture they light, bend it, or print a photo in them. The check mark sets it as your wallpaper through a shortcut you add once.
 ```
 
-## Description (4000): 3622
+## Description (4000): 3652
 
 ```
 You find a good photo for your Home Screen, set it, and half your app names disappear into it.
@@ -194,7 +194,7 @@ The photo is Ansel Adams's The Tetons and the Snake River (1942, public domain, 
 | Name | 19 | 30 |
 | Subtitle | 25 | 30 |
 | Promotional text | 166 | 170 |
-| Description | 3622 | 4000 |
+| Description | 3652 | 4000 |
 | Keywords | 99 | 100 |
 | App Review notes | 3976 | 4000 |
 

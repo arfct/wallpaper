@@ -16,7 +16,7 @@ Artifact Wallpaper
 Pick two colors and get a gradient wallpaper that shifts as you tilt the phone.
 ```
 
-## Full description — 2207 / 4000
+## Full description — 2237 / 4000
 
 ```
 You find a good photo for your home screen, set it, and half your app names disappear into it.
