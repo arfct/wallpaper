@@ -9,6 +9,7 @@ import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
 import com.artifact.wallpaper.core.ColorWallpaper
 import com.artifact.wallpaper.core.PhotoPlace
 
@@ -54,6 +55,15 @@ class WallpaperEditor(private val context: Context) {
     var place by mutableStateOf(PhotoPlace())
         internal set
 
+    /**
+     * What the app shows on the wallpaper, such as a launcher's home screen,
+     * for [WallpaperEditorScreen] to draw over its preview: the whole display,
+     * clear where the wallpaper shows. Set after [open], and again when the
+     * display's shape changes: one of another shape isn't shown. Closing lets
+     * it go. Without one, the editor has no button for it.
+     */
+    var overlay by mutableStateOf<ImageBitmap?>(null)
+
     /** What [WallpaperEditorScreen] has chosen, while it is up. */
     internal var model by mutableStateOf<EditorModel?>(null)
         private set
@@ -72,9 +82,9 @@ class WallpaperEditor(private val context: Context) {
     /** Opens a place to pick a photo from; [WallpaperPhotoPicker] sets it while its activity is there. */
     var picker: ((WallpaperSource) -> Unit)? = null
 
-    /** Puts up the sheet: on the kept photo and its wash where the wallpaper is a photo, else on [spec], the color kept, or a first gradient. */
+    /** Puts up the sheet: on [spec], or the look kept, or a first gradient. It is on the kept photo where the wallpaper is one, unless [spec] is a color's, with no wash. */
     fun open(spec: ColorWallpaper.Spec? = null) {
-        val kept = spec == null && OwnWallpaper.hasPicture(context)
+        val kept = (spec == null || spec.wash != null) && OwnWallpaper.hasPicture(context)
         photoMode = kept
         photo = null; photoNew = false
         place = if (kept) OwnWallpaper.place(context) else PhotoPlace()
@@ -97,7 +107,7 @@ class WallpaperEditor(private val context: Context) {
     fun removePhoto() { photo = null; photoNew = false; photoMode = false; place = PhotoPlace() }
 
     /** Closes the sheet and lets its photo go. */
-    fun close() { start = null; photo = null; photoNew = false; model = null }
+    fun close() { start = null; photo = null; overlay = null; photoNew = false; model = null }
 
     /**
      * Keeps the sheet's look: [spec] as the color, or with [onPhoto] the

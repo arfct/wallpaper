@@ -3,12 +3,15 @@ package com.artifact.wallpaper.app
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.view.WindowManager
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -181,6 +184,28 @@ class EditorTest {
         activity = instrumentation.waitForMonitorWithTimeout(next, 10_000) as MainActivity
         rule.waitForIdle()
         assertEquals("100% concave", node("curve-amount").says())
+    }
+
+    /** An app's own screen is over the wallpaper, alone once the picker is put away, and goes with the editor. */
+    @Test
+    fun theOverlayIsShownAndHidden() {
+        node("editor-overlay").assertDoesNotExist()
+        val display = activity.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
+        fun overlay(w: Int, h: Int) { rule.runOnUiThread { editor.overlay = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).asImageBitmap() }; rule.waitForIdle() }
+        overlay(display.width() / 2, display.height() / 2)
+        node("editor-overlaid").assertExists(); node("color-top").assertExists()
+        node("editor-picking").performTouchInput { click(Offset(width * 0.95f, height * 0.98f)) }
+        rule.waitForIdle()
+        node("editor-overlaid").assertExists(); node("color-top").assertDoesNotExist()
+        tap("editor-overlay")
+        node("editor-overlaid").assertDoesNotExist(); node("color-top").assertExists()
+        tap("editor-overlay")
+        node("editor-overlaid").assertExists()
+        // One of the display before it was turned.
+        overlay(display.height() / 2, display.width() / 3)
+        node("editor-overlaid").assertDoesNotExist(); node("editor-overlay").assertDoesNotExist()
+        rule.runOnUiThread { editor.close() }
+        assertNull(editor.overlay)
     }
 
     @Test
