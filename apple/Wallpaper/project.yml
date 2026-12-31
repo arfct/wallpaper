@@ -14,6 +14,7 @@ packages:
   Sparkle: {url: "https://github.com/sparkle-project/Sparkle", exactVersion: 2.10.1}
   WallpaperKit: {path: ../WallpaperKit}
   AboutKit: {path: ../AboutKit}
+  SharedWallpaper: {path: ../SharedWallpaper}
 targets:
   ArtifactWallpaper:
     type: application
@@ -100,6 +101,7 @@ targets:
     dependencies:
       - {target: WallpaperClip}
       - {package: AboutKit}
+      - {package: SharedWallpaper}
       - {package: WallpaperKit, product: WallpaperKit}
   # The App Clip: the iPhone app's own code compiled with APPCLIP, which leaves out what a clip can't do.
   WallpaperClip:

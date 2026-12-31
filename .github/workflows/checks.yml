@@ -38,6 +38,8 @@ jobs:
       - uses: actions/checkout@v4
       - run: swift test
         working-directory: apple/WallpaperKit
+      - run: swift test
+        working-directory: apple/SharedWallpaper
 
   apps:
     name: ${{ matrix.name }}

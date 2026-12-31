@@ -9,6 +9,7 @@
 	<key>com.apple.security.application-groups</key>
 	<array>
 		<string>group.com.artifact.wallpaper</string>
+		<string>group.com.artifact.shared</string>
 	</array>
 </dict>
 </plist>

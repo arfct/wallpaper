@@ -29,6 +29,8 @@ The iPhone and iPad app (`com.artifact.wallpaper`, scheme `WallpaperPhone`) show
   Add Shortcut opens `WallpaperShortcut.link`, the shortcut shared from Nicholas's iCloud, which opens Shortcuts at its Add Shortcut screen. To change the shortcut, edit it in Shortcuts, use Share > Copy iCloud Link, and put the new link there. The app runs it by name, so a new name goes in `WallpaperShortcut` too.
 - **Save to Photos**, the button under it, adds the picture, and Photos' share sheet has Use as Wallpaper.
 
+When Shortcuts opens `artifactwallpaper://set`, the picture it was given goes to our other apps, with the screens it was set on ([Sharing](../../README.md#sharing)). `GivenPicture` holds it until then, so a wallpaper that wasn't set isn't shared.
+
 The picture is the size of the display the app was last on. There is no Motion, because the picture is still.
 
 The shortcut names its action by the Swift type, `MakeWallpaper`, not by its title, Artifact Wallpaper, so renaming the type breaks the shared shortcut and those already added.

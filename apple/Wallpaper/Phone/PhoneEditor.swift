@@ -111,7 +111,11 @@ struct PhoneEditor: View {
             }
             .onOpenURL { url in
                 switch WallpaperShortcut.outcome(url) {
-                case .set: tell("Wallpaper set")
+                case .set:
+                    tell("Wallpaper set")
+                    Task {
+                        do { try await GivenPicture.share() } catch { Self.log.error("share: \(error, privacy: .public)") }
+                    }
                 case .missing:
                     open = true
                     missing = true

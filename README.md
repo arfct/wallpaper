@@ -6,6 +6,7 @@ Wallpapers made of color, gradients, textures they light, and washed photos, for
 - `android/wallpaperkit`: the live wallpaper, what it keeps, and what edits it: a full-screen editor and a sheet.
 - `android/aboutkit`, `apple/AboutKit`: the About screen, for any of our apps ([About](#about)).
 - `android/app`: the standalone Android app, `com.artifact.wallpaper`.
+- `apple/SharedWallpaper`: gives the wallpaper set on an iPhone or iPad to our other apps ([Sharing](#sharing)).
 - `apple/WallpaperKit`: the Swift port of the colors, textures and washes.
 - `apple/Wallpaper`: the Mac app and its wallpaper extension, and the iPhone and iPad app ([README](apple/Wallpaper/README.md)).
 - `web`: wallpaper.fyi, with a TypeScript port of the same drawing in `web/src/core`.
@@ -19,6 +20,7 @@ The Kotlin, the Swift and the TypeScript draw the same picture. `android/wallpap
 
     cd android && ./gradlew :app:assembleDebug :wallpaper-core:test
     cd apple/WallpaperKit && swift test
+    cd apple/SharedWallpaper && swift test
     cd web && npm ci && npm test && npm run build
 
 Android needs JDK 21 and the SDK's platform 37.
@@ -59,6 +61,22 @@ A gradient holds two or three colors, so `WallpaperPalettes` offers the 299 pale
 
 - **Android:** include `:aboutkit`, with `play-app-update` in the version catalog, and compose `AboutSheet(AboutLinks(site, support, privacy), onDismiss)`. Each time it opens, it asks Google Play for a newer build, and its Google Play row opens the app's page there. An app that isn't on Play passes `play = null`, and has no share button.
 - **iPhone and iPad:** add the package and show `AboutView(name:site:support:privacy:appStoreID:)` in a sheet. Without an `appStoreID` there is no share button. It doesn't check the App Store.
+
+## Sharing
+
+An app can't see the wallpaper behind it on iOS. When Shortcuts says it set ours, the iPhone and iPad app puts it in the app group `group.com.artifact.shared`, where any app of our team can read it:
+
+- `wallpaper/<id>.png` is the picture, the same bytes iOS was given.
+- `wallpaper/set.json` names it, and has its size and scale, when it was set, each of the device's screens (points, pixels and corner radii), which one the app was on, and whether that was on its side.
+
+To read it, an app:
+
+1. Adds `group.com.artifact.shared` to its app groups.
+2. Copies `apple/SharedWallpaper` as it is, and adds the package.
+3. Calls `SharedWallpaper.load()`, and draws `image` at `wallpaper.frame(covering:)` of the screen's size. On the screen it was made for, a pixel of the picture is a pixel of the screen.
+4. Loads again when it comes to the front, or on the Darwin notification `SharedWallpaper.changed`.
+
+It is the last wallpaper this app set, which may not be the one there now: iOS doesn't say when another takes its place. One saved to Photos and set from there isn't shared, because iOS doesn't say that either. Nor are the dimming in Dark Mode and the blur a person can choose for the Home Screen.
 
 ## Embedding
 
