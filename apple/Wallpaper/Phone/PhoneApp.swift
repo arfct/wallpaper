@@ -2,6 +2,10 @@ import SwiftUI
 
 @main
 struct PhoneApp: App {
+    #if !APPCLIP
+    init() { WallpaperStore.takeClips() }
+    #endif
+
     var body: some Scene {
         WindowGroup { PhoneEditor(model: WallpaperEditorModel(kept)) }
     }

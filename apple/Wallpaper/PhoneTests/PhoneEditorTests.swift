@@ -44,6 +44,24 @@ final class PhoneEditorTests: XCTestCase {
         XCTAssert(XCUIApplication(bundleIdentifier: "com.apple.shortcuts").wait(for: .runningForeground, timeout: 15))
     }
 
+    /// A link's wallpaper takes the place of the one there is only when that is chosen.
+    @MainActor func testALinkAsksBeforeReplacing() {
+        start().terminate()
+        let app = XCUIApplication()
+        app.launchEnvironment["_XCAppClipURL"] = "https://wallpaper.fyi/edit#gradient_0.80000_0.15500_62.000_texture_linen_0.600_1.000"
+        app.launch()
+        XCTAssert(app.alerts.buttons["Cancel"].waitForExistence(timeout: 10))
+        sleep(1)
+        shoot("1 link")
+        app.alerts.buttons["Cancel"].tap()
+        XCTAssertEqual(app.buttons["Texture"].value as? String, "Off")
+        app.terminate()
+        app.launch()
+        app.alerts.buttons["Replace"].tap()
+        XCTAssert(app.buttons["Texture"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["Texture"].value as? String, "On")
+    }
+
     /// About has the version and the links, and Privacy Policy opens in the browser.
     @MainActor func testAboutLinksToThePrivacyPolicy() {
         let app = start()

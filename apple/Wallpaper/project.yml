@@ -80,6 +80,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         PRODUCT_NAME: Artifact Wallpaper
         PRODUCT_MODULE_NAME: WallpaperPhone
+        CODE_SIGN_ENTITLEMENTS: Phone/Phone.entitlements
         PRODUCT_BUNDLE_IDENTIFIER: com.artifact.wallpaper
         ASSETCATALOG_COMPILER_APPICON_NAME: Wallpaper
     info:
@@ -97,7 +98,36 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
     dependencies:
+      - {target: WallpaperClip}
       - {package: AboutKit}
+      - {package: WallpaperKit, product: WallpaperKit}
+  # The App Clip: the iPhone app's own code compiled with APPCLIP, which leaves out what a clip can't do.
+  WallpaperClip:
+    type: application.on-demand-install-capable
+    platform: iOS
+    sources: [{path: Phone, excludes: [Info.plist, Phone.entitlements]}, {path: Clip, excludes: [Info.plist, Clip.entitlements]}, Editor, Shared, Wallpaper.icon]
+    settings:
+      base:
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: Clip/Clip.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+        PRODUCT_BUNDLE_IDENTIFIER: com.artifact.wallpaper.clip
+        ASSETCATALOG_COMPILER_APPICON_NAME: Wallpaper
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) APPCLIP
+    info:
+      path: Clip/Info.plist
+      properties:
+        # XcodeGen leaves this out of a clip, and the App Store refuses one without it.
+        CFBundlePackageType: APPL
+        CFBundleDisplayName: Wallpaper
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        NSAppClip: {NSAppClipRequestEphemeralUserNotification: false, NSAppClipRequestLocationConfirmation: false}
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+    dependencies:
       - {package: WallpaperKit, product: WallpaperKit}
   WallpaperPhoneTests:
     type: bundle.ui-testing
@@ -110,9 +140,27 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.artifact.wallpaper.tests
     dependencies:
       - {target: WallpaperPhone}
+  WallpaperClipTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [ClipTests]
+    settings:
+      base:
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.artifact.wallpaper.clip.tests
+    dependencies:
+      - {target: WallpaperClip}
 schemes:
   ArtifactWallpaper:
     build: {targets: {ArtifactWallpaper: all}}
   WallpaperPhone:
     build: {targets: {WallpaperPhone: all}}
     test: {targets: [WallpaperPhoneTests]}
+  # Runs the clip by itself. Xcode gives it this link as the one that opened it.
+  WallpaperClip:
+    build: {targets: {WallpaperClip: all}}
+    run:
+      environmentVariables:
+        _XCAppClipURL: https://wallpaper.fyi/edit#gradient_0.80000_0.15500_62.000_texture_damask_0.600_1.000_reflect_0.500
+    test: {targets: [WallpaperClipTests]}

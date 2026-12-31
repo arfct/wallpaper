@@ -1,7 +1,10 @@
-/** Sends www.wallpaper.fyi to wallpaper.fyi, and answers /edit with the page, which opens its editor there. Everything else is a file. */
+/** Sends www.wallpaper.fyi to wallpaper.fyi, tells Apple which App Clip opens its links, and answers /edit with the page, which opens its editor there. Everything else is a file. */
 interface Env {
   ASSETS: { fetch(request: Request): Promise<Response> };
 }
+
+/** Apple takes this only as JSON, and not through a redirect. */
+const ASSOCIATION = { appclips: { apps: ['TVA9Z8LD95.com.artifact.wallpaper.clip'] } };
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -10,6 +13,8 @@ export default {
       url.hostname = 'wallpaper.fyi';
       return Response.redirect(url.href, 301);
     }
+    if (url.pathname === '/.well-known/apple-app-site-association')
+      return Response.json(ASSOCIATION);
     // The page's own addresses are relative, so a slash after it would lose them.
     if (url.pathname === '/edit/') {
       url.pathname = '/edit';
