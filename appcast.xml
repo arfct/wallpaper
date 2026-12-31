@@ -4,6 +4,29 @@
         <title>Artifact Wallpaper</title>
         <item>
             <title>1.0</title>
+            <pubDate>Thu, 31 Dec 2026 07:46:57 -0800</pubDate>
+            <link>https://wallpaper.fyi</link>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>52</sparkle:version>
+            <sparkle:shortVersionString>1.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[A beta of Artifact Wallpaper for the Mac, with textures that no longer repeat, a new Blur slider, and a Swap Colors that turns over a photo.
+
+- Linen, Seeded, Plaster, Hammered and Mosaic no longer repeat across the screen. Each used to be one tile repeated. Linen was redrawn as woven threads. Damask, Herringbone and Reeded are unchanged.
+- The Image tab has a new Blur slider, from 0 to 200%. It sets how much a texture blurs the photo seen through it. 100% is the same as before. The slider is dimmed when there is no texture.
+- Swap Colors now turns over a photo that uses the Recolor blend. The top color takes the photo's highlights and the bottom color its shadows. Before, swapping left the photo alone.
+- When you add a photo to a gradient whose darker color is on top, the gradient is turned over once so the photo does not open as a negative. Random Colors, with a photo in Recolor, puts the lighter color on top.
+
+A wallpaper that uses one of the five changed textures will look slightly different in detail. The look, names and settings are kept, but the threads, bubbles, strokes, dents and squares are in new places.
+
+A saved wallpaper with a photo in Recolor and its darker color on top now looks like a negative. Swap Colors puts it right.
+
+Only copies with Beta Updates turned on get this beta through the app's updates.
+]]></description>
+            <enclosure url="https://github.com/arfct/wallpaper/releases/download/v1.0-52/Artifact-Wallpaper.zip" length="5210003" type="application/octet-stream" sparkle:edSignature="UIxlEM+jDbYd6eO6Ao7rJ3N77JF25r4o1FH2ZSAlGQQ1d+x6MLOqnJutMWUusgOSbgCsGacyAIkPx3zPunAZCQ=="/>
+        </item>
+        <item>
+            <title>1.0</title>
             <pubDate>Tue, 29 Dec 2026 14:18:36 -0800</pubDate>
             <link>https://wallpaper.fyi</link>
             <sparkle:version>42</sparkle:version>
