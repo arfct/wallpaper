@@ -58,6 +58,9 @@ internal class EditorModel(private val editor: WallpaperEditor, start: ColorWall
     /** Whether the preview fills the window, with the controls over it. */
     var full by mutableStateOf(false)
 
+    /** Whether [WallpaperEditor.overlay] is on the preview, where there is one. */
+    var overlaid by mutableStateOf(true)
+
     /** The last picture drawn, which another activity starts from. */
     val picture = mutableStateOf<ImageBitmap?>(null)
 

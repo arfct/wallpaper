@@ -34,7 +34,7 @@ Each slider has its value beside it, as a whole percentage in digits of one widt
 - On the preview, the colors have their dots and the picker beside them. With an effect selected, a drag or pinch changes it: a texture's size, a curve's bend, where the light is, the photo's place and size.
 - A button fills the display with the preview, with the controls on a sheet over it.
 
-Android keeps its live wallpaper, tilt-lighting and parallax. Its check sets the wallpaper, with no shortcut to set up. `WallpaperSheet` stays for Quicksilver, with the new sliders.
+Android keeps its live wallpaper, tilt-lighting and parallax. Its check sets the wallpaper, with no shortcut to set up. Quicksilver kept `WallpaperSheet`, with the new sliders, until 2026-12-30, when Nicholas chose this editor for it too. An app can give the editor a picture of its own screen (`WallpaperEditor.overlay`), as Quicksilver does with Home, to judge the wallpaper under it.
 
 The web keeps Download and the picture's size, which the preview takes its shape from. On a wide window the controls are centered under the preview.
 

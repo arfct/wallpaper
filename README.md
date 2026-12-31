@@ -68,6 +68,7 @@ Quicksilver for Android embeds `wallpaper-core` and `wallpaperkit`. An app that 
 2. Subclasses `OwnWallpaperService` and declares the subclass in its manifest, as `android/app` does. Android remembers a set wallpaper by that class's name, so it can't be renamed later.
 3. Calls `OwnWallpaper.install(Host(...))` in `Application.onCreate`.
 4. Keeps a `WallpaperEditor`, gives its activity a `WallpaperPhotoPicker`, and composes `WallpaperSheet(editor)`, in a sheet of its own if it has one, or `WallpaperEditorScreen(editor)` over the whole window.
+5. To show the editor's preview behind the app's own screen, as a launcher does, sets `editor.overlay` to a picture of that screen, clear where the wallpaper shows, after `editor.open()` and whenever the display's shape changes.
 
 `OwnWallpaper.load` gives the app the wallpaper's pixels, and `OwnWallpaper.key` a name for syncing it.
 

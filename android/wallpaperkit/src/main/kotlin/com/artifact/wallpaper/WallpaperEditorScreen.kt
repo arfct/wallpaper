@@ -66,6 +66,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -131,6 +132,9 @@ private val MARGIN = 12.dp
 private val DOTS = 32.dp
 
 private val BLUE = Color(0xFF0A84FF)
+
+/** A button beside the preview that is on. */
+private val LIT = Color(0xFF636366)
 
 /** The display: its size, and its corners' radii from the top left clockwise. */
 private data class Display(val size: DpSize, val radii: List<Dp>)
@@ -208,6 +212,9 @@ private fun display(): Display {
  * The wallpaper drawn small in the display's own shape, with Cancel, Apply,
  * the full preview and More beside it, and the effects under it with a row
  * for the one selected. The preview can fill the window under them instead.
+ * [WallpaperEditor.overlay] is over the wallpaper and under the dots, with a
+ * button that hides it, and a tap that puts the picker away leaves it alone
+ * there.
  *
  * It is up while [WallpaperEditor.start] is set, and covers the window, whose
  * bars should have light symbols. The kept wallpaper stays as it is until
@@ -228,24 +235,29 @@ fun WallpaperEditorScreen(editor: WallpaperEditor) {
             // A texture has its size too, a photo its blur, and the colors how they lie over a photo.
             val rows = if (model.selected == Effect.Texture || model.selected == Effect.Photo || model.selected == null && model.has(Effect.Photo)) 2 else 1
             val layout = EditorLayout(DpSize(maxWidth, maxHeight), insets, display(), rows, names, model.full)
-            Preview(editor, model, layout)
+            val overlay = editor.overlay?.takeIf { it.fits(layout.display.size) }
+            Preview(editor, model, layout, overlay?.takeIf { model.overlaid })
             AnimatedVisibility(model.full, Modifier.at(layout.sheet), enter = fadeIn(), exit = fadeOut()) {
                 Box(Modifier.fillMaxSize().clip(RoundedCornerShape(28.dp)).background(Color(0xB31C1C1E)).pointerInput(Unit) {})
             }
-            Buttons(editor, model, Modifier.offset(layout.buttons.x, layout.buttons.y))
+            Buttons(editor, model, overlay != null, Modifier.offset(layout.buttons.x, layout.buttons.y))
             Controls(editor, model, Modifier.at(layout.controls))
         }
     } }
 }
 
+/** Whether this is a picture of a display [size], which a fold or a turn changes. */
+private fun ImageBitmap.fits(size: DpSize): Boolean = abs(width / height.toFloat() / (size.width / size.height) - 1) < 0.02f
+
 /** At [rect] of the window. */
 private fun Modifier.at(rect: DpRect) = offset(rect.left, rect.top).size(rect.width, rect.height)
 
 @Composable
-private fun Buttons(editor: WallpaperEditor, model: EditorModel, modifier: Modifier) = Column(modifier, verticalArrangement = Arrangement.spacedBy(GAP)) {
+private fun Buttons(editor: WallpaperEditor, model: EditorModel, overlay: Boolean, modifier: Modifier) = Column(modifier, verticalArrangement = Arrangement.spacedBy(GAP)) {
     Round(R.drawable.wallpaper_ic_close, "Cancel", "editor-cancel", model.full) { editor.close() }
     Round(R.drawable.wallpaper_ic_check, "Apply", "editor-apply", model.full, BLUE, enabled = (!editor.photoMode || editor.photo != null) && !editor.keeping) { editor.keep(model.look, editor.photoMode) }
     Round(if (model.full) R.drawable.wallpaper_ic_inset else R.drawable.wallpaper_ic_fill, if (model.full) "Inset preview" else "Full screen preview", "editor-full", model.full) { model.full = !model.full }
+    if (overlay) Round(R.drawable.wallpaper_ic_apps, if (model.overlaid) "Hide home screen" else "Show home screen", "editor-overlay", model.full, LIT.takeIf { model.overlaid }) { model.overlaid = !model.overlaid }
     val about = OwnWallpaper.host.about
     var open by remember { mutableStateOf(false) }
     var telling by remember { mutableStateOf(false) }
@@ -376,9 +388,9 @@ private fun EffectButton(name: String, icon: Int, tag: String, selected: Boolean
 
 // The preview
 
-/** The wallpaper, and what changes it by touch: the colors' dots and their picker, or [PreviewTouch] for the effect selected. */
+/** The wallpaper, [overlay] on it, and what changes it by touch: the colors' dots and their picker, or [PreviewTouch] for the effect selected. */
 @Composable
-private fun Preview(editor: WallpaperEditor, model: EditorModel, layout: EditorLayout) {
+private fun Preview(editor: WallpaperEditor, model: EditorModel, layout: EditorLayout, overlay: ImageBitmap?) {
     val density = LocalDensity.current
     val size = layout.preview.size
     val picture = with(density) { IntSize(layout.picture.width.roundToPx().coerceAtLeast(1), layout.picture.height.roundToPx().coerceAtLeast(1)) }
@@ -411,10 +423,13 @@ private fun Preview(editor: WallpaperEditor, model: EditorModel, layout: EditorL
             val drawn = if (turned) maxOf(across, down).let { IntSize((image.width * it).roundToInt(), (image.height * it).roundToInt()) } else picture
             drawImage(image, dstOffset = IntOffset(((this.size.width - drawn.width) / 2).roundToInt(), ((this.size.height - drawn.height) / 2).roundToInt()), dstSize = drawn, filterQuality = FilterQuality.Medium)
         }
+        if (overlay != null) Canvas(Modifier.fillMaxSize().testTag("editor-overlaid")) {
+            drawImage(overlay, dstOffset = IntOffset(((this.size.width - picture.width) / 2).roundToInt(), ((this.size.height - picture.height) / 2).roundToInt()), dstSize = picture, filterQuality = FilterQuality.Medium)
+        }
         val selected = model.selected
         if (selected != null) PreviewTouch(model, selected, picture)
         else {
-            Dots(model, layout)
+            Dots(model, layout, shown = overlay == null || model.picking)
             AnimatedVisibility(model.picking, enter = fadeIn(), exit = fadeOut()) { Panel(model, layout, size) }
         }
     }
@@ -445,13 +460,14 @@ private fun Panel(model: EditorModel, layout: EditorLayout, size: DpSize) {
     }
 }
 
-/** The colors' dots. A tap beside them puts the picker away or brings it back, and one on a dot brings it. */
+/** The colors' dots, while [shown]. A tap beside them puts the picker away or brings it back, and one on a dot brings it. */
 @Composable
-private fun Dots(model: EditorModel, layout: EditorLayout) = Box(Modifier.fillMaxSize()) {
+private fun Dots(model: EditorModel, layout: EditorLayout, shown: Boolean) = Box(Modifier.fillMaxSize()) {
     Box(
         Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button) { model.picking = !model.picking }
             .semantics { contentDescription = if (model.picking) "Hide color picker" else "Show color picker" }.testTag("editor-picking"),
     )
+    if (!shown) return@Box
     val mode = model.second
     if (mode == Second.Auto) EndDot(model, Stop.Top, "Color", model.spec.first, null, layout.preview.height / 2)
     else {
