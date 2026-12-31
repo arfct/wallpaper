@@ -33,6 +33,7 @@ internal object WallpaperScatter {
         WallpaperTexture.Kind.Plaster -> ::plaster
         WallpaperTexture.Kind.Hammered -> ::hammered
         WallpaperTexture.Kind.Mosaic -> ::mosaic
+        WallpaperTexture.Kind.Linen -> ::linen
         else -> null
     }
 

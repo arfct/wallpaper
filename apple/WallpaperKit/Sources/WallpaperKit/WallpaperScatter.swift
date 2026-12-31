@@ -25,7 +25,8 @@ enum WallpaperScatter {
         case .plaster: plaster
         case .hammered: hammered
         case .mosaic: mosaic
-        case .damask, .linen, .herringbone, .reeded: nil
+        case .linen: linen
+        case .damask, .herringbone, .reeded: nil
         }
     }
 

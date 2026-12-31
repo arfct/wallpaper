@@ -98,10 +98,9 @@ internal object WallpaperSurface {
     /** [kind]'s rows, [w] pixels wide at [scale] pixels a dp, by their place down the tile in dp. */
     private fun surface(kind: Kind, w: Int, scale: Double): (Double) -> Row = when (kind) {
         Kind.Damask -> damask(w, scale)
-        Kind.Linen -> linen(w, scale)
         Kind.Herringbone -> herringbone(w, scale)
         Kind.Reeded -> reeded(w, scale)
-        Kind.Seeded, Kind.Plaster, Kind.Hammered, Kind.Mosaic -> error("$kind has no tile")
+        Kind.Linen, Kind.Seeded, Kind.Plaster, Kind.Hammered, Kind.Mosaic -> error("$kind has no tile")
     }
 
     // Parts
@@ -119,29 +118,10 @@ internal object WallpaperSurface {
         return t * t * (3 - 2 * t)
     }
 
-    /** What four knots, the second and third around a place [f] of the way between them, come to there. */
-    private fun knot(a: Double, b: Double, c: Double, d: Double, f: Double): Double {
-        val g = 1 - f
-        val near = a * (g * g * g / 6) + b * ((4 - 6 * f * f + 3 * f * f * f) / 6)
-        return near + c * ((4 - 6 * g * g + 3 * g * g * g) / 6) + d * (f * f * f / 6)
-    }
-
-    /** [knots], wrapping, [u] of the way along, 0 to 1. */
-    private fun along(knots: DoubleArray, u: Double): Double {
-        val n = knots.size; val at = u * n; val i = floor(at).toInt()
-        return knot(knots[(i + n - 1) % n], knots[(i + n) % n], knots[(i + 1) % n], knots[(i + 2) % n], at - i)
-    }
-
     /** Calls [body] with each pixel of a row [w] wide whose middle is within [reach] of [x] dp across, the tile wrapping, and how far right of [x] it is. */
     private inline fun near(x: Double, reach: Double, w: Int, scale: Double, body: (Int, Double) -> Unit) {
         val from = ceil((x - reach) * scale - 0.5).toInt(); val to = floor((x + reach) * scale - 0.5).toInt()
         for (i in from..to) body(Math.floorMod(i, w), (i + 0.5) / scale - x)
-    }
-
-    /** [y] from [center] the short way round a tile [down] high. */
-    private fun apart(y: Double, center: Double, down: Double): Double {
-        val d = y - center
-        return d - Math.rint(d / down) * down
     }
 
     private fun lines(name: String): List<String> =
@@ -234,44 +214,6 @@ internal object WallpaperSurface {
                 sheen[i] = 0.16 - 0.76 * (d * scale + 0.5).coerceIn(0.0, 1.0)
             }
             Row(far, sheen)
-        }
-    }
-
-    /** Linen's threads, 250 down and then 250 across: how light each is, about -1 to 1, at 25 places along it. */
-    private val threads: List<DoubleArray> by lazy { lines("linen").map { line -> line.chunked(2).map { (it.toInt(16) - 128) / 127.0 }.toDoubleArray() } }
-
-    /** Fine linen, each thread lighter and darker along its length, the two ways laid over each other. */
-    private fun linen(w: Int, scale: Double): (Double) -> Row {
-        val across = Kind.Linen.across
-        val threads = threads
-        val n = threads.size / 2
-        val pitch = across / n; val pixel = 1 / (scale * pitch)
-        // A pixel at [at] threads lies on the thread before the nearest edge and the one after it, this share on the second.
-        fun edge(at: Double) = floor(at + 0.5).toInt()
-        fun share(at: Double) = ((at - edge(at)) / pixel + 0.5).coerceIn(0.0, 1.0)
-        // How high a thread stands there: round, once there are pixels enough to show it.
-        val round = 0.16 * smooth(scale, 4.0, 8.0)
-        fun high(at: Double): Double {
-            val d = at - floor(at) - 0.5
-            return round * (1 - 4 * d * d)
-        }
-        return { y ->
-            val row = Row(DoubleArray(w), DoubleArray(w))
-            val warp = DoubleArray(n) { along(threads[it], y / across) }
-            val edgeY = edge(y / pitch); val part = share(y / pitch)
-            val above = threads[n + (edgeY - 1 + n) % n]; val below = threads[n + edgeY % n]
-            val up = high(y / pitch)
-            for (x in 0 until w) {
-                val at = (x + 0.5) / scale
-                val edgeX = edge(at / pitch)
-                val left = warp[(edgeX - 1 + n) % n]; val right = warp[edgeX % n]
-                val down = left + (right - left) * share(at / pitch)
-                val first = along(above, at / across); val second = along(below, at / across)
-                val light = down + first + (second - first) * part
-                row.height[x] = 0.25 * light + high(at / pitch) + up
-                row.sheen[x] = 1.4 * light
-            }
-            row
         }
     }
 

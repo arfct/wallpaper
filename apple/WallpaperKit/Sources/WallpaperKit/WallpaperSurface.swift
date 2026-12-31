@@ -81,10 +81,9 @@ enum WallpaperSurface {
     private static func surface(_ kind: WallpaperTexture.Kind, width w: Int, scale: Double) -> @Sendable (Double) -> Row {
         switch kind {
         case .damask: damask(w, scale)
-        case .linen: linen(w, scale)
         case .herringbone: herringbone(w, scale)
         case .reeded: reeded(w, scale)
-        case .seeded, .plaster, .hammered, .mosaic: fatalError("\(kind) has no tile")
+        case .linen, .seeded, .plaster, .hammered, .mosaic: fatalError("\(kind) has no tile")
         }
     }
 
@@ -103,31 +102,12 @@ enum WallpaperSurface {
         return t * t * (3 - 2 * t)
     }
 
-    /// The shares of the four knots around a place `f` of the way from the second to the third.
-    private static func shares(_ f: Double) -> (Double, Double, Double, Double) {
-        let g = 1 - f
-        return (g * g * g / 6, (4 - 6 * f * f + 3 * f * f * f) / 6, (4 - 6 * g * g + 3 * g * g * g) / 6, f * f * f / 6)
-    }
-
-    /// `knots`, wrapping, `u` of the way along, 0 to 1.
-    private static func along(_ knots: [Double], _ u: Double) -> Double {
-        let n = knots.count, at = u * Double(n), i = Int(at.rounded(.down)), s = shares(at - Double(i))
-        let near = knots[(i + n - 1) % n] * s.0 + knots[(i + n) % n] * s.1
-        return near + knots[(i + 1) % n] * s.2 + knots[(i + 2) % n] * s.3
-    }
-
     /// Calls `body` with each pixel of a row `w` wide whose middle is within `reach` of `x` points across, the tile wrapping, and how far right of `x` it is.
     @inline(__always)
     private static func near(_ x: Double, _ reach: Double, _ w: Int, _ scale: Double, _ body: (Int, Double) -> Void) {
         let from = Int(((x - reach) * scale - 0.5).rounded(.up)), to = Int(((x + reach) * scale - 0.5).rounded(.down))
         guard from <= to else { return }
         for i in from...to { body(((i % w) + w) % w, (Double(i) + 0.5) / scale - x) }
-    }
-
-    /// `y` from `center` the short way round a tile `down` high.
-    private static func apart(_ y: Double, _ center: Double, _ down: Double) -> Double {
-        let d = y - center
-        return d - (d / down).rounded() * down
     }
 
     // MARK: The surfaces
@@ -233,51 +213,6 @@ enum WallpaperSurface {
                 let d = inside == 1 ? far[i].squareRoot() : -far[i].squareRoot()
                 row.height[i] = 1.6 * (1 - exp(-max(d, 0) / 0.95)) + 0.32 * smooth(d, -0.45, 0.45)
                 row.sheen[i] = 0.16 - 0.76 * min(max(d * scale + 0.5, 0), 1)
-            }
-            return row
-        }
-    }
-
-    /// Linen's threads, 250 down and then 250 across: how light each is, about -1 to 1, at 25 places along it.
-    private static let threads: [[Double]] = {
-        guard let file = Bundle.module.url(forResource: "linen", withExtension: nil, subdirectory: "Textures"),
-              let text = try? String(contentsOf: file, encoding: .utf8) else { fatalError("no linen") }
-        return text.split(separator: "\n").map { line in
-            let digits = Array(line)
-            return stride(from: 0, to: digits.count, by: 2).map { (Double(Int(String(digits[$0...$0 + 1]), radix: 16)!) - 128) / 127 }
-        }
-    }()
-
-    /// Fine linen, each thread lighter and darker along its length, the two ways laid over each other.
-    private static func linen(_ w: Int, _ scale: Double) -> @Sendable (Double) -> Row {
-        let across = WallpaperTexture.Kind.linen.across
-        let threads = threads
-        let n = threads.count / 2
-        let pitch = across / Double(n), pixel = 1 / (scale * pitch)
-        /// The two threads a pixel at `at` threads lies on, and its share on the second.
-        @Sendable func lies(_ at: Double) -> (Int, Int, Double) {
-            let edge = (at + 0.5).rounded(.down)
-            return ((Int(edge) - 1 + n) % n, Int(edge) % n, min(max((at - edge) / pixel + 0.5, 0), 1))
-        }
-        /// How high a thread stands there: round, once there are pixels enough to show it.
-        let round = 0.16 * smooth(scale, 4, 8)
-        @Sendable func high(_ at: Double) -> Double {
-            let d = at - at.rounded(.down) - 0.5
-            return round * (1 - 4 * d * d)
-        }
-        return { y in
-            var row = Row(height: .init(repeating: 0, count: w), sheen: .init(repeating: 0, count: w))
-            let warp = (0..<n).map { along(threads[$0], y / across) }
-            let (above, below, part) = lies(y / pitch)
-            let up = high(y / pitch)
-            for x in 0..<w {
-                let at = (Double(x) + 0.5) / scale
-                let (left, right, share) = lies(at / pitch)
-                let down = warp[left] + (warp[right] - warp[left]) * share
-                let first = along(threads[n + above], at / across), second = along(threads[n + below], at / across)
-                let light = down + first + (second - first) * part
-                row.height[x] = 0.25 * light + high(at / pitch) + up
-                row.sheen[x] = 1.4 * light
             }
             return row
         }

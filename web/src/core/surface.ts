@@ -5,7 +5,6 @@
  * is made to the others.
  */
 import damaskFile from '@textures/damask?raw';
-import linenFile from '@textures/linen?raw';
 import { clamp } from './color';
 import { isSheet, SHEETS } from './scatter';
 import { KINDS, type Kind, type Shape, type Tile } from './texture';
@@ -107,25 +106,6 @@ export function smooth(v: number, from: number, to: number): number {
   return t * t * (3 - 2 * t);
 }
 
-/** `knots`, wrapping, `at` knots from the first, by a cubic B-spline. */
-function spline(
-  knots: ArrayLike<number>,
-  at: number,
-  offset = 0,
-  stride = 1,
-  n = knots.length,
-): number {
-  const i = Math.floor(at);
-  const f = at - i;
-  const g = 1 - f;
-  const knot = (j: number) => knots[offset + ((i + j + n) % n) * stride];
-  const near = knot(-1) * ((g * g * g) / 6) + knot(0) * ((4 - 6 * f * f + 3 * f * f * f) / 6);
-  return near + knot(1) * ((4 - 6 * g * g + 3 * g * g * g) / 6) + knot(2) * ((f * f * f) / 6);
-}
-
-/** `knots`, wrapping, `u` of the way along, 0 to 1. */
-const along = (knots: ArrayLike<number>, u: number) => spline(knots, u * knots.length);
-
 /** Calls `body` with each pixel of a row whose middle is within `reach` of `x`, the tile wrapping, and how far right of `x` it is. */
 function near(
   x: number,
@@ -139,10 +119,6 @@ function near(
     body(((i % w) + w) % w, (i + 0.5) / scale - x);
   }
 }
-
-/** Pairs of hex digits as -1 to 1, 80 the middle. */
-const levels = (line: string): number[] =>
-  (line.match(/../g) ?? []).map((pair) => (Number.parseInt(pair, 16) - 128) / 127);
 
 const once = <T>(make: () => T): (() => T) => {
   let made: T | undefined;
@@ -270,46 +246,6 @@ function damask(w: number, scale: number): Surface {
   };
 }
 
-/** Linen's threads, 250 down and then 250 across: how light each is, at 25 places along it. */
-const threads = once(() => linenFile.trim().split('\n').map(levels));
-
-/** Fine linen, each thread lighter and darker along its length, the two ways laid over each other. */
-function linen(w: number, scale: number): Surface {
-  const { across } = KINDS.linen;
-  const all = threads();
-  const n = all.length / 2;
-  const pitch = across / n;
-  const pixel = 1 / (scale * pitch);
-  /** The two threads a pixel at `at` threads lies on, and its share on the second. */
-  const lies = (at: number): [number, number, number] => {
-    const edge = Math.floor(at + 0.5);
-    return [(edge - 1 + n) % n, edge % n, clamp((at - edge) / pixel + 0.5)];
-  };
-  /** How high a thread stands there: round, once there are pixels enough to show it. */
-  const round = 0.16 * smooth(scale, 4, 8);
-  const high = (at: number) => {
-    const d = at - Math.floor(at) - 0.5;
-    return round * (1 - 4 * d * d);
-  };
-  return (y) => {
-    const row = blank(w);
-    const warp = Float64Array.from({ length: n }, (_, i) => along(all[i], y / across));
-    const [above, below, part] = lies(y / pitch);
-    const up = high(y / pitch);
-    for (let x = 0; x < w; x++) {
-      const at = (x + 0.5) / scale;
-      const [left, right, share] = lies(at / pitch);
-      const down = warp[left] + (warp[right] - warp[left]) * share;
-      const first = along(all[n + above], at / across);
-      const second = along(all[n + below], at / across);
-      const light = down + first + (second - first) * part;
-      row.height[x] = 0.25 * light + high(at / pitch) + up;
-      row.sheen[x] = 1.4 * light;
-    }
-    return row;
-  };
-}
-
 /** Twill that turns every column: diagonal cords, mirrored, the columns half a cord apart so the chevrons' points break. */
 function herringbone(w: number, scale: number): Surface {
   const column = 20;
@@ -349,7 +285,6 @@ const SURFACES: Record<
   (w: number, scale: number) => Surface
 > = {
   damask,
-  linen,
   herringbone,
   reeded,
 };
