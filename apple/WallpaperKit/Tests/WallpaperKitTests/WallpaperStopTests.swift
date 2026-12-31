@@ -23,7 +23,7 @@ struct WallpaperStopTests {
         #expect(stopped.allSatisfy { $0 == 0 })
         let drawn = ColorWallpaper.render(spec, width: 91, height: 203, unit: 0.377)
         #expect(drawn == ColorWallpaper.render(spec, width: 91, height: 203, unit: 0.377))
-        let tile = WallpaperTexture.tile(spec.texture!, unit: 0.377)
+        let tile = WallpaperTexture.tile(spec.texture!, unit: 0.377, width: 91, height: 203, curve: spec.curve)
         #expect(tile.values.contains { $0 != .zero })
     }
 

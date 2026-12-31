@@ -1,6 +1,7 @@
 package com.artifact.wallpaper.app
 
 import android.app.Application
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -24,6 +25,7 @@ import com.artifact.wallpaper.OwnWallpaperService
 import com.artifact.wallpaper.WallpaperEditor
 import com.artifact.wallpaper.WallpaperEditorScreen
 import com.artifact.wallpaper.WallpaperPhotoPicker
+import com.artifact.wallpaper.core.WallpaperLink
 
 /** The standalone app: the wallpaper, and the editor that changes it. */
 class WallpaperApp : Application() {
@@ -32,7 +34,7 @@ class WallpaperApp : Application() {
     override fun onCreate() {
         super.onCreate()
         val about = AboutLinks("https://wallpaper.fyi", "support@artifact.com", "https://artifact.com/privacy?Artifact+Wallpaper")
-        OwnWallpaper.install(OwnWallpaper.Host(LiveWallpaper::class.java, files = "$packageName.files", debug = BuildConfig.DEBUG, about = { AboutSheet(about, it) }))
+        OwnWallpaper.install(OwnWallpaper.Host(LiveWallpaper::class.java, files = "$packageName.files", debug = BuildConfig.DEBUG, links = true, about = { AboutSheet(about, it) }))
     }
 }
 
@@ -47,13 +49,25 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
         picker.attach()
-        if (savedInstanceState == null && editor.start == null) editor.open()
+        if (savedInstanceState == null && !follow(intent) && editor.start == null) editor.open()
         setContent {
             MaterialTheme(if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
                 if (editor.start == null) Box(Modifier.fillMaxSize(), Alignment.Center) { Button({ editor.open() }) { Text("Edit wallpaper") } }
                 WallpaperEditorScreen(editor)
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (!follow(intent) && editor.start == null) editor.open()
+    }
+
+    /** Opens the wallpaper in a wallpaper.fyi link, if that is what started this. */
+    private fun follow(intent: Intent): Boolean {
+        val link = intent.takeIf { it.action == Intent.ACTION_VIEW }?.dataString?.let(WallpaperLink::read) ?: return false
+        editor.open(link)
+        return true
     }
 
     override fun onDestroy() {

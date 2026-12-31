@@ -7,6 +7,8 @@ export interface Photo {
   file: Blob;
   w: number;
   h: number;
+  /** Its address, if it came from the web. A link can have only that. */
+  source?: string;
 }
 
 export class Drawing {

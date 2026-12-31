@@ -31,7 +31,9 @@ import {
   type Sheet,
   type Spot,
   sheet,
+  shows,
 } from './curve';
+import { isSheet } from './scatter';
 import { drawTile } from './surface';
 
 /** Each surface by the key a wallpaper is kept with: its tile's size in points, and the fall that leans as far as 0.7 of the most a normal can, and how far down the tile the screen's middle is: Damask's is the middle of a figure. `shine` is the Lightbox it starts with, and `bends` how far in points a slope all the way over moves the photo seen through it. `blurs` is how far in points it scatters that photo: plaster soaks it up, and clear glass hardly does. */
@@ -106,6 +108,14 @@ export interface Texture {
   size: number;
 }
 
+/** What to draw of a texture: `w` by `h` pixels at `scale` pixels a point. */
+export interface Shape {
+  kind: Kind;
+  w: number;
+  h: number;
+  scale: number;
+}
+
 /** For each pixel, in threes, the normal's lean across and down and how much the surface itself catches the light, each -1 to 1. */
 export interface Tile {
   w: number;
@@ -113,9 +123,29 @@ export interface Tile {
   values: Float32Array<ArrayBuffer>;
 }
 
-/** The width of `texture`'s tile at `unit` pixels a point: whole, so it repeats with no seam. */
-export const tileWidth = ({ kind, size }: Texture, unit: number): number =>
-  Math.max(Math.round(KINDS[kind].across * clamp(size, SIZE_MIN, SIZE_MAX) * unit), 1);
+/** The pixels a point `texture` is drawn at, where the picture has `unit`. */
+const scaleOf = ({ size }: Texture, unit: number) => clamp(size, SIZE_MIN, SIZE_MAX) * unit;
+
+/** What a picture `w` by `h` at `unit` pixels a point needs of `texture`: a tile a whole number of pixels each way, so it repeats with no seam, or for one that never repeats as much as shows of it on `curve`. */
+export function shapeOf(
+  texture: Texture,
+  curve: Curve | undefined,
+  w: number,
+  h: number,
+  unit: number,
+): Shape {
+  const { kind } = texture;
+  const scale = scaleOf(texture, unit);
+  if (isSheet(kind)) {
+    const seen = shows(curve, w, h);
+    // As much more at each side, so its middle is the picture's, and two pixels to read between.
+    const [aw, ah] = [w, h].map((n, k) => n + 2 * (Math.ceil((seen[k] - n) / 2) + 2));
+    return { kind, w: aw, h: ah, scale };
+  }
+  const { across, down } = KINDS[kind];
+  const tw = Math.max(Math.round(across * scale), 1);
+  return { kind, w: tw, h: Math.max(Math.round((tw * down) / across), 1), scale };
+}
 
 /** The pixel of `kind`'s tile, `tw` by `th`, at the top left of a picture `w` by `h`: it puts the tile's middle at the picture's, so a change of size grows the texture from there. */
 export function start(kind: Kind, tw: number, th: number, w: number, h: number): [number, number] {
@@ -123,11 +153,16 @@ export function start(kind: Kind, tw: number, th: number, w: number, h: number):
   return [whole((tw - w) / 2, tw), whole(th * KINDS[kind].middle - h / 2, th)];
 }
 
-let last: { kind: Kind; tile: Tile } | undefined;
+let last: { key: string; tile: Tile } | undefined;
 
-/** `kind`'s tile, `w` pixels wide. The last one is kept, since a change of color asks for it again. */
-export function tile(kind: Kind, w: number): Tile {
-  if (last?.kind !== kind || last.tile.w !== w) last = { kind, tile: drawTile(kind, w) };
+/** What tells one `Shape` from another. A tile's size is its scale. */
+export const keyOf = ({ kind, w, h, scale }: Shape): string =>
+  `${kind} ${w} ${h} ${isSheet(kind) ? scale : ''}`;
+
+/** The tile `shape` asks for. The last one is kept, since a change of color asks for it again. */
+export function tile(shape: Shape): Tile {
+  const key = keyOf(shape);
+  if (last?.key !== key) last = { key, tile: drawTile(shape) };
   return last.tile;
 }
 
@@ -257,7 +292,7 @@ type Slope = [x: number, y: number, sheen: number, bentX: number, bentY: number]
 /** What finds the `Slope` of `spec`'s texture and curve at a pixel. */
 function slopes(spec: Spec, w: number, h: number, unit: number) {
   const { texture } = spec;
-  const { w: tw, h: th, values } = texture ? tile(texture.kind, tileWidth(texture, unit)) : FLAT;
+  const { w: tw, h: th, values } = texture ? tile(shapeOf(texture, spec.curve, w, h, unit)) : FLAT;
   const [sx, sy] = texture ? start(texture.kind, tw, th, w, h) : [0, 0];
   const depth = clamp(texture?.depth ?? 0);
   const on = sheet(spec.curve, w, h);
@@ -356,11 +391,11 @@ export function behind(
 ): Uint8ClampedArray<ArrayBuffer> {
   const { texture, curve, wash } = spec;
   if (!texture?.depth) return lay(photo, curve, w, h);
-  const { w: tw, h: th, values } = tile(texture.kind, tileWidth(texture, unit));
+  const { w: tw, h: th, values } = tile(shapeOf(texture, curve, w, h, unit));
   const [sx, sy] = start(texture.kind, tw, th, w, h);
   const depth = clamp(texture.depth);
   const far = depth * bendsBy(texture, unit);
-  const square = texture.kind === 'mosaic' ? (SQUARE.across * tw) / KINDS.mosaic.across : 0;
+  const square = squareOf(texture, unit);
   const steep = texture.kind === 'reeded';
   const soft = softened(photo, texture, curve, w, h, wash?.blur, unit);
   const on = sheet(curve, w, h);
@@ -372,7 +407,9 @@ export function behind(
     }
     if (square) {
       for (let k = 0; k < 2; k++) {
-        const at = (k ? sy + h / 2 : sx + w / 2) + out[k];
+        // The squares are counted from the picture's middle pixel.
+        const n = k ? h : w;
+        const at = n / 2 - Math.floor(n / 2) + out[k];
         out[k] += ((Math.floor(at / square) + SQUARE.middle) * square - at) * depth;
       }
       return;
@@ -397,9 +434,13 @@ export function behind(
   return lay(photo, curve, w, h, through, soft);
 }
 
+/** How many pixels Mosaic's squares are apart, or 0 for another texture. */
+export const squareOf = (texture: Texture, unit: number): number =>
+  texture.kind === 'mosaic' ? SQUARE.across * scaleOf(texture, unit) : 0;
+
 /** How many pixels a slope all the way over moves the photo behind `texture`: a larger one is thicker. */
-export const bendsBy = ({ kind, size }: Texture, unit: number): number =>
-  KINDS[kind].bends * clamp(size, SIZE_MIN, SIZE_MAX) * unit;
+export const bendsBy = (texture: Texture, unit: number): number =>
+  KINDS[texture.kind].bends * scaleOf(texture, unit);
 
 /** How many pixels `texture` blurs the photo behind it: more the deeper it is, and the larger, and by the wash's `blur`. */
 export const blursBy = ({ kind, depth, size }: Texture, unit: number, blur = 1): number =>

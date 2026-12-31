@@ -63,6 +63,16 @@ export function bendOf(curve?: Curve): Bend | undefined {
   return { ...bend, zoom: Math.max(radius * turn, wide) };
 }
 
+/** The pixels of the sheet that show, across and down, in a picture `w` by `h`. */
+export function shows(curve: Curve | undefined, w: number, h: number): [number, number] {
+  const bend = bendOf(curve);
+  if (!bend) return [w, h];
+  if (bend.axis === 'spherical' || bend.axis === 'pillow') return [w * bend.zoom, h * bend.zoom];
+  const along = meets(bend, 1)[0];
+  const wide = Math.max(meets(bend, 0)[1], meets(bend, 1)[1]);
+  return bend.axis === 'vertical' ? [w * wide, h * along] : [w * along, h * wide];
+}
+
 /** Where a line of the screen `p` along the bend, -1 to 1, meets the sheet: how far along the sheet that is, how much wider the sheet's own lines are there, and its lean. */
 export function meets(
   { way, radius, eye, bow, level }: Omit<Bend, 'zoom'>,

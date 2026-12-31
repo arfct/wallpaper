@@ -55,7 +55,9 @@ object OwnWallpaper {
      * null to leave Camera out of the sheet. [still] is true where nothing
      * should move, such as an e-ink screen. [about] is what the More menu's
      * About shows until it calls what it is given, or null to leave About
-     * out. [debug] turns on the log.
+     * out. [links] has More share the wallpaper as a wallpaper.fyi link;
+     * opening one is the app's to do ([WallpaperEditor.open]), and its image
+     * needs the app to have INTERNET. [debug] turns on the log.
      */
     class Host(
         val service: Class<out OwnWallpaperService>,
@@ -63,6 +65,7 @@ object OwnWallpaper {
         val files: String? = null,
         val tag: String = "Wallpaper",
         val debug: Boolean = false,
+        val links: Boolean = false,
         val about: (@Composable (onDismiss: () -> Unit) -> Unit)? = null,
         val still: (Context) -> Boolean = { false },
     )
@@ -87,7 +90,7 @@ object OwnWallpaper {
 
     fun colorFile(context: Context): File = File(context.filesDir, "wallpaper/color.txt")
 
-    /** Where the light and the photo were put, a line for each that was: `light <x> <y>` and `photo <x> <y> <zoom>`. A wallpaper kept before either could be moved has no such file. */
+    /** Where the light and the photo were put, a line for each that was: `light <x> <y>` and `photo <x> <y> <zoom>`. A photo from the web has its address there too, `source <url>`. A wallpaper with none of them has no such file. */
     fun placedFile(context: Context): File = File(context.filesDir, "wallpaper/placed.txt")
 
     private fun placed(context: Context, name: String): String? =
@@ -96,9 +99,12 @@ object OwnWallpaper {
     /** What part of the kept picture shows, the middle of it unless it was moved. */
     fun place(context: Context): PhotoPlace = placed(context, "photo")?.let(PhotoPlace::read) ?: PhotoPlace()
 
-    /** Keeps where the light and the photo are, or that neither was put anywhere. */
-    private fun writePlaced(context: Context, light: ColorWallpaper.Point?, place: PhotoPlace) {
-        val lines = listOfNotNull(light?.let { "light ${it.write()}" }, place.takeIf { it != PhotoPlace() }?.let { "photo ${it.write()}" })
+    /** The kept picture's address, if it came from the web. */
+    fun source(context: Context): String? = placed(context, "source")
+
+    /** Keeps where the light and the photo are, or that neither was put anywhere, and where the photo is from. */
+    private fun writePlaced(context: Context, light: ColorWallpaper.Point?, place: PhotoPlace, source: String?) {
+        val lines = listOfNotNull(light?.let { "light ${it.write()}" }, place.takeIf { it != PhotoPlace() }?.let { "photo ${it.write()}" }, source?.let { "source $it" })
         val target = placedFile(context)
         if (lines.isEmpty()) target.delete() else { target.parentFile?.mkdirs(); target.writeText(lines.joinToString("\n")) }
     }
@@ -123,15 +129,15 @@ object OwnWallpaper {
     /**
      * Keeps a picture's look from the Wallpaper sheet: [photo] as the
      * picture where it is a new one, and [spec]'s wash and effects on it, or none,
-     * with the part of it at [place]. Tells the listeners once. Off the main thread.
+     * with the part of it at [place], and its address if it is from the web. Tells the listeners once. Off the main thread.
      */
-    fun savePicture(context: Context, photo: Bitmap?, spec: ColorWallpaper.Spec?, place: PhotoPlace = if (photo == null) place(context) else PhotoPlace()): Boolean {
+    fun savePicture(context: Context, photo: Bitmap?, spec: ColorWallpaper.Spec?, place: PhotoPlace = if (photo == null) place(context) else PhotoPlace(), source: String? = if (photo == null) source(context) else null): Boolean {
         if (photo != null && !writePicture(context, photo, null)) return false
         if (!file(context).isFile) return false
         val look = if (spec != null && spec.wash == null && spec.lit) spec.copy(wash = PhotoWash.Wash(PhotoWash.Blend.None)) else spec
         val ok = runCatching {
             if (look?.wash != null) { colorFile(context).writeText(ColorWallpaper.write(look)) } else colorFile(context).delete()
-            writePlaced(context, look?.light, place)
+            writePlaced(context, look?.light, place, source)
             true
         }.onFailure { Log.e(host.tag, "home own wallpaper wash not kept: $it") }.getOrDefault(false)
         listeners.forEach { it() }
@@ -142,7 +148,7 @@ object OwnWallpaper {
     fun saveColor(context: Context, spec: ColorWallpaper.Spec): Boolean {
         val target = colorFile(context)
         target.parentFile?.mkdirs()
-        val ok = runCatching { target.writeText(ColorWallpaper.write(spec)); writePlaced(context, spec.light, if (spec.wash != null) place(context) else PhotoPlace()); true }
+        val ok = runCatching { target.writeText(ColorWallpaper.write(spec)); writePlaced(context, spec.light, if (spec.wash != null) place(context) else PhotoPlace(), if (spec.wash != null) source(context) else null); true }
             .onFailure { Log.e(host.tag, "home own wallpaper color not kept: $it") }.getOrDefault(false)
         if (ok) listeners.forEach { it() }
         return ok
@@ -380,8 +386,10 @@ object OwnWallpaper {
     fun save(context: Context, uri: Uri): Boolean = read(context, uri)?.let { save(context, it) } ?: false
 
     /** The picture at [uri], no more than [LONG_SIDE] on its long side, or null. Off the main thread. */
-    fun read(context: Context, uri: Uri): Bitmap? = runCatching {
-        val source = ImageDecoder.createSource(context.contentResolver, uri)
+    fun read(context: Context, uri: Uri): Bitmap? = read(ImageDecoder.createSource(context.contentResolver, uri))
+
+    /** The picture [source] has, as [read] gives one. */
+    internal fun read(source: ImageDecoder.Source): Bitmap? = runCatching {
         val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             val long = maxOf(info.size.width, info.size.height)

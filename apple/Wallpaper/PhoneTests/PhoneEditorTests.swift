@@ -18,19 +18,11 @@ final class PhoneEditorTests: XCTestCase {
         XCTAssertNotEqual(field.value as? String, "")
         app.descendants(matching: .any)["Hue"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
 
-        app.buttons["Close"].tap()
-        XCTAssert(app.buttons["Set Wallpaper"].waitForNonExistence(timeout: 3))
-        sleep(1)
-        shoot("3 alone")
-        app.buttons["Show controls"].tap()
-        XCTAssert(app.buttons["Set Wallpaper"].waitForExistence(timeout: 3))
-
         app.buttons["Save to Photos"].tap()
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"].firstMatch
         if allow.waitForExistence(timeout: 5) { allow.tap() }
         XCTAssert(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Saved to Photos'")).firstMatch.waitForExistence(timeout: 20))
-        shoot("4 saved")
-
+        shoot("3 saved")
     }
 
     /// Set runs the shortcut, and offers it when it isn't there. Needs a simulator without it.
@@ -455,7 +447,7 @@ final class PhoneEditorTests: XCTestCase {
                 app.buttons[effect].firstMatch.tap()
                 sleep(2)
                 shoot("\(name) \(effect)")
-                let parts = ["Close", "Set Wallpaper", "More", "Full screen preview", "Inset preview", "Show Inner Screen", "Image", "Bend", "Lighting"].map { app.buttons[$0].firstMatch }.filter(\.exists) + [effect == "Color" ? app.buttons["Swap Colors"] : app.sliders.firstMatch]
+                let parts = ["Set Wallpaper", "More", "Full screen preview", "Inset preview", "Show Inner Screen", "Image", "Bend", "Lighting"].map { app.buttons[$0].firstMatch }.filter(\.exists) + [effect == "Color" ? app.buttons["Swap Colors"] : app.sliders.firstMatch]
                 XCTAssertGreaterThan(app.buttons["Color"].firstMatch.frame.minX - window.minX, 20)
                 XCTAssertGreaterThan(window.maxX - app.buttons["Lighting"].frame.maxX, 20)
                 for (i, part) in parts.enumerated() {
@@ -499,6 +491,26 @@ final class PhoneEditorTests: XCTestCase {
     /// The number a value starts with.
     private func across(_ value: String) -> Int { Int(value.prefix { $0.isNumber })! }
     @MainActor private func percent(_ slider: XCUIElement) -> Int { across(slider.value as! String) }
+
+    /// A link's wallpaper takes the place of this one once the person says so, and its image comes from the web. Needs the network.
+    @MainActor func testALinkOpensWithItsImage() {
+        let app = XCUIApplication()
+        app.launchEnvironment["_XCAppClipURL"] = "https://wallpaper.fyi/edit?colors=0.8-0.155-62,0.4-0.135-300&texture=linen&image=https://www.gstatic.com/webp/gallery/1.jpg&blend=darken&zoom=1.5"
+        app.launch()
+        XCTAssert(app.alerts.buttons["Replace"].waitForExistence(timeout: 10))
+        shoot("1 asked")
+        app.alerts.buttons["Replace"].tap()
+        XCTAssertEqual(app.buttons["Texture"].value as? String, "On")
+        XCTAssert(app.sliders["Image blur"].waitForExistence(timeout: 30))
+        sleep(2)
+        shoot("2 image")
+        app.buttons["More"].tap()
+        XCTAssert(app.buttons["Share Link"].waitForExistence(timeout: 3))
+        shoot("3 more")
+        app.buttons["Share Link"].tap()
+        sleep(4)
+        shoot("4 share")
+    }
 
     /// Opens the editor with nothing on the colors.
     @MainActor private func start() -> XCUIApplication {

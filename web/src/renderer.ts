@@ -17,24 +17,26 @@ import {
   sheet,
 } from './core/curve';
 import { fitted, type PhotoPlace, type Size, WHOLE } from './core/place';
+import { isSheet } from './core/scatter';
 import {
   bendsBy,
   blursBy,
   GLOW,
-  KINDS,
-  type Kind,
+  keyOf,
   LAMP,
   LIGHT_STEPS,
   light,
   RAKE,
   SETTLE,
+  type Shape,
   SIDE,
   SQUARE,
   STEEP,
+  shapeOf,
   softened,
+  squareOf,
   start,
   type Texture,
-  tileWidth,
   WRAP,
 } from './core/texture';
 import { BLENDS, type Blend, LEVELS, LUMA, lookup, stretch } from './core/wash';
@@ -196,7 +198,8 @@ void main() {
     vec2 lean = depth > 0.0 ? m.xy / depth : m.xy;
     vec2 slope = steep ? m.xy * inversesqrt(max(1.0 - lean * lean, ${STEEP})) : m.xy;
     vec2 seen = on - slope * bends;
-    if (square > 0.0) seen = mix(on, (floor((on + start) / square) + ${SQUARE.middle}) * square - start, depth);
+    vec2 middle = floor(size / 2.0);
+    if (square > 0.0) seen = mix(on, (floor((on - middle) / square) + ${SQUARE.middle}) * square + middle, depth);
     vec2 part = 0.5 + (seen - size / 2.0) / (size * zoom);
     part = 1.0 - abs(1.0 - mod(part, 2.0));
     float scale = max(size.x / photoSize.x, size.y / photoSize.y);
@@ -295,33 +298,54 @@ export async function photoFrom(bitmap: ImageBitmap): Promise<Photo> {
   return { small, w, h, px: cover(bitmap, w, h) };
 }
 
-/** One tile asked for at a time, and only the latest of those asked for since. */
+/** The most workers that draw one texture between them. */
+const HANDS = 8;
+
+/** One tile asked for at a time, and only the latest of those asked for since. One that never repeats is drawn in bands, each by a worker. */
 class Tiles {
-  private worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+  private workers: Worker[] = [];
   private asked = '';
-  private busy = false;
-  private next?: { kind: Kind; width: number };
+  /** The bands still to come. */
+  private left = 0;
+  private bytes = new Uint8Array();
+  private next?: Shape;
 
-  constructor(private made: (tile: TileBytes) => void) {
-    this.worker.onmessage = ({ data }: MessageEvent<TileBytes>) => {
-      this.busy = false;
-      this.made(data);
-      if (this.next) this.send(this.next);
-    };
-  }
+  constructor(private made: (shape: Shape, bytes: Uint8Array<ArrayBuffer>) => void) {}
 
-  ask(kind: Kind, width: number, again = false) {
-    const key = `${kind} ${width}`;
+  ask(shape: Shape, again = false) {
+    const key = keyOf(shape);
     if (key === this.asked && !again) return;
     this.asked = key;
-    if (this.busy) this.next = { kind, width };
-    else this.send({ kind, width });
+    if (this.left) this.next = shape;
+    else this.send(shape);
   }
 
-  private send(job: Job) {
+  private send(shape: Shape) {
     this.next = undefined;
-    this.busy = true;
-    this.worker.postMessage(job);
+    const { w, h } = shape;
+    // One is left for the page.
+    const hands = Math.min(Math.max(navigator.hardwareConcurrency - 1, 1), HANDS, h);
+    const bands = isSheet(shape.kind) ? hands : 1;
+    this.bytes = new Uint8Array(w * h * 4);
+    this.left = bands;
+    for (let i = 0; i < bands; i++) {
+      const [from, to] = [i, i + 1].map((n) => Math.floor((n * h) / bands));
+      this.workers[i] ??= this.hire();
+      this.workers[i].postMessage({ shape, from, to } satisfies Job);
+    }
+  }
+
+  private hire(): Worker {
+    const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = ({ data: { shape, from, bytes } }: MessageEvent<TileBytes>) => {
+      this.bytes.set(bytes, from * shape.w * 4);
+      this.left--;
+      if (this.left) return;
+      this.made(shape, this.bytes);
+      this.bytes = new Uint8Array();
+      if (this.next) this.send(this.next);
+    };
+    return worker;
   }
 }
 
@@ -339,7 +363,8 @@ export class Renderer {
   private soft: { texture: WebGLTexture; frame: WebGLFramebuffer }[] = [];
   private textures = {} as Record<Sampler, WebGLTexture>;
   private wide = false;
-  private hasTile = false;
+  /** What the tile now on the processor is. */
+  private held?: Shape;
   private stale = true;
   /** What the lookups now on the processor were made from. */
   private made: {
@@ -365,11 +390,12 @@ export class Renderer {
     }) as WebGL2RenderingContext | null;
     if (!gl) throw new Error('no WebGL 2');
     this.gl = gl;
-    this.tiles = new Tiles(({ w, h, bytes }) => {
+    this.tiles = new Tiles((shape, bytes) => {
+      const { w, h } = shape;
       this.bind('tile');
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
       gl.generateMipmap(gl.TEXTURE_2D);
-      this.hasTile = true;
+      this.held = shape;
       redraw();
     });
     this.start();
@@ -427,7 +453,7 @@ export class Renderer {
     gl.uniform1i(at.wide, this.wide ? 1 : 0);
     gl.uniformMatrix3fv(at.toSrgb, true, P3_TO_SRGB as number[]);
     this.made = {};
-    this.hasTile = false;
+    this.held = undefined;
     this.stale = true;
   }
 
@@ -507,6 +533,32 @@ export class Renderer {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB16F, w, h, 0, gl.RGB, gl.FLOAT, colors);
   }
 
+  /** `shape`, at fewer pixels if it is more than the processor takes. */
+  private fitting(shape: Shape): Shape {
+    const most = this.gl.getParameter(this.gl.MAX_TEXTURE_SIZE) as number;
+    const share = most / Math.max(shape.w, shape.h);
+    if (share >= 1 || !isSheet(shape.kind)) return shape;
+    const [w, h] = [shape.w, shape.h].map((n) => Math.floor(n * share));
+    return { ...shape, w, h, scale: shape.scale * share };
+  }
+
+  /** Lays the tile now held over a picture `w` by `h` whose texture has `scale` pixels a point. Until `shape` is drawn, one that never repeats is the last one, made larger or smaller from the middle. */
+  private lay(shape: Shape, w: number, h: number, scale: number) {
+    const { gl } = this;
+    const { at } = this.main;
+    const held = this.held ?? shape;
+    if (!isSheet(held.kind)) {
+      const { w: tw, h: th } = held.kind === shape.kind ? shape : held;
+      gl.uniform2f(at.tileSize, tw, th);
+      gl.uniform2f(at.start, ...start(held.kind, tw, th, w, h));
+      return;
+    }
+    const by = held.kind === shape.kind ? scale / held.scale : 1;
+    gl.uniform2f(at.tileSize, held.w * by, held.h * by);
+    const from = (n: number, all: number) => Math.floor(n / 2) * by - Math.floor(all / 2);
+    gl.uniform2f(at.start, from(held.w, w), from(held.h, h));
+  }
+
   /** Draws `spec`, over the part of `photo` at `shown` if there is one, at `w` by `h` pixels. */
   draw(spec: Spec, photo: Photo | undefined, w: number, h: number, shown: PhotoPlace = WHOLE) {
     const { gl, canvas, made } = this;
@@ -530,17 +582,13 @@ export class Renderer {
     }
 
     if (texture) {
-      const width = tileWidth(texture, unitFor(w, h));
-      this.tiles.ask(texture.kind, width, this.stale);
+      const shape = this.fitting(shapeOf(texture, curve, w, h, unitFor(w, h)));
+      this.tiles.ask(shape, this.stale);
       this.stale = false;
-      const { across, down } = KINDS[texture.kind];
-      const height = Math.max(Math.round((width * down) / across), 1);
-      gl.uniform2f(at.tileSize, width, height);
-      gl.uniform2f(at.start, ...start(texture.kind, width, height, w, h));
+      this.lay(shape, w, h, texture.size * unitFor(w, h));
       gl.uniform1f(at.depth, texture.depth);
       gl.uniform1f(at.bends, bendsBy(texture, unitFor(w, h)));
-      const square = texture.kind === 'mosaic' ? (SQUARE.across * width) / across : 0;
-      gl.uniform1f(at.square, square);
+      gl.uniform1f(at.square, squareOf(texture, unitFor(w, h)));
       gl.uniform1i(at.steep, texture.kind === 'reeded' ? 1 : 0);
     } else gl.uniform1f(at.square, 0);
     if (texture || curve || reflect) {
@@ -555,10 +603,10 @@ export class Renderer {
       }
       gl.uniform1f(at.place, this.place);
     }
-    gl.uniform1i(at.textured, texture && this.hasTile ? 1 : 0);
+    gl.uniform1i(at.textured, texture && this.held ? 1 : 0);
     const bend = bendOf(curve);
     // A photo that is flat has no slope to light.
-    const slopes = (texture && this.hasTile) || (photo ? bend : curve || reflect);
+    const slopes = (texture && this.held) || (photo ? bend : curve || reflect);
     gl.uniform1i(at.lit, slopes ? 1 : 0);
     gl.uniform1i(at.placed, spec.light ? 1 : 0);
     gl.uniform2f(at.lamp, ...(spec.light ?? [0, 0]));

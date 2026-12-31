@@ -2,13 +2,13 @@
 # requires-python = ">=3.11"
 # dependencies = ["fonttools", "numpy", "pillow"]
 # ///
-"""Takes Damask's outlines, Linen's threads and Mosaic's shades from `tools/sources`.
+"""Takes Damask's outlines and Mosaic's shades from `tools/sources`.
 
     uv run tools/textures.py
 
-It writes the same three files where Android and Apple's kits read them. The
+It writes the same two files where Android and Apple's kits read them. The
 kits draw the surfaces from them, and every other texture from its own
-shapes, in `WallpaperSurface.kt` and `WallpaperSurface.swift`.
+shapes, in `WallpaperSurface` and `WallpaperScatter`.
 """
 import re
 from pathlib import Path
@@ -46,32 +46,6 @@ def damask():
     return "\n".join(" ".join(line) for line in lines) + "\n"
 
 
-def linen():
-    """`sources/linen.png`: Quicksilver for iOS's linen, 250 threads each way, one a pixel.
-
-    The picture as threads lying over each other, each with its own lightness at 25 places along it, a smooth curve
-    between: 250 lines for the threads down, then 250 for those across, two hex digits a place, 80 the middle."""
-    n, k = 250, 25
-    gray = np.asarray(Image.open(SOURCES / "linen.png").convert("RGB"), float).mean(2)
-    gray -= gray.mean()
-    # What each place gives each pixel along a thread, as `along` in the kits has it.
-    at = (np.arange(n) + 0.5) / n * k
-    i = np.floor(at).astype(int)
-    f, g = at - i, 1 - at + i
-    curve = np.zeros((n, k))
-    for step, part in zip((-1, 0, 1, 2), (g**3 / 6, (4 - 6 * f**2 + 3 * f**3) / 6, (4 - 6 * g**2 + 3 * g**3) / 6, f**3 / 6)):
-        np.add.at(curve, (np.arange(n), (i + step) % k), part)
-    fit = np.linalg.solve(curve.T @ curve + 1e-3 * np.eye(k), curve.T)
-    down, across = np.zeros((k, n)), np.zeros((n, k))
-    for _ in range(200):
-        down = fit @ (gray - across @ curve.T)
-        across = (gray - curve @ down) @ fit.T
-    kept = 1 - ((gray - curve @ down - across @ curve.T) ** 2).mean() / (gray**2).mean()
-    print(f"linen keeps {kept:.0%} of the picture's variation")
-    threads = np.concatenate([down.T, across])
-    return "\n".join(bytes(row).hex() for row in np.clip(128 + threads * 7, 1, 255).round().astype(np.uint8)) + "\n"
-
-
 def mosaic():
     """`sources/mosaic.png`: squares of 3 pixels in even random grays, with a dark line of 1 between.
 
@@ -87,7 +61,7 @@ def mosaic():
 
 
 if __name__ == "__main__":
-    for name, draw in {"damask": damask, "linen": linen, "mosaic": mosaic}.items():
+    for name, draw in {"damask": damask, "mosaic": mosaic}.items():
         text = draw()
         for folder in OUT:
             folder.mkdir(parents=True, exist_ok=True)

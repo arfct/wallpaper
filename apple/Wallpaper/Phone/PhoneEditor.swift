@@ -7,12 +7,11 @@ import OSLog
 import SwiftUI
 import WallpaperKit
 
-/// The wallpaper drawn small in the display's own shape, with Close and Done
+/// The wallpaper drawn small in the display's own shape, with the buttons
 /// beside it, and the effects under it with a row for the one selected.
-/// The preview can fill the display under them instead. Close shows the wallpaper alone, and a tap brings the editor back.
+/// The preview can fill the display under them instead.
 struct PhoneEditor: View {
     @State var model: WallpaperEditorModel
-    @State private var open = true
     /// The effect the row is for; nil is the colors.
     @State private var selected: WallpaperEditorModel.Effect?
     /// Whether the color picker is on the preview.
@@ -33,7 +32,7 @@ struct PhoneEditor: View {
     @State private var missing = false
     @State private var about = false
     /// The wallpaper in a link, until the person says whether it takes the place of theirs.
-    @State private var linked: ColorWallpaper.Spec?
+    @State private var linked: WallpaperLink?
     #endif
     @State private var notice: String?
     @State private var working = false
@@ -47,11 +46,7 @@ struct PhoneEditor: View {
         DisplayReader(display: $display)
             .background(.black)
             .overlay(alignment: .topLeading) {
-                if !open {
-                    Button { open = true } label: { WholePicture(model: model, kept: model.kept, size: display.size, picture: Screens.picture(covering: display.size, in: display.size)) }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Show controls")
-                } else if display.size.width > 0 {
+                if display.size.width > 0 {
                     ZStack(alignment: .topLeading) { editor(EditorLayout(display, rows: EffectControls.rows(selected, model), full: full, other: other ? Screens.other(display.size) : nil)) }
                         .containerShape(UnevenRoundedRectangle(cornerRadii: display.radii, style: .continuous))
                 }
@@ -59,13 +54,11 @@ struct PhoneEditor: View {
             .ignoresSafeArea()
             .saying($notice)
             .animation(.snappy, value: selected)
-            .animation(.snappy, value: open)
             .animation(.snappy, value: picking)
             .animation(.snappy, value: full)
             .animation(.snappy, value: other)
             .preferredColorScheme(.dark)
             .statusBarHidden()
-            .persistentSystemOverlays(open ? .automatic : .hidden)
             .onChange(of: display.size) { was, size in
                 let largest = Screens.largest(size)
                 PhonePicture.display = PhonePicture.upright(CGSize(width: largest.width * scale, height: largest.height * scale))
@@ -83,7 +76,7 @@ struct PhoneEditor: View {
             .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
                 if let url = activity.webpageURL { follow(url) }
             }
-            .task { if let url = WallpaperLink.debug { follow(url) } }
+            .task { if let url = OpenedLink.debug { follow(url) } }
             #if APPCLIP
             .appStoreOverlay(isPresented: $offering) { SKOverlay.AppClipConfiguration(position: .bottom) }
             .sheet(item: $sharing) { picture in
@@ -94,8 +87,8 @@ struct PhoneEditor: View {
                 .presentationDetents([.medium, .large])
             }
             #else
-            .alert("Replace Your Wallpaper?", isPresented: Binding { linked != nil } set: { if !$0 { linked = nil } }, presenting: linked) { spec in
-                Button("Replace", role: .destructive) { open(spec) }
+            .alert("Replace Your Wallpaper?", isPresented: Binding { linked != nil } set: { if !$0 { linked = nil } }, presenting: linked) { link in
+                Button("Replace", role: .destructive) { open(link) }
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
                 Text("The wallpaper in this link takes the place of the one you're editing.")
@@ -116,13 +109,11 @@ struct PhoneEditor: View {
                     Task {
                         do { try await GivenPicture.share() } catch { Self.log.error("share: \(error, privacy: .public)") }
                     }
-                case .missing:
-                    open = true
-                    missing = true
+                case .missing: missing = true
                 case .failed:
                     Self.log.error("shortcut: \(url.query() ?? "no reason", privacy: .public)")
                     tell("The wallpaper wasn't set. Shortcuts can only replace an ordinary photo, not Photo Shuffle, Weather, Astronomy, Color or Emoji.")
-                case nil: break
+                case nil: follow(url)
                 }
             }
             #endif
@@ -151,8 +142,6 @@ struct PhoneEditor: View {
 
     private var buttons: some View {
         VStack(spacing: 12) {
-            Button { open = false } label: { RoundLabel(symbol: "xmark") }
-                .accessibilityLabel("Close")
             Button { set() } label: { RoundLabel(symbol: "checkmark", tint: .blue) }
                 .accessibilityLabel("Set Wallpaper")
                 // The checkmark symbol says it is selected.
@@ -182,6 +171,7 @@ struct PhoneEditor: View {
                 .accessibilityLabel(full ? "Inset preview" : "Full screen preview")
             #if !APPCLIP
             Menu {
+                ShareLink(item: model.link.url) { Label(model.leavesPhotoOut ? "Share Link Without Image" : "Share Link", systemImage: "link") }
                 Button("About", systemImage: "info.circle") { about = true }
             } label: { RoundLabel(symbol: "ellipsis") }
                 .accessibilityLabel("More")
@@ -192,18 +182,34 @@ struct PhoneEditor: View {
 
     private func tell(_ text: String) { notice = text }
 
-    /// Opens a link's wallpaper with the editor over it.
-    private func open(_ spec: ColorWallpaper.Spec) {
-        model = WallpaperEditorModel(.init(spec: spec, motion: .still))
-        (open, selected) = (true, nil)
+    /// Opens a link's wallpaper with the editor over it. Its image comes after its colors.
+    private func open(_ link: WallpaperLink) {
+        var spec = link.spec
+        spec.wash = nil
+        let opened = WallpaperEditorModel(.init(spec: spec, motion: .still))
+        model = opened
+        selected = nil
         Task {
-            do { try await model.saveNow() } catch { model.problem = "The settings weren't saved. \(error.localizedDescription)" }
+            do { try await opened.saveNow() } catch { opened.problem = "The settings weren't saved. \(error.localizedDescription)" }
+        }
+        guard let image = link.image else { return }
+        let photos = opened.photoVersion
+        Task {
+            do {
+                let data = try await OpenedLink.image(image)
+                // Another was chosen since.
+                guard opened.photoVersion == photos else { return }
+                opened.load(data, from: link)
+            } catch {
+                Self.log.error("link's image: \(error, privacy: .public)")
+                opened.problem = "The image couldn't be loaded from its address."
+            }
         }
     }
 
     #if APPCLIP
     private func follow(_ url: URL) {
-        if let spec = WallpaperLink.opening(url) { open(spec) }
+        if let link = OpenedLink.opening(url) { open(link) }
     }
 
     /// Only the full app can set the wallpaper. It opens with this one.
@@ -228,7 +234,7 @@ struct PhoneEditor: View {
         }
     }
     #else
-    private func follow(_ url: URL) { linked = WallpaperLink.read(url) }
+    private func follow(_ url: URL) { linked = OpenedLink.read(url) }
 
     /// Runs the shortcut, on what is chosen now.
     private func set() {
@@ -256,20 +262,4 @@ struct PhoneEditor: View {
         }
     }
     #endif
-}
-
-/// The wallpaper across `size`, cut from a `picture` that covers it.
-private struct WholePicture: View {
-    let model: WallpaperEditorModel
-    let kept: WallpaperStore.Kept
-    let size: CGSize
-    let picture: CGSize
-
-    var body: some View {
-        LayerPreview(kept: kept, version: model.version)
-            .frame(width: picture.width, height: picture.height)
-            .frame(width: size.width, height: size.height)
-            .clipped()
-            .contentShape(Rectangle())
-    }
 }

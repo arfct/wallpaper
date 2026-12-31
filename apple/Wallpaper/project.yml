@@ -164,5 +164,5 @@ schemes:
     build: {targets: {WallpaperClip: all}}
     run:
       environmentVariables:
-        _XCAppClipURL: https://wallpaper.fyi/edit#gradient_0.80000_0.15500_62.000_texture_damask_0.600_1.000_reflect_0.500
+        _XCAppClipURL: https://wallpaper.fyi/edit?colors=0.8-0.155-62&texture=damask&lighting=0.5
     test: {targets: [WallpaperClipTests]}

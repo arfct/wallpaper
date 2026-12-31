@@ -1,6 +1,7 @@
 package com.artifact.wallpaper
 
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.view.RoundedCorner
 import android.view.WindowManager
@@ -261,15 +262,20 @@ private fun Buttons(editor: WallpaperEditor, model: EditorModel, overlay: Boolea
     val about = OwnWallpaper.host.about
     var open by remember { mutableStateOf(false) }
     var telling by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     Box {
         Round(R.drawable.wallpaper_ic_more, "More", "editor-more", model.full) { open = true }
         DropdownMenu(open, { open = false }, shape = RoundedCornerShape(16.dp)) {
             MotionItems()
+            if (OwnWallpaper.host.links) DropdownMenuItem({ Text(if (model.leavesPhotoOut) "Share link without image" else "Share link") }, { open = false; share(context, model.link.write()) }, Modifier.testTag("editor-link"))
             if (about != null) DropdownMenuItem({ Text("About") }, { open = false; telling = true }, Modifier.testTag("editor-about"))
         }
         if (telling) about?.invoke { telling = false }
     }
 }
+
+private fun share(context: Context, link: String) =
+    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link), null))
 
 /** One of the round buttons beside the preview, or [over] it. */
 @Composable

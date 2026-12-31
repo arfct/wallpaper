@@ -18,8 +18,7 @@ class WallpaperTextureTest {
     @Test
     fun everyTextureReadsAndLeansNoWayOverall() {
         for (kind in Kind.entries) {
-            val tile = WallpaperTexture.tile(Texture(kind), 2.0)
-            assertEquals(Math.round(kind.across * 2).toInt(), tile.w)
+            val tile = WallpaperTexture.tile(Texture(kind), 2.0, 600, 600)
             for (k in 0..1) {
                 val mean = (k until tile.values.size step 3).sumOf { tile.values[it].toDouble() } / (tile.w * tile.h)
                 assertEquals(0.0, mean, 0.02, "$kind $k")
@@ -30,7 +29,7 @@ class WallpaperTextureTest {
     @Test
     fun noPixelLeansFurtherThanAllTheWay() {
         for (kind in Kind.entries) {
-            val tile = WallpaperTexture.tile(Texture(kind), 3.0)
+            val tile = WallpaperTexture.tile(Texture(kind), 3.0, 400, 600)
             for (i in tile.values.indices step 3) assertTrue(Math.hypot(tile.values[i].toDouble(), tile.values[i + 1].toDouble()) <= 1 + 1e-5, "$kind at $i")
         }
     }
@@ -75,13 +74,29 @@ class WallpaperTextureTest {
     @Test
     fun aTexturesMiddleStaysAtTheScreens() {
         for (kind in Kind.entries) for (size in listOf(0.5, 0.77, 1.0, 1.31, 2.0)) for ((w, h) in listOf(1080 to 2400, 1081 to 2399, 60 to 80)) {
-            val tile = WallpaperTexture.tile(Texture(kind, size = size), 1.0)
+            val tile = WallpaperTexture.tile(Texture(kind, size = size), 1.0, w, h)
             val (x, y) = WallpaperTexture.start(kind, tile, w, h)
             assertTrue(x in 0 until tile.w && y in 0 until tile.h)
             // How far the picture's middle is from the tile's, the short way round: under a pixel, since the start is whole.
             fun off(at: Double, middle: Double, n: Int) = Math.abs(Math.IEEEremainder(at - middle, n.toDouble()))
             assertTrue(off(x + w / 2.0, tile.w / 2.0, tile.w) < 1, "$kind $size across")
             assertTrue(off(y + h / 2.0, tile.h * kind.middle, tile.h) < 1, "$kind $size down")
+        }
+    }
+
+    /** Bent, more of the sheet shows, and an irregular texture is drawn that far, so it repeats nowhere. */
+    @Test
+    fun anIrregularTextureReachesPastAllThatShows() {
+        val (w, h) = 91 to 160
+        for (axis in WallpaperCurve.Axis.entries) for (amount in listOf(-1.0, -0.4, 0.0, 0.5, 1.0)) {
+            val curve = WallpaperCurve.Curve(axis, amount)
+            val tile = WallpaperTexture.tile(Texture(Kind.Hammered), 0.5, w, h, curve)
+            val on = WallpaperCurve.sheet(curve, w, h)?.finder()
+            val spot = DoubleArray(4)
+            for (y in 0..h) for (x in 0..w) {
+                if (on != null) on.spot(x.toDouble(), y.toDouble(), spot) else { spot[0] = x - w / 2.0; spot[1] = y - h / 2.0 }
+                assertTrue(Math.abs(spot[0]) + 1 <= tile.w / 2.0 && Math.abs(spot[1]) + 1 <= tile.h / 2.0, "$axis $amount at $x $y")
+            }
         }
     }
 

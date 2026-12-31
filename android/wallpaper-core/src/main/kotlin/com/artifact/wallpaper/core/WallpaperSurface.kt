@@ -40,29 +40,45 @@ internal object WallpaperSurface {
     /** The pixels a dp that every surface is drawn at, at least; a smaller picture is their mean. */
     private const val LEAST = 2.5
 
-    /** [kind]'s tile, [w] pixels wide, unless it is [stopped] between its bands. */
-    fun tile(kind: Kind, w: Int, stopped: () -> Boolean = ColorWallpaper.NEVER): WallpaperTexture.Tile {
-        val h = (w * kind.down / kind.across).roundToInt().coerceAtLeast(1)
+    /**
+     * [kind]'s surface, [w] by [h], unless it is [stopped] between its bands:
+     * one tile that wraps, or as much as shows of one that never repeats, at
+     * [scale] pixels a dp, the middle of the screen in its middle.
+     */
+    fun tile(kind: Kind, w: Int, h: Int, scale: Double, stopped: () -> Boolean = ColorWallpaper.NEVER): WallpaperTexture.Tile {
+        val sheet = WallpaperScatter.sheet(kind)
+        if (sheet != null) {
+            val k = ceil(LEAST / scale).toInt().coerceAtLeast(1)
+            val left = -(w / 2) * k; val top = -(h / 2) * k
+            // A pixel more all round, for the slopes at its edges.
+            val draw = sheet(WallpaperScatter.Area(left - 1, top - 1, w * k + 2, h * k + 2, scale * k))
+            return normals(w, h, k, scale * k, scale * k, kind.slope, 1, stopped) { draw(top + it) }
+        }
         val k = ceil(LEAST * kind.across / w).toInt().coerceAtLeast(1)
-        val fw = w * k; val fh = h * k
-        val sx = fw / kind.across; val sy = fh / kind.down
-        val draw = surface(kind, fw, sx)
+        val fh = h * k
+        val sx = w * k / kind.across; val sy = fh / kind.down
+        val draw = surface(kind, w * k, sx)
+        return normals(w, h, k, sx, sy, kind.slope, 0, stopped) { draw((Math.floorMod(it, fh) + 0.5) / sy) }
+    }
+
+    /** The normals of a surface [w] by [h], each the mean of [k] by [k], from its rows, which have [pad] pixels more at each side or else wrap. */
+    private fun normals(w: Int, h: Int, k: Int, sx: Double, sy: Double, slope: Double, pad: Int, stopped: () -> Boolean, row: (Int) -> Row): WallpaperTexture.Tile {
+        val n = w * k + 2 * pad
         val out = FloatArray(w * h * 3)
         // Each band draws the rows above and below its own again.
         val bands = min(h, 32)
         IntStream.range(0, bands).parallel().forEach { band ->
             if (stopped()) return@forEach
             val from = band * h / bands; val to = (band + 1) * h / bands
-            fun row(y: Int) = draw((Math.floorMod(y, fh) + 0.5) / sy)
             var above = row(from * k - 1); var here = row(from * k)
             for (y in from * k until to * k) {
                 val below = row(y + 1)
-                for (x in 0 until fw) {
-                    val left = here.height[if (x == 0) fw - 1 else x - 1]; val right = here.height[if (x == fw - 1) 0 else x + 1]
-                    val nx = (left - right) / 2 * sx / kind.slope; val ny = (above.height[x] - below.height[x]) / 2 * sy / kind.slope
+                for (x in pad until n - pad) {
+                    val left = here.height[if (x == 0) n - 1 else x - 1]; val right = here.height[if (x == n - 1) 0 else x + 1]
+                    val nx = (left - right) / 2 * sx / slope; val ny = (above.height[x] - below.height[x]) / 2 * sy / slope
                     // Steeper than the scale bends over, not clipped, so an edge keeps its direction.
                     val bend = 1 / sqrt(1 + nx * nx + ny * ny)
-                    val i = (y / k * w + x / k) * 3
+                    val i = (y / k * w + (x - pad) / k) * 3
                     val ax = nx * bend + (here.aim?.x?.get(x) ?: 0.0); val ay = ny * bend + (here.aim?.y?.get(x) ?: 0.0)
                     // No pixel leans further than all the way.
                     val most = max(sqrt(ax * ax + ay * ay), 1.0)
@@ -82,13 +98,9 @@ internal object WallpaperSurface {
     /** [kind]'s rows, [w] pixels wide at [scale] pixels a dp, by their place down the tile in dp. */
     private fun surface(kind: Kind, w: Int, scale: Double): (Double) -> Row = when (kind) {
         Kind.Damask -> damask(w, scale)
-        Kind.Linen -> linen(w, scale)
         Kind.Herringbone -> herringbone(w, scale)
         Kind.Reeded -> reeded(w, scale)
-        Kind.Seeded -> seeded(w, scale)
-        Kind.Plaster -> plaster(w, scale)
-        Kind.Hammered -> hammered(w, scale)
-        Kind.Mosaic -> mosaic(w, scale)
+        Kind.Linen, Kind.Seeded, Kind.Plaster, Kind.Hammered, Kind.Mosaic -> error("$kind has no tile")
     }
 
     // Parts
@@ -106,42 +118,10 @@ internal object WallpaperSurface {
         return t * t * (3 - 2 * t)
     }
 
-    /** What four knots, the second and third around a place [f] of the way between them, come to there. */
-    private fun knot(a: Double, b: Double, c: Double, d: Double, f: Double): Double {
-        val g = 1 - f
-        val near = a * (g * g * g / 6) + b * ((4 - 6 * f * f + 3 * f * f * f) / 6)
-        return near + c * ((4 - 6 * g * g + 3 * g * g * g) / 6) + d * (f * f * f / 6)
-    }
-
-    /** Smooth noise over the tile, about -2 to 2, from [n] by [m] knots, wrapping at its edges. */
-    private class Noise(seed: Int, private val n: Int, private val m: Int) {
-        private val knots = DoubleArray(n * m) { (roll(seed, it) * 2 - 1) * 3.6 }
-
-        /** The row [v] of the way down, 0 to 1, as [n] knots to go across. */
-        fun row(v: Double): DoubleArray {
-            val at = v * m; val i = floor(at).toInt()
-            fun line(j: Int) = (j + m) % m * n
-            val a = line(i - 1); val b = line(i); val c = line(i + 1); val d = line(i + 2)
-            return DoubleArray(n) { knot(knots[a + it], knots[b + it], knots[c + it], knots[d + it], at - i) }
-        }
-    }
-
-    /** [knots], wrapping, [u] of the way along, 0 to 1. */
-    private fun along(knots: DoubleArray, u: Double): Double {
-        val n = knots.size; val at = u * n; val i = floor(at).toInt()
-        return knot(knots[(i + n - 1) % n], knots[(i + n) % n], knots[(i + 1) % n], knots[(i + 2) % n], at - i)
-    }
-
     /** Calls [body] with each pixel of a row [w] wide whose middle is within [reach] of [x] dp across, the tile wrapping, and how far right of [x] it is. */
     private inline fun near(x: Double, reach: Double, w: Int, scale: Double, body: (Int, Double) -> Unit) {
         val from = ceil((x - reach) * scale - 0.5).toInt(); val to = floor((x + reach) * scale - 0.5).toInt()
         for (i in from..to) body(Math.floorMod(i, w), (i + 0.5) / scale - x)
-    }
-
-    /** [y] from [center] the short way round a tile [down] high. */
-    private fun apart(y: Double, center: Double, down: Double): Double {
-        val d = y - center
-        return d - Math.rint(d / down) * down
     }
 
     private fun lines(name: String): List<String> =
@@ -237,44 +217,6 @@ internal object WallpaperSurface {
         }
     }
 
-    /** Linen's threads, 250 down and then 250 across: how light each is, about -1 to 1, at 25 places along it. */
-    private val threads: List<DoubleArray> by lazy { lines("linen").map { line -> line.chunked(2).map { (it.toInt(16) - 128) / 127.0 }.toDoubleArray() } }
-
-    /** Fine linen, each thread lighter and darker along its length, the two ways laid over each other. */
-    private fun linen(w: Int, scale: Double): (Double) -> Row {
-        val across = Kind.Linen.across
-        val threads = threads
-        val n = threads.size / 2
-        val pitch = across / n; val pixel = 1 / (scale * pitch)
-        // A pixel at [at] threads lies on the thread before the nearest edge and the one after it, this share on the second.
-        fun edge(at: Double) = floor(at + 0.5).toInt()
-        fun share(at: Double) = ((at - edge(at)) / pixel + 0.5).coerceIn(0.0, 1.0)
-        // How high a thread stands there: round, once there are pixels enough to show it.
-        val round = 0.16 * smooth(scale, 4.0, 8.0)
-        fun high(at: Double): Double {
-            val d = at - floor(at) - 0.5
-            return round * (1 - 4 * d * d)
-        }
-        return { y ->
-            val row = Row(DoubleArray(w), DoubleArray(w))
-            val warp = DoubleArray(n) { along(threads[it], y / across) }
-            val edgeY = edge(y / pitch); val part = share(y / pitch)
-            val above = threads[n + (edgeY - 1 + n) % n]; val below = threads[n + edgeY % n]
-            val up = high(y / pitch)
-            for (x in 0 until w) {
-                val at = (x + 0.5) / scale
-                val edgeX = edge(at / pitch)
-                val left = warp[(edgeX - 1 + n) % n]; val right = warp[edgeX % n]
-                val down = left + (right - left) * share(at / pitch)
-                val first = along(above, at / across); val second = along(below, at / across)
-                val light = down + first + (second - first) * part
-                row.height[x] = 0.25 * light + high(at / pitch) + up
-                row.sheen[x] = 1.4 * light
-            }
-            row
-        }
-    }
-
     /** Twill that turns every column: diagonal cords, mirrored, the columns half a cord apart so the chevrons' points break. */
     private fun herringbone(w: Int, scale: Double): (Double) -> Row {
         val column = 20.0; val pitch = 5.0
@@ -304,156 +246,6 @@ internal object WallpaperSurface {
         return { row }
     }
 
-    private class Bubble(val x: Double, val y: Double, val wide: Double, val tall: Double)
-
-    private class Seeds(val count: Int, val least: Double, val most: Double, val round: Double, val thin: Double)
-
-    /** Seeded glass: air bubbles drawn out along the sheet like seeds, the small ones still round. */
-    private fun seeded(w: Int, scale: Double): (Double) -> Row {
-        val across = Kind.Seeded.across; val down = Kind.Seeded.down
-        val bubbles = ArrayList<Bubble>()
-        var n = 0
-        // The longest first, so the small ones fill in between: how many, half their length, and how many times as long as wide.
-        for (seeds in listOf(Seeds(10, 7.0, 12.5, 2.3, 4.2), Seeds(44, 3.2, 6.5, 1.7, 4.4), Seeds(120, 1.4, 3.0, 1.3, 2.9), Seeds(330, 0.45, 1.1, 1.0, 1.5))) {
-            var left = seeds.count
-            while (left > 0) {
-                val tall = seeds.least + (seeds.most - seeds.least) * roll(43, n) * roll(44, n)
-                val bubble = Bubble(roll(41, n) * across, roll(42, n) * down, tall / (seeds.round + (seeds.thin - seeds.round) * roll(45, n)), tall)
-                n++
-                val clear = bubbles.all { other ->
-                    val dx = apart(bubble.x, other.x, across) / (bubble.wide + other.wide + 1.2)
-                    val dy = apart(bubble.y, other.y, down) / (bubble.tall + other.tall + 1.2)
-                    dx * dx + dy * dy > 1
-                }
-                if (clear) { bubbles += bubble; left-- }
-            }
-        }
-        val wave = Noise(46, 7, 7)
-        return { y ->
-            val knots = wave.row(y / down)
-            val aim = Aim(w)
-            val row = Row(DoubleArray(w) { 0.9 * along(knots, (it + 0.5) / scale / across) }, DoubleArray(w), aim)
-            for (bubble in bubbles) {
-                val v = apart(y, bubble.y, down) / bubble.tall
-                if (abs(v) >= 1 + 1 / (bubble.tall * scale)) continue
-                near(bubble.x, bubble.wide + 1 / scale, w, scale) { i, right ->
-                    val u = right / bubble.wide
-                    val r = sqrt(u * u + v * v)
-                    val a = u / bubble.wide; val b = v / bubble.tall; val fall = sqrt(a * a + b * b)
-                    if (fall > 0) {
-                        // The rim turns light back like a mirror, wider on a large bubble. It gathers light from all round, so it is never quite dark.
-                        val deep = (1 - r) * r / fall
-                        val rim = 1 - smooth(deep, 0.25, 0.85 + 0.06 * bubble.wide)
-                        val cover = (deep * scale + 0.5).coerceIn(0.0, 1.0)
-                        val edge = cover * rim * 0.6 / fall
-                        // The air inside bends light outward like a lens, so each side of a bubble shows what is past that
-                        // side, more of it further from the middle. A long one bends as a round one would, so it turns
-                        // from end to end too. Past that is a dim band, whose light stays in the glass.
-                        val inside = cover * (1 - rim)
-                        aim.x[i] += 0.75 * inside * u + edge * a
-                        aim.y[i] += 0.75 * inside * v + edge * b
-                        row.sheen[i] += cover * rim * 0.6 + inside * (0.04 - 0.16 * smooth(r, 0.2, 0.9))
-                    }
-                }
-            }
-            row
-        }
-    }
-
-    private class Stroke(val x: Double, val y: Double, val cosine: Double, val sine: Double, val long: Double, val wide: Double, val bend: Double, val base: Double, val reachX: Double, val reachY: Double)
-
-    /** Trowelled plaster: broad overlapping strokes, each a plane with a lip, over fine grit. */
-    private fun plaster(w: Int, scale: Double): (Double) -> Row {
-        val across = Kind.Plaster.across
-        val strokes = List(170) { i ->
-            fun roll(k: Int) = roll(51, i * 7 + k)
-            val turn = roll(2) * PI; val long = 31 + 47 * roll(3); val wide = 11.5 + 16.5 * roll(4); val bend = (roll(5) - 0.5) * 0.0062
-            val c = cos(turn); val s = sin(turn); val slack = 8 + abs(bend) * long * long
-            Stroke(
-                roll(0) * across, roll(1) * across, c, s, long, wide, bend, (roll(6) - 0.5) * 0.94,
-                min(abs(c) * long + abs(s) * wide + slack, across / 2), min(abs(s) * long + abs(c) * wide + slack, across / 2),
-            )
-        }
-        val ground = Noise(52, 8, 8); val warpX = Noise(53, 15, 15); val warpY = Noise(54, 15, 15); val shine = Noise(55, 8, 8); val grit = Noise(56, 110, 110); val dust = Noise(57, 300, 300)
-        val places = DoubleArray(w) { (it + 0.5) / scale / across }
-        return { y ->
-            val v0 = y / across
-            val groundRow = ground.row(v0); val warpXRow = warpX.row(v0); val warpYRow = warpY.row(v0); val shineRow = shine.row(v0); val gritRow = grit.row(v0); val dustRow = dust.row(v0)
-            val row = Row(DoubleArray(w) { 0.42 * along(groundRow, places[it]) }, DoubleArray(w) { 0.07 * along(shineRow, places[it]) })
-            val warpAcross = DoubleArray(w) { 3.6 * along(warpXRow, places[it]) }; val warpDown = DoubleArray(w) { 3.6 * along(warpYRow, places[it]) }
-            for (stroke in strokes) {
-                val down = apart(y, stroke.y, across)
-                if (abs(down) >= stroke.reachY) continue
-                near(stroke.x, stroke.reachX, w, scale) { i, right ->
-                    val dx = right + warpAcross[i]; val dy = down + right * right * stroke.bend + warpDown[i]
-                    val v = (dy * stroke.cosine - dx * stroke.sine) / stroke.wide
-                    val u = (dx * stroke.cosine + dy * stroke.sine) / stroke.long
-                    if (abs(v) < 1 && abs(u) < 1) {
-                        val away = u * u * sqrt(abs(u)) + v * v * sqrt(abs(v))
-                        if (away < 1) {
-                            val inside = smooth(1 - sqrt(away), 0.0, 0.45)
-                            val blade = stroke.base + 0.78 * v + 0.31 * u + 0.26 * smooth(v, 0.4, 1.0)
-                            row.height[i] += (blade - row.height[i]) * inside * 0.72
-                        }
-                    }
-                }
-            }
-            for (i in 0 until w) row.height[i] += 0.055 * along(gritRow, places[i]) + 0.03 * along(dustRow, places[i])
-            row
-        }
-    }
-
-    private class Blow(val x: Double, val y: Double, val r: Double)
-
-    /** Beaten metal: round blows into a flat sheet. One alone keeps its round edge, and two that meet share a straight ridge. */
-    private fun hammered(w: Int, scale: Double): (Double) -> Row {
-        val across = Kind.Hammered.across
-        val blows = ArrayList<Blow>()
-        for (n in 0 until 6000) {
-            val blow = Blow(roll(61, n) * across, roll(62, n) * across, 12.5 + 3.5 * (roll(63, n) - 0.5))
-            // Nearer than two of them are wide, so some meet and some leave the sheet between.
-            val clear = blows.all { other ->
-                val dx = apart(blow.x, other.x, across); val dy = apart(blow.y, other.y, across)
-                dx * dx + dy * dy > 19.5 * 19.5
-            }
-            if (clear) blows += blow
-        }
-        return { y ->
-            val row = Row(DoubleArray(w), DoubleArray(w))
-            for (blow in blows) {
-                val r = blow.r
-                val down = apart(y, blow.y, across)
-                // As far as its rounded rim goes.
-                val reach = r * 1.05
-                if (abs(down) >= reach) continue
-                near(blow.x, reach, w, scale) { i, right ->
-                    val bowl = 3.4 * ((right * right + down * down) / (r * r) - 1)
-                    val level = max(0.3 - abs(bowl - row.height[i]), 0.0)
-                    row.height[i] = min(bowl, row.height[i]) - level * level / 1.2
-                }
-            }
-            row
-        }
-    }
-
     /** The mosaic's shades, 64 by 64, a pair of hex digits each: 80 is the middle. */
-    private val shades: DoubleArray by lazy { lines("mosaic").flatMap { it.chunked(2) }.map { (it.toInt(16) - 128) / 127.0 }.toDoubleArray() }
-
-    /** Squares of 3 dp, each its own shade, with a dark line of 1 between. */
-    private fun mosaic(w: Int, scale: Double): (Double) -> Row {
-        val shades = shades
-        return { y ->
-            val row = Row(DoubleArray(w), DoubleArray(w))
-            val j = (y / 4).toInt(); val v = y - j * 4
-            val edgeY = min(v, 3 - v)
-            for (x in 0 until w) {
-                val at = (x + 0.5) / scale
-                val i = (at / 4).toInt(); val u = at - i * 4
-                val edge = min(min(u, 3 - u), edgeY)
-                row.height[x] = 0.45 * smooth(edge, -0.3, 0.3)
-                row.sheen[x] = -1 + (shades[j % 64 * 64 + i % 64] + 1) * (edge * scale + 0.5).coerceIn(0.0, 1.0)
-            }
-            row
-        }
-    }
+    val shades: DoubleArray by lazy { lines("mosaic").flatMap { it.chunked(2) }.map { (it.toInt(16) - 128) / 127.0 }.toDoubleArray() }
 }

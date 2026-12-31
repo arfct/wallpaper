@@ -13,6 +13,7 @@ import com.artifact.wallpaper.core.PhotoPlace
 import com.artifact.wallpaper.core.PhotoWash
 import com.artifact.wallpaper.core.SliderStops
 import com.artifact.wallpaper.core.WallpaperCurve
+import com.artifact.wallpaper.core.WallpaperLink
 import com.artifact.wallpaper.core.WallpaperPalettes
 import com.artifact.wallpaper.core.WallpaperTexture
 import kotlin.math.roundToInt
@@ -74,6 +75,10 @@ internal class EditorModel(private val editor: WallpaperEditor, start: ColorWall
     val look: ColorWallpaper.Spec get() = if (editor.photoMode) spec.copy(wash = wash.takeUnless { it.bare && !spec.lit }) else spec
 
     val place: PhotoPlace get() = editor.place
+
+    /** The look as a link. A photo from this device can't be in one. */
+    val link: WallpaperLink get() = editor.source.takeIf { editor.photoMode }?.let { WallpaperLink(spec.copy(wash = wash), it, place) } ?: WallpaperLink(spec)
+    val leavesPhotoOut: Boolean get() = editor.photoMode && editor.source == null
 
     // The colors
 
@@ -161,6 +166,9 @@ internal class EditorModel(private val editor: WallpaperEditor, start: ColorWall
 
     /** A photo was chosen: it starts as Duotone, whole, with the lighter color on top. */
     fun photoPicked() { fresh(); spec = spec.lightTop; choose(stop); selected = Effect.Photo }
+
+    /** A link's image came: it lies under the colors as the link has it. No blend isn't offered, and one of no strength looks the same. */
+    fun photoLinked(to: PhotoWash.Wash) { strengths.clear(); wash = if (to.blend == PhotoWash.Blend.None) to.copy(blend = PhotoWash.Blend.Tint, amount = 0.0) else to }
 
     private fun fresh() { wash = PhotoWash.Wash(PhotoWash.Blend.Duotone); strengths.clear() }
 
