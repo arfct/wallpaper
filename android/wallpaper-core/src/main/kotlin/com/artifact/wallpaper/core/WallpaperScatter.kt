@@ -27,6 +27,15 @@ internal object WallpaperScatter {
     /** Part of the sheet, in pixels from the middle of the screen, at [scale] pixels a dp. */
     class Area(val left: Int, val top: Int, val w: Int, val h: Int, val scale: Double)
 
+    /** What draws [kind] if it never repeats, and null if it is a tile. */
+    fun sheet(kind: WallpaperTexture.Kind): ((Area) -> (Int) -> Row)? = when (kind) {
+        WallpaperTexture.Kind.Seeded -> ::seeded
+        WallpaperTexture.Kind.Plaster -> ::plaster
+        WallpaperTexture.Kind.Hammered -> ::hammered
+        WallpaperTexture.Kind.Mosaic -> ::mosaic
+        else -> null
+    }
+
     /** The [i]th seed of [seed]'s, a whole number. */
     private fun branch(seed: Int, i: Int): Int = (roll(seed, i) * 4294967296.0).toLong().toInt()
 

@@ -74,6 +74,19 @@ public enum WallpaperCurve {
         }
     }
 
+    /// The pixels of the sheet that show, across and down, in a picture `w` by `h`.
+    static func shows(_ curve: Curve?, width w: Int, height h: Int) -> SIMD2<Double> {
+        let size = SIMD2(Double(w), Double(h))
+        guard let bend = Bend(curve) else { return size }
+        let (middle, end) = (bend.meets(0), bend.meets(1))
+        let wide = max(middle.wide, end.wide)
+        switch bend.axis {
+        case .spherical, .pillow: return size * bend.zoom
+        case .vertical: return size * SIMD2(wide, end.along)
+        case .horizontal: return size * SIMD2(end.along, wide)
+        }
+    }
+
     /// A place on the sheet in pixels from its middle, and its lean across and down.
     struct Spot {
         var at = SIMD2<Double>()

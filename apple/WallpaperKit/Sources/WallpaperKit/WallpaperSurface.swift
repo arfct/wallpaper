@@ -20,15 +20,30 @@ enum WallpaperSurface {
     /// The pixels a point that every surface is drawn at, at least; a smaller picture is their mean.
     private static let least = 2.5
 
-    /// `kind`'s tile, `w` pixels wide.
-    static func tile(_ kind: WallpaperTexture.Kind, width w: Int) -> WallpaperTexture.Tile {
+    /// `kind`'s surface, `w` by `h`: one tile that wraps, or as much as shows
+    /// of one that never repeats, at `scale` pixels a point, the middle of the
+    /// screen in its middle.
+    static func tile(_ kind: WallpaperTexture.Kind, width w: Int, height h: Int, scale: Double) -> WallpaperTexture.Tile {
+        if let sheet = WallpaperScatter.sheet(kind) {
+            let k = max(Int((least / scale).rounded(.up)), 1)
+            let (left, top) = (-(w / 2) * k, -(h / 2) * k)
+            let fine = scale * Double(k)
+            // A pixel more all round, for the slopes at its edges.
+            let draw = sheet(.init(left: left - 1, top: top - 1, w: w * k + 2, h: h * k + 2, scale: fine))
+            return normals(w, h, each: k, (fine, fine), kind.slope, pad: 1) { draw(top + $0) }
+        }
         let (across, down) = (kind.across, kind.down)
-        let h = max(Int((Double(w) * down / across).rounded()), 1)
         let k = max(Int((least * across / Double(w)).rounded(.up)), 1)
-        let (fw, fh) = (w * k, h * k)
-        let (sx, sy) = (Double(fw) / across, Double(fh) / down)
-        let draw = surface(kind, width: fw, scale: sx)
-        let slope = kind.slope
+        let fh = h * k
+        let (sx, sy) = (Double(w * k) / across, Double(fh) / down)
+        let draw = surface(kind, width: w * k, scale: sx)
+        return normals(w, h, each: k, (sx, sy), kind.slope, pad: 0) { draw((Double(($0 + fh) % fh) + 0.5) / sy) }
+    }
+
+    /// The normals of a surface `w` by `h`, each the mean of `k` by `k`, from its rows, which have `pad` pixels more at each side or else wrap.
+    private static func normals(_ w: Int, _ h: Int, each k: Int, _ scale: (Double, Double), _ slope: Double, pad: Int, row: @Sendable (Int) -> Row) -> WallpaperTexture.Tile {
+        let (sx, sy) = scale
+        let n = w * k + 2 * pad
         var values = [SIMD3<Float>](repeating: .zero, count: w * h)
         values.withUnsafeMutableBufferPointer { buffer in
             nonisolated(unsafe) let out = buffer
@@ -37,13 +52,12 @@ enum WallpaperSurface {
             let stop = WallpaperStop.current
             DispatchQueue.concurrentPerform(iterations: bands) { band in
                 let from = band * h / bands, to = (band + 1) * h / bands
-                func row(_ y: Int) -> Row { draw((Double((y + fh) % fh) + 0.5) / sy) }
                 var above = row(from * k - 1), here = row(from * k)
                 for y in from * k..<to * k {
                     if stop?.isStopped == true { return }
                     let below = row(y + 1)
-                    for x in 0..<fw {
-                        let left = here.height[x == 0 ? fw - 1 : x - 1], right = here.height[x == fw - 1 ? 0 : x + 1]
+                    for x in pad..<n - pad {
+                        let left = here.height[x == 0 ? n - 1 : x - 1], right = here.height[x == n - 1 ? 0 : x + 1]
                         let nx = (left - right) / 2 * sx / slope, ny = (above.height[x] - below.height[x]) / 2 * sy / slope
                         // Steeper than the scale bends over, not clipped, so an edge keeps its direction.
                         let bend = 1 / (1 + nx * nx + ny * ny).squareRoot()
@@ -51,7 +65,7 @@ enum WallpaperSurface {
                         // No pixel leans further than all the way.
                         let most = max((lean.x * lean.x + lean.y * lean.y).squareRoot(), 1)
                         let sheen = min(max(here.sheen[x], -1), 1)
-                        out[y / k * w + x / k] += SIMD3(Float(lean.x / most), Float(lean.y / most), Float(sheen))
+                        out[y / k * w + (x - pad) / k] += SIMD3(Float(lean.x / most), Float(lean.y / most), Float(sheen))
                     }
                     above = here
                     here = below
@@ -70,10 +84,7 @@ enum WallpaperSurface {
         case .linen: linen(w, scale)
         case .herringbone: herringbone(w, scale)
         case .reeded: reeded(w, scale)
-        case .seeded: seeded(w, scale)
-        case .plaster: plaster(w, scale)
-        case .hammered: hammered(w, scale)
-        case .mosaic: mosaic(w, scale)
+        case .seeded, .plaster, .hammered, .mosaic: fatalError("\(kind) has no tile")
         }
     }
 
@@ -96,29 +107,6 @@ enum WallpaperSurface {
     private static func shares(_ f: Double) -> (Double, Double, Double, Double) {
         let g = 1 - f
         return (g * g * g / 6, (4 - 6 * f * f + 3 * f * f * f) / 6, (4 - 6 * g * g + 3 * g * g * g) / 6, f * f * f / 6)
-    }
-
-    /// Smooth noise over the tile, about -2 to 2, from `n` by `m` knots, wrapping at its edges.
-    private struct Noise {
-        let n: Int, m: Int
-        let knots: [Double]
-
-        init(_ seed: Int, _ n: Int, _ m: Int) {
-            self.n = n
-            self.m = m
-            knots = (0..<n * m).map { (WallpaperSurface.roll(seed, $0) * 2 - 1) * 3.6 }
-        }
-
-        /// The row `v` of the way down, 0 to 1, as `n` knots to go across.
-        func row(_ v: Double) -> [Double] {
-            let at = v * Double(m), i = Int(at.rounded(.down)), s = shares(at - Double(i))
-            func line(_ j: Int) -> Int { (j + m) % m * n }
-            let (a, b, c, d) = (line(i - 1), line(i), line(i + 1), line(i + 2))
-            return (0..<n).map { x in
-                let near = knots[a + x] * s.0 + knots[b + x] * s.1
-                return near + knots[c + x] * s.2 + knots[d + x] * s.3
-            }
-        }
     }
 
     /// `knots`, wrapping, `u` of the way along, 0 to 1.
@@ -330,136 +318,6 @@ enum WallpaperSurface {
         }
     }
 
-    /// Seeded glass: air bubbles drawn out along the sheet like seeds, the small ones still round.
-    private static func seeded(_ w: Int, _ scale: Double) -> @Sendable (Double) -> Row {
-        let (across, down) = (WallpaperTexture.Kind.seeded.across, WallpaperTexture.Kind.seeded.down)
-        struct Bubble { let x, y, wide, tall: Double }
-        var bubbles: [Bubble] = []
-        var n = 0
-        let kinds: [(Int, Double, Double, Double, Double)] = [(10, 7, 12.5, 2.3, 4.2), (44, 3.2, 6.5, 1.7, 4.4), (120, 1.4, 3, 1.3, 2.9), (330, 0.45, 1.1, 1, 1.5)]
-        // The longest first, so the small ones fill in between: how many, half their length, and how many times as long as wide.
-        for (count, least, most, round, thin) in kinds {
-            var left = count
-            while left > 0 {
-                let (x, y, tall) = (roll(41, n) * across, roll(42, n) * down, least + (most - least) * roll(43, n) * roll(44, n))
-                let bubble = Bubble(x: x, y: y, wide: tall / (round + (thin - round) * roll(45, n)), tall: tall)
-                n += 1
-                let clear = bubbles.allSatisfy { other in
-                    let dx = apart(x, other.x, across) / (bubble.wide + other.wide + 1.2)
-                    let dy = apart(y, other.y, down) / (bubble.tall + other.tall + 1.2)
-                    return dx * dx + dy * dy > 1
-                }
-                if clear {
-                    bubbles.append(bubble)
-                    left -= 1
-                }
-            }
-        }
-        let all = bubbles
-        let wave = Noise(46, 7, 7)
-        return { y in
-            let knots = wave.row(y / down)
-            var row = Row(height: (0..<w).map { 0.9 * along(knots, (Double($0) + 0.5) / scale / across) }, sheen: .init(repeating: 0, count: w))
-            var aim = [SIMD2<Double>](repeating: .zero, count: w)
-            for bubble in all {
-                let v = apart(y, bubble.y, down) / bubble.tall
-                guard abs(v) < 1 + 1 / (bubble.tall * scale) else { continue }
-                near(bubble.x, bubble.wide + 1 / scale, w, scale) { i, right in
-                    let u = right / bubble.wide
-                    let r = (u * u + v * v).squareRoot()
-                    let (a, b) = (u / bubble.wide, v / bubble.tall)
-                    let fall = (a * a + b * b).squareRoot()
-                    guard fall > 0 else { return }
-                    // The rim turns light back like a mirror, wider on a large bubble. It gathers light from all round, so it is never quite dark.
-                    let deep = (1 - r) * r / fall
-                    let rim = 1 - smooth(deep, 0.25, 0.85 + 0.06 * bubble.wide)
-                    let cover = min(max(deep * scale + 0.5, 0), 1)
-                    let edge = cover * rim * 0.6 / fall
-                    // The air inside bends light outward like a lens, so each side of a bubble shows what is past that
-                    // side, more of it further from the middle. A long one bends as a round one would, so it turns
-                    // from end to end too. Past that is a dim band, whose light stays in the glass.
-                    let inside = cover * (1 - rim)
-                    aim[i] += SIMD2(0.75 * inside * u + edge * a, 0.75 * inside * v + edge * b)
-                    row.sheen[i] += cover * rim * 0.6 + inside * (0.04 - 0.16 * smooth(r, 0.2, 0.9))
-                }
-            }
-            row.aim = aim
-            return row
-        }
-    }
-
-    /// Trowelled plaster: broad overlapping strokes, each a plane with a lip, over fine grit.
-    private static func plaster(_ w: Int, _ scale: Double) -> @Sendable (Double) -> Row {
-        let across = WallpaperTexture.Kind.plaster.across
-        struct Stroke { let x, y, cosine, sine, long, wide, bend, base, reachX, reachY: Double }
-        let strokes = (0..<170).map { i -> Stroke in
-            func roll(_ k: Int) -> Double { WallpaperSurface.roll(51, i * 7 + k) }
-            let turn = roll(2) * .pi, long = 31 + 47 * roll(3), wide = 11.5 + 16.5 * roll(4), bend = (roll(5) - 0.5) * 0.0062
-            let (c, s) = (cos(turn), sin(turn)), slack = 8 + abs(bend) * long * long
-            return Stroke(x: roll(0) * across, y: roll(1) * across, cosine: c, sine: s, long: long, wide: wide, bend: bend, base: (roll(6) - 0.5) * 0.94,
-                          reachX: min(abs(c) * long + abs(s) * wide + slack, across / 2), reachY: min(abs(s) * long + abs(c) * wide + slack, across / 2))
-        }
-        let ground = Noise(52, 8, 8), warpX = Noise(53, 15, 15), warpY = Noise(54, 15, 15), sheen = Noise(55, 8, 8), grit = Noise(56, 110, 110), dust = Noise(57, 300, 300)
-        return { y in
-            let v = y / across
-            let (groundRow, warpXRow, warpYRow, sheenRow, gritRow, dustRow) = (ground.row(v), warpX.row(v), warpY.row(v), sheen.row(v), grit.row(v), dust.row(v))
-            let places = (0..<w).map { (Double($0) + 0.5) / scale / across }
-            var row = Row(height: places.map { 0.42 * along(groundRow, $0) }, sheen: places.map { 0.07 * along(sheenRow, $0) })
-            let (warpAcross, warpDown) = (places.map { 3.6 * along(warpXRow, $0) }, places.map { 3.6 * along(warpYRow, $0) })
-            for stroke in strokes {
-                let down = apart(y, stroke.y, across)
-                guard abs(down) < stroke.reachY else { continue }
-                near(stroke.x, stroke.reachX, w, scale) { i, right in
-                    let dx = right + warpAcross[i], dy = down + right * right * stroke.bend + warpDown[i]
-                    let v = (dy * stroke.cosine - dx * stroke.sine) / stroke.wide
-                    guard abs(v) < 1 else { return }
-                    let u = (dx * stroke.cosine + dy * stroke.sine) / stroke.long
-                    guard abs(u) < 1 else { return }
-                    let away = u * u * abs(u).squareRoot() + v * v * abs(v).squareRoot()
-                    guard away < 1 else { return }
-                    let inside = smooth(1 - away.squareRoot(), 0, 0.45)
-                    let blade = stroke.base + 0.78 * v + 0.31 * u + 0.26 * smooth(v, 0.4, 1)
-                    row.height[i] += (blade - row.height[i]) * inside * 0.72
-                }
-            }
-            for i in 0..<w { row.height[i] += 0.055 * along(gritRow, places[i]) + 0.03 * along(dustRow, places[i]) }
-            return row
-        }
-    }
-
-    /// Beaten metal: round blows into a flat sheet. One alone keeps its round edge, and two that meet share a straight ridge.
-    private static func hammered(_ w: Int, _ scale: Double) -> @Sendable (Double) -> Row {
-        let across = WallpaperTexture.Kind.hammered.across
-        struct Blow { let x, y, r: Double }
-        var blows: [Blow] = []
-        for n in 0..<6000 {
-            let (x, y) = (roll(61, n) * across, roll(62, n) * across)
-            // Nearer than two of them are wide, so some meet and some leave the sheet between.
-            let clear = blows.allSatisfy { other in
-                let (dx, dy) = (apart(x, other.x, across), apart(y, other.y, across))
-                return dx * dx + dy * dy > 19.5 * 19.5
-            }
-            if clear { blows.append(Blow(x: x, y: y, r: 12.5 + 3.5 * (roll(63, n) - 0.5))) }
-        }
-        let all = blows
-        return { y in
-            let flat = [Double](repeating: 0, count: w)
-            var row = Row(height: flat, sheen: flat)
-            for blow in all {
-                let down = apart(y, blow.y, across)
-                // As far as its rounded rim goes.
-                let reach = blow.r * 1.05
-                guard abs(down) < reach else { continue }
-                near(blow.x, reach, w, scale) { i, right in
-                    let bowl = 3.4 * ((right * right + down * down) / (blow.r * blow.r) - 1)
-                    let level = max(0.3 - abs(bowl - row.height[i]), 0)
-                    row.height[i] = min(bowl, row.height[i]) - level * level / 1.2
-                }
-            }
-            return row
-        }
-    }
-
     /// The mosaic's shades, 64 by 64, a pair of hex digits each: 80 is the middle.
     static let shades: [Double] = {
         guard let file = Bundle.module.url(forResource: "mosaic", withExtension: nil, subdirectory: "Textures"),
@@ -469,22 +327,4 @@ enum WallpaperSurface {
             return stride(from: 0, to: digits.count, by: 2).map { (Double(Int(String(digits[$0...$0 + 1]), radix: 16)!) - 128) / 127 }
         }
     }()
-
-    /// Squares of 3 points, each its own shade, with a dark line of 1 between.
-    private static func mosaic(_ w: Int, _ scale: Double) -> @Sendable (Double) -> Row {
-        let shades = shades
-        return { y in
-            var row = Row(height: .init(repeating: 0, count: w), sheen: .init(repeating: 0, count: w))
-            let j = Int(y / 4), v = y - Double(j) * 4
-            let edgeY = min(v, 3 - v)
-            for x in 0..<w {
-                let at = (Double(x) + 0.5) / scale
-                let i = Int(at / 4), u = at - Double(i) * 4
-                let edge = min(min(u, 3 - u), edgeY)
-                row.height[x] = 0.45 * smooth(edge, -0.3, 0.3)
-                row.sheen[x] = -1 + (shades[(j % 64) * 64 + i % 64] + 1) * min(max(edge * scale + 0.5, 0), 1)
-            }
-            return row
-        }
-    }
 }

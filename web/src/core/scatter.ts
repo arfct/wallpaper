@@ -394,4 +394,6 @@ export function mosaic({ left, w, scale }: Area): Sheet {
   };
 }
 
+/** The textures that never repeat. Every other one is a tile. */
 export const SHEETS = { seeded, plaster, hammered, mosaic };
+export const isSheet = (kind: string): kind is keyof typeof SHEETS => Object.hasOwn(SHEETS, kind);

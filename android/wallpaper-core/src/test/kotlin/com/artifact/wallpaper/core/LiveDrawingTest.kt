@@ -146,8 +146,8 @@ class LiveDrawingTest {
     @Test
     fun aStoppedTileIsNotKept() {
         val texture = WallpaperTexture.Texture(WallpaperTexture.Kind.Hammered, size = 1.37)
-        assertThrows(CancellationException::class.java) { WallpaperTexture.tile(texture, 0.83) { true } }
-        val tile = WallpaperTexture.tile(texture, 0.83)
+        assertThrows(CancellationException::class.java) { WallpaperTexture.tile(texture, 0.83, 90, 200) { true } }
+        val tile = WallpaperTexture.tile(texture, 0.83, 90, 200)
         assertTrue(tile.values.any { it != 0f })
     }
 }

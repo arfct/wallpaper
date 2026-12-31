@@ -6,9 +6,9 @@
  */
 import damaskFile from '@textures/damask?raw';
 import linenFile from '@textures/linen?raw';
-import mosaicFile from '@textures/mosaic?raw';
 import { clamp } from './color';
-import { KINDS, type Kind, type Tile } from './texture';
+import { isSheet, SHEETS } from './scatter';
+import { KINDS, type Kind, type Shape, type Tile } from './texture';
 
 /**
  * One row of a surface: each pixel's height in points, and how much it catches
@@ -28,38 +28,58 @@ type Surface = (y: number) => Row;
 /** The pixels a point that every surface is drawn at, at least; a smaller picture is their mean. */
 const LEAST = 2.5;
 
-export function drawTile(kind: Kind, w: number): Tile {
+/** Draws a texture's surface: one tile that wraps, or as much as shows of one that never repeats, the middle of the screen in its middle. */
+export function drawTile({ kind, w, h, scale }: Shape): Tile {
   const { across, down, slope } = KINDS[kind];
-  const h = Math.max(Math.round((w * down) / across), 1);
+  if (isSheet(kind)) {
+    const k = Math.max(Math.ceil(LEAST / scale), 1);
+    const [left, top] = [-Math.floor(w / 2) * k, -Math.floor(h / 2) * k];
+    // A pixel more all round, for the slopes at its edges.
+    const area = { left: left - 1, top: top - 1, w: w * k + 2, h: h * k + 2, scale: scale * k };
+    const draw = SHEETS[kind](area);
+    return normals(w, h, k, [scale * k, scale * k], slope, (y) => draw(top + y), 1);
+  }
   const k = Math.max(Math.ceil((LEAST * across) / w), 1);
-  const fw = w * k;
   const fh = h * k;
-  const sx = fw / across;
+  const sx = (w * k) / across;
   const sy = fh / down;
-  const draw = SURFACES[kind](fw, sx);
+  const draw = SURFACES[kind](w * k, sx);
+  return normals(w, h, k, [sx, sy], slope, (y) => draw((((y + fh) % fh) + 0.5) / sy), 0);
+}
+
+/** The normals of a surface `w` by `h`, each the mean of `k` by `k`, from its `row`s, which have `pad` pixels more at each side or else wrap. */
+function normals(
+  w: number,
+  h: number,
+  k: number,
+  [sx, sy]: [number, number],
+  slope: number,
+  row: (y: number) => Row,
+  pad: number,
+): Tile {
   const values = new Float32Array(w * h * 3);
   const mean = 1 / (k * k);
-  const row = (y: number) => draw((((y + fh) % fh) + 0.5) / sy);
+  const n = w * k + 2 * pad;
   let above = row(-1);
   let here = row(0);
-  for (let y = 0; y < fh; y++) {
+  for (let y = 0; y < h * k; y++) {
     const below = row(y + 1);
     const line = Math.floor(y / k) * w;
-    for (let x = 0; x < fw; x++) {
-      const left = here.height[x === 0 ? fw - 1 : x - 1];
-      const right = here.height[x === fw - 1 ? 0 : x + 1];
+    for (let i = pad; i < n - pad; i++) {
+      const left = here.height[i === 0 ? n - 1 : i - 1];
+      const right = here.height[i === n - 1 ? 0 : i + 1];
       const nx = (((left - right) / 2) * sx) / slope;
-      const ny = (((above.height[x] - below.height[x]) / 2) * sy) / slope;
+      const ny = (((above.height[i] - below.height[i]) / 2) * sy) / slope;
       // Steeper than the scale bends over, not clipped, so an edge keeps its direction.
       const bend = mean / Math.sqrt(1 + nx * nx + ny * ny);
-      const p = (line + Math.floor(x / k)) * 3;
-      const ax = nx * bend + (here.aim?.x[x] ?? 0) * mean;
-      const ay = ny * bend + (here.aim?.y[x] ?? 0) * mean;
+      const p = (line + Math.floor((i - pad) / k)) * 3;
+      const ax = nx * bend + (here.aim?.x[i] ?? 0) * mean;
+      const ay = ny * bend + (here.aim?.y[i] ?? 0) * mean;
       // No pixel leans further than all the way.
       const most = Math.max(Math.sqrt(ax * ax + ay * ay) / mean, 1);
       values[p] += ax / most;
       values[p + 1] += ay / most;
-      values[p + 2] += clamp(here.sheen[x], -1, 1) * mean;
+      values[p + 2] += clamp(here.sheen[i], -1, 1) * mean;
     }
     above = here;
     here = below;
@@ -103,12 +123,6 @@ function spline(
   return near + knot(1) * ((4 - 6 * g * g + 3 * g * g * g) / 6) + knot(2) * ((f * f * f) / 6);
 }
 
-/** Smooth noise over the tile, about -2 to 2, from `n` by `n` knots: the row `v` of the way down, as `n` knots to go across. */
-function noise(seed: number, n: number): (v: number) => Float64Array {
-  const knots = Float64Array.from({ length: n * n }, (_, i) => (roll(seed, i) * 2 - 1) * 3.6);
-  return (v) => Float64Array.from({ length: n }, (_, x) => spline(knots, v * n, x, n, n));
-}
-
 /** `knots`, wrapping, `u` of the way along, 0 to 1. */
 const along = (knots: ArrayLike<number>, u: number) => spline(knots, u * knots.length);
 
@@ -124,12 +138,6 @@ function near(
   for (let i = Math.ceil((x - reach) * scale - 0.5); i <= to; i++) {
     body(((i % w) + w) % w, (i + 0.5) / scale - x);
   }
-}
-
-/** `y` from `center` the short way round a tile `down` high. */
-function apart(y: number, center: number, down: number): number {
-  const d = y - center;
-  return d - Math.round(d / down) * down;
 }
 
 /** Pairs of hex digits as -1 to 1, 80 the middle. */
@@ -336,200 +344,12 @@ function reeded(w: number, scale: number): Surface {
   return () => row;
 }
 
-/** Seeded glass: air bubbles drawn out along the sheet like seeds, the small ones still round. */
-function seeded(w: number, scale: number): Surface {
-  const { across, down } = KINDS.seeded;
-  const bubbles: { x: number; y: number; wide: number; tall: number }[] = [];
-  let n = 0;
-  // The longest first, so the small ones fill in between: how many, half their length, and how many times as long as wide.
-  for (const [count, least, most, round, thin] of [
-    [10, 7, 12.5, 2.3, 4.2],
-    [44, 3.2, 6.5, 1.7, 4.4],
-    [120, 1.4, 3, 1.3, 2.9],
-    [330, 0.45, 1.1, 1, 1.5],
-  ]) {
-    let left = count;
-    while (left > 0) {
-      const x = roll(41, n) * across;
-      const y = roll(42, n) * down;
-      const tall = least + (most - least) * roll(43, n) * roll(44, n);
-      const wide = tall / (round + (thin - round) * roll(45, n));
-      n++;
-      const clear = bubbles.every((other) => {
-        const dx = apart(x, other.x, across) / (wide + other.wide + 1.2);
-        const dy = apart(y, other.y, down) / (tall + other.tall + 1.2);
-        return dx * dx + dy * dy > 1;
-      });
-      if (clear) {
-        bubbles.push({ x, y, wide, tall });
-        left--;
-      }
-    }
-  }
-  const wave = noise(46, 7);
-  return (y) => {
-    const knots = wave(y / down);
-    const row = blank(w);
-    const aim = { x: new Float64Array(w), y: new Float64Array(w) };
-    row.aim = aim;
-    for (let x = 0; x < w; x++) row.height[x] = 0.9 * along(knots, (x + 0.5) / scale / across);
-    for (const { x, y: center, wide, tall } of bubbles) {
-      const v = apart(y, center, down) / tall;
-      if (Math.abs(v) >= 1 + 1 / (tall * scale)) continue;
-      near(x, wide + 1 / scale, w, scale, (i, right) => {
-        const u = right / wide;
-        const r = Math.sqrt(u * u + v * v);
-        const fall = Math.sqrt((u / wide) ** 2 + (v / tall) ** 2);
-        if (fall === 0) return;
-        // The rim turns light back like a mirror, wider on a large bubble. It gathers light from all round, so it is never quite dark.
-        const deep = ((1 - r) * r) / fall;
-        const rim = 1 - smooth(deep, 0.25, 0.85 + 0.06 * wide);
-        const cover = clamp(deep * scale + 0.5);
-        const edge = (cover * rim * 0.6) / fall;
-        // The air inside bends light outward like a lens, so each side of a bubble shows what is past that
-        // side, more of it further from the middle. A long one bends as a round one would, so it turns
-        // from end to end too. Past that is a dim band, whose light stays in the glass.
-        const inside = cover * (1 - rim);
-        aim.x[i] += 0.75 * inside * u + (edge * u) / wide;
-        aim.y[i] += 0.75 * inside * v + (edge * v) / tall;
-        row.sheen[i] += cover * rim * 0.6 + inside * (0.04 - 0.16 * smooth(r, 0.2, 0.9));
-      });
-    }
-    return row;
-  };
-}
-
-/** Trowelled plaster: broad overlapping strokes, each a plane with a lip, over fine grit. */
-function plaster(w: number, scale: number): Surface {
-  const { across } = KINDS.plaster;
-  const strokes = Array.from({ length: 170 }, (_, i) => {
-    const r = (k: number) => roll(51, i * 7 + k);
-    const angle = r(2) * Math.PI;
-    const long = 31 + 47 * r(3);
-    const wide = 11.5 + 16.5 * r(4);
-    const bend = (r(5) - 0.5) * 0.0062;
-    const cosine = Math.cos(angle);
-    const sine = Math.sin(angle);
-    const slack = 8 + Math.abs(bend) * long * long;
-    return {
-      x: r(0) * across,
-      y: r(1) * across,
-      cosine,
-      sine,
-      long,
-      wide,
-      bend,
-      base: (r(6) - 0.5) * 0.94,
-      reachX: Math.min(Math.abs(cosine) * long + Math.abs(sine) * wide + slack, across / 2),
-      reachY: Math.min(Math.abs(sine) * long + Math.abs(cosine) * wide + slack, across / 2),
-    };
-  });
-  const [ground, warpX, warpY, sheen] = [noise(52, 8), noise(53, 15), noise(54, 15), noise(55, 8)];
-  const [grit, dust] = [noise(56, 110), noise(57, 300)];
-  const warpAcross = new Float64Array(w);
-  const warpDown = new Float64Array(w);
-  return (y) => {
-    const v = y / across;
-    const [groundRow, warpXRow, warpYRow, sheenRow] = [ground(v), warpX(v), warpY(v), sheen(v)];
-    const [gritRow, dustRow] = [grit(v), dust(v)];
-    const row = blank(w);
-    for (let x = 0; x < w; x++) {
-      const place = (x + 0.5) / scale / across;
-      row.height[x] = 0.42 * along(groundRow, place);
-      row.sheen[x] = 0.07 * along(sheenRow, place);
-      warpAcross[x] = 3.6 * along(warpXRow, place);
-      warpDown[x] = 3.6 * along(warpYRow, place);
-    }
-    for (const s of strokes) {
-      const down = apart(y, s.y, across);
-      if (Math.abs(down) >= s.reachY) continue;
-      near(s.x, s.reachX, w, scale, (i, right) => {
-        const dx = right + warpAcross[i];
-        const dy = down + right * right * s.bend + warpDown[i];
-        const across = Math.abs((dy * s.cosine - dx * s.sine) / s.wide);
-        if (across >= 1) return;
-        const u = (dx * s.cosine + dy * s.sine) / s.long;
-        const lengthwise = Math.abs(u);
-        if (lengthwise >= 1) return;
-        const away = u * u * Math.sqrt(lengthwise) + across * across * Math.sqrt(across);
-        if (away >= 1) return;
-        const inside = smooth(1 - Math.sqrt(away), 0, 0.45);
-        const lean = (dy * s.cosine - dx * s.sine) / s.wide;
-        const blade = s.base + 0.78 * lean + 0.31 * u + 0.26 * smooth(lean, 0.4, 1);
-        row.height[i] += (blade - row.height[i]) * inside * 0.72;
-      });
-    }
-    for (let x = 0; x < w; x++) {
-      const place = (x + 0.5) / scale / across;
-      row.height[x] += 0.055 * along(gritRow, place) + 0.03 * along(dustRow, place);
-    }
-    return row;
-  };
-}
-
-/** Beaten metal: round blows into a flat sheet. One alone keeps its round edge, and two that meet share a straight ridge. */
-function hammered(w: number, scale: number): Surface {
-  const { across } = KINDS.hammered;
-  const blows: { x: number; y: number; r: number }[] = [];
-  for (let n = 0; n < 6000; n++) {
-    const x = roll(61, n) * across;
-    const y = roll(62, n) * across;
-    const r = 12.5 + 3.5 * (roll(63, n) - 0.5);
-    // Nearer than two of them are wide, so some meet and some leave the sheet between.
-    const clear = blows.every((other) => {
-      const dx = apart(x, other.x, across);
-      const dy = apart(y, other.y, across);
-      return dx * dx + dy * dy > 19.5 * 19.5;
-    });
-    if (clear) blows.push({ x, y, r });
-  }
-  return (y) => {
-    const row = blank(w);
-    for (const { x, y: center, r } of blows) {
-      const down = apart(y, center, across);
-      // As far as its rounded rim goes.
-      const reach = r * 1.05;
-      if (Math.abs(down) >= reach) continue;
-      near(x, reach, w, scale, (i, right) => {
-        const bowl = 3.4 * ((right * right + down * down) / (r * r) - 1);
-        const level = Math.max(0.3 - Math.abs(bowl - row.height[i]), 0);
-        row.height[i] = Math.min(bowl, row.height[i]) - (level * level) / 1.2;
-      });
-    }
-    return row;
-  };
-}
-
-/** The mosaic's shades, 64 by 64. */
-const shades = once(() => mosaicFile.trim().split('\n').flatMap(levels));
-
-/** Squares of 3 points, each its own shade, with a dark line of 1 between. */
-function mosaic(w: number, scale: number): Surface {
-  const all = shades();
-  return (y) => {
-    const row = blank(w);
-    const j = Math.floor(y / 4);
-    const v = y - j * 4;
-    const edgeY = Math.min(v, 3 - v);
-    for (let x = 0; x < w; x++) {
-      const at = (x + 0.5) / scale;
-      const i = Math.floor(at / 4);
-      const u = at - i * 4;
-      const edge = Math.min(u, 3 - u, edgeY);
-      row.height[x] = 0.45 * smooth(edge, -0.3, 0.3);
-      row.sheen[x] = -1 + (all[(j % 64) * 64 + (i % 64)] + 1) * clamp(edge * scale + 0.5);
-    }
-    return row;
-  };
-}
-
-const SURFACES: Record<Kind, (w: number, scale: number) => Surface> = {
+const SURFACES: Record<
+  Exclude<Kind, keyof typeof SHEETS>,
+  (w: number, scale: number) => Surface
+> = {
   damask,
   linen,
   herringbone,
   reeded,
-  seeded,
-  plaster,
-  hammered,
-  mosaic,
 };

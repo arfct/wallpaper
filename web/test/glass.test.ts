@@ -7,10 +7,10 @@ import {
   bendsBy,
   blursBy,
   KIND_KEYS,
+  shapeOf,
   shine,
   start,
   tile,
-  tileWidth,
 } from '../src/core/texture';
 
 const GRAY = 'gradient 0.80000 0.00000 0.000 0.40000 0.00000 0.000';
@@ -33,7 +33,7 @@ test.each(KIND_KEYS)('%s moves the photo by its slopes, and flat leaves it alone
   const look = spec(`texture ${kind} 1 1`);
   const texture = look.texture!;
   const px = behind(photo, look, W, H, UNIT);
-  const { w: tw, h: th, values } = tile(kind, tileWidth(texture, UNIT));
+  const { w: tw, h: th, values } = tile(shapeOf(texture, undefined, W, H, UNIT));
   const [sx, sy] = start(kind, tw, th, W, H);
   const far = bendsBy(texture, UNIT);
   let off = 0;
@@ -58,7 +58,7 @@ test('a photo turns back at its edges', () => {
   // The blur evens the turn itself, so only what is well past it is held to its place.
   const clear = 2 * blursBy(texture, UNIT);
   const px = behind(places(W, H), look, W, H, UNIT);
-  const { w: tw, h: th, values } = tile('hammered', tileWidth(texture, UNIT));
+  const { w: tw, h: th, values } = tile(shapeOf(texture, undefined, W, H, UNIT));
   const [sx, sy] = start('hammered', tw, th, W, H);
   let off = 0;
   let count = 0;
@@ -116,12 +116,10 @@ test('a Highlight only lightens a photo, and lights nothing on a flat one', () =
 test('Mosaic shows one color of the photo in each square', () => {
   const look = spec('texture mosaic 1 2');
   const px = behind(places(W, H), look, W, H, UNIT);
-  const { w: tw, h: th } = tile('mosaic', tileWidth(look.texture!, UNIT));
-  const [sx, sy] = start('mosaic', tw, th, W, H);
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
-      // Eight pixels a square here, the line after it with it.
-      if ((x + sx) % 8 === 0 || (y + sy) % 8 === 0) continue;
+      // Eight pixels a square here from the middle, the line after it with it.
+      if ((x - W / 2) % 8 === 0 || (y - H / 2) % 8 === 0) continue;
       const p = (y * W + x) * 4;
       // Within the rounding of a pixel read more than once.
       if (x) expect(Math.abs(px[p] - px[p - 4])).toBeLessThanOrEqual(1);

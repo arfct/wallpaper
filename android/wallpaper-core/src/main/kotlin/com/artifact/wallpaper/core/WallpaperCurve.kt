@@ -93,6 +93,16 @@ object WallpaperCurve {
         return Bend(curve.axis, way, radius, eye, 1 / (if (way > 0) FAR else NEAR), level, turn)
     }
 
+    /** The pixels of the sheet that show, across and down, in a picture [w] by [h]. */
+    fun shows(curve: Curve?, w: Int, h: Int): Pair<Double, Double> {
+        val bend = bend(curve) ?: return w.toDouble() to h.toDouble()
+        if (bend.axis == Axis.Spherical || bend.axis == Axis.Pillow) return w * bend.zoom to h * bend.zoom
+        val middle = DoubleArray(3); val end = DoubleArray(3)
+        bend.meets(0.0, middle); bend.meets(1.0, end)
+        val wide = max(middle[1], end[1])
+        return if (bend.axis == Axis.Vertical) w * wide to h * end[0] else w * end[0] to h * wide
+    }
+
     /**
      * Finds the spot at a place on a picture, in pixels from its corner: four
      * numbers, the place on the sheet in pixels from its middle, across and

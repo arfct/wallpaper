@@ -18,6 +18,17 @@ enum WallpaperScatter {
         let scale: Double
     }
 
+    /// What draws `kind` if it never repeats, and nil if it is a tile.
+    static func sheet(_ kind: WallpaperTexture.Kind) -> ((Area) -> Sheet)? {
+        switch kind {
+        case .seeded: seeded
+        case .plaster: plaster
+        case .hammered: hammered
+        case .mosaic: mosaic
+        case .damask, .linen, .herringbone, .reeded: nil
+        }
+    }
+
     private static func roll(_ seed: Int, _ n: Int) -> Double { WallpaperSurface.roll(seed, n) }
     private static func smooth(_ v: Double, _ from: Double, _ to: Double) -> Double { WallpaperSurface.smooth(v, from, to) }
 

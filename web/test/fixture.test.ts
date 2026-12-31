@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { bottom, darker, hsv, type Oklch, okhsv, render, type Spec, top } from '../src/core/color';
 import { read, write } from '../src/core/line';
-import { KIND_KEYS, tile } from '../src/core/texture';
+import { KIND_KEYS, KINDS, tile } from '../src/core/texture';
 import { applyWash } from '../src/core/wash';
 
 interface Golden {
@@ -101,8 +101,10 @@ test('an unknown texture keeps its colors', () => {
 });
 
 test.each(KIND_KEYS)('a larger %s is the same shapes', (kind) => {
-  const small = tile(kind, 240);
-  const large = tile(kind, 480);
+  const { across, down } = KINDS[kind];
+  const h = Math.round((240 * down) / across);
+  const small = tile({ kind, w: 240, h, scale: 240 / across });
+  const large = tile({ kind, w: 480, h: 2 * h, scale: 480 / across });
   expect([large.w, large.h]).toEqual([small.w * 2, small.h * 2]);
   let off = 0;
   for (let y = 0; y < small.h; y++) {

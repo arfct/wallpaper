@@ -93,7 +93,8 @@ struct WallpaperFixtureTests {
     /// A texture twice the size is the same shapes with twice the pixels: averaged down, it is the smaller one.
     @Test func aLargerTextureIsTheSameShapes() {
         for kind in WallpaperTexture.Kind.allCases {
-            let small = WallpaperTexture.tile(.init(kind), unit: 3), large = WallpaperTexture.tile(.init(kind), unit: 6)
+            let (w, h) = (Int(kind.across) * 3, Int(kind.down) * 3)
+            let small = WallpaperSurface.tile(kind, width: w, height: h, scale: 3), large = WallpaperSurface.tile(kind, width: w * 2, height: h * 2, scale: 6)
             #expect(large.w == small.w * 2 && large.h == small.h * 2)
             var off: Float = 0
             for y in 0..<small.h {
