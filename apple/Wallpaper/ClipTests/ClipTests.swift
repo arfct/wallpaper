@@ -1,13 +1,13 @@
 import XCTest
 
 final class ClipTests: XCTestCase {
-    private static let link = "https://wallpaper.fyi/edit#gradient_0.80000_0.15500_62.000_texture_"
+    private static let link = "https://wallpaper.fyi/edit?colors=0.8-0.155-62&texture="
 
     /// A link's wallpaper is shown, and the same link later doesn't undo what was made since; another does.
     @MainActor func testALinkOpensItsWallpaper() {
         // Never opened before, so the clip hasn't kept it.
         let depth = Int.random(in: 100...899)
-        let app = open("damask_0.\(depth)_1.000_reflect_0.500")
+        let app = open("damask&depth=0.\(depth)&lighting=0.5")
         XCTAssertEqual(app.buttons["Texture"].value as? String, "On")
         XCTAssertEqual(app.buttons["Lighting"].value as? String, "On")
         sleep(2)
@@ -17,10 +17,10 @@ final class ClipTests: XCTestCase {
         XCTAssertEqual(app.buttons["Texture"].value as? String, "Off")
         sleep(1)
 
-        let again = open("damask_0.\(depth)_1.000_reflect_0.500")
+        let again = open("damask&depth=0.\(depth)&lighting=0.5")
         XCTAssertEqual(again.buttons["Texture"].value as? String, "Off")
 
-        let another = open("linen_0.\(depth)_1.000")
+        let another = open("linen&depth=0.\(depth)")
         XCTAssertEqual(another.buttons["Texture"].value as? String, "On")
         XCTAssertEqual(another.buttons["Lighting"].value as? String, "Off")
         another.buttons["Texture"].tap()
@@ -29,7 +29,7 @@ final class ClipTests: XCTestCase {
 
     /// The clip shares the picture and offers the full app for what it can't do.
     @MainActor func testItSharesAndOffersTheApp() {
-        let app = open("reeded_0.600_1.000")
+        let app = open("reeded")
         XCTAssertFalse(app.buttons["Save to Photos"].exists)
         XCTAssertFalse(app.buttons["More"].exists)
         app.buttons["Share"].tap()
@@ -48,7 +48,7 @@ final class ClipTests: XCTestCase {
 
     /// The system's picker gives the clip a photo.
     @MainActor func testAPhotoIsChosen() {
-        let app = open("reeded_0.610_1.000")
+        let app = open("reeded&depth=0.61")
         app.buttons["Image"].tap()
         app.buttons["Choose Photo…"].tap()
         sleep(4)

@@ -27,7 +27,7 @@ public struct WallpaperLink: Equatable, Sendable {
     private static let plain = [ColorWallpaper.Oklch(0.8, 0.155, 62), .init(0.66, 0.235, 12), .init(0.4, 0.135, 300)]
 
     /// The link, which the site and the apps open.
-    public var url: URL { URL(string: "\(Self.site)#\(parameters)")! }
+    public var url: URL { URL(string: "\(Self.site)?\(parameters)")! }
 
     var parameters: String {
         var parts: [String] = []
@@ -60,14 +60,14 @@ public struct WallpaperLink: Equatable, Sendable {
         return parts.joined(separator: "&")
     }
 
-    /// The wallpaper in `address`, or nil: after its #, or its ? where someone put it there. An older link has the line the apps keep after its #.
+    /// The wallpaper in `address`, or nil: after its ?, or after the # of an older link, which goes first. The oldest have the line the apps keep there.
     public init?(_ address: String) {
         let halves = address.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
-        let text = halves.count > 1 ? halves[1] : ""
-        // Some apps send a link on with all of that part escaped.
-        let plain = text.removingPercentEncoding ?? ""
+        let old = halves.count > 1 ? halves[1] : ""
         let query = halves[0].firstIndex(of: "?").map { String(halves[0][halves[0].index(after: $0)...]) } ?? ""
-        guard let link = Self.read(text) ?? Self.read(plain) ?? Self.readOld(plain) ?? Self.read(query) else { return nil }
+        // Some apps send a link on with all of that part escaped.
+        func either(_ text: String) -> WallpaperLink? { Self.read(text) ?? Self.read(text.removingPercentEncoding ?? "") }
+        guard let link = either(old) ?? Self.readOld(old.removingPercentEncoding ?? "") ?? either(query) else { return nil }
         self = link
     }
 

@@ -25,7 +25,8 @@ struct WallpaperLinkTests {
         return try! JSONDecoder().decode(Links.self, from: Data(contentsOf: root.appendingPathComponent("web/test/links.json")))
     }()
 
-    private func open(_ parameters: String) -> WallpaperLink? { WallpaperLink("\(WallpaperLink.site)#\(parameters)") }
+    private func open(_ parameters: String) -> WallpaperLink? { WallpaperLink("\(WallpaperLink.site)?\(parameters)") }
+    private func openOld(_ parameters: String) -> WallpaperLink? { WallpaperLink("\(WallpaperLink.site)#\(parameters)") }
     private func escaped(_ text: String) -> String { text.addingPercentEncoding(withAllowedCharacters: .alphanumerics)! }
 
     @Test func readsAndWritesWhatTheWebDoes() throws {
@@ -39,7 +40,8 @@ struct WallpaperLinkTests {
             #expect(link.parameters == item.written)
             #expect(WallpaperLink(link.url.absoluteString) == link)
             #expect(open(escaped(item.link)) == link)
-            #expect(WallpaperLink("\(WallpaperLink.site)?\(item.link)") == link)
+            #expect(openOld(item.link) == link)
+            #expect(openOld(escaped(item.link)) == link)
         }
     }
 
@@ -49,13 +51,16 @@ struct WallpaperLinkTests {
     }
 
     @Test func whatIsNoWallpaperIsRefused() {
-        for link in Self.links.refused + ["%", "hello", "light=0.1,0.2"] { #expect(open(link) == nil, "\(link)") }
+        for link in Self.links.refused + ["%", "hello", "light=0.1,0.2"] {
+            #expect(open(link) == nil, "\(link)")
+            #expect(openOld(link) == nil, "\(link)")
+        }
     }
 
     @Test func anOlderLinkStillOpens() {
         for old in Self.links.old {
-            #expect(open(old.hash)?.parameters == old.written)
-            #expect(open(escaped(old.hash))?.parameters == old.written)
+            #expect(openOld(old.hash)?.parameters == old.written)
+            #expect(openOld(escaped(old.hash))?.parameters == old.written)
         }
     }
 }

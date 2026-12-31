@@ -39,7 +39,7 @@ The simulator draws every photo wallpaper black, so look at a set wallpaper on a
 
 ## App Clip
 
-`WallpaperClip` (`com.artifact.wallpaper.clip`) is the iPhone and iPad app's own code compiled with `APPCLIP`, for making a wallpaper without installing the app. A `https://wallpaper.fyi/edit#…` link opens it with the link's wallpaper (`Phone/OpenedLink.swift`). Once the app is installed the same link opens the app, which asks before it replaces the wallpaper there.
+`WallpaperClip` (`com.artifact.wallpaper.clip`) is the iPhone and iPad app's own code compiled with `APPCLIP`, for making a wallpaper without installing the app. A `https://wallpaper.fyi/edit?…` link opens it with the link's wallpaper (`Phone/OpenedLink.swift`). Once the app is installed the same link opens the app, which asks before it replaces the wallpaper there.
 
 - **What it leaves out.** App Intents and PhotoKit do nothing in a clip, so it can't run the shortcut or save to Photos. Set Wallpaper offers the full app instead, and Share gives the picture to the share sheet, which has no Save Image. The system's photo picker still works, because it runs outside the clip.
 - **The wallpaper goes to the app.** The clip keeps it in the app group `group.com.artifact.wallpaper`. The app takes it the first time it opens without a wallpaper of its own, and clears the clip's.

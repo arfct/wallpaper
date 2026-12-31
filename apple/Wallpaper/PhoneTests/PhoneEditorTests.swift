@@ -495,7 +495,7 @@ final class PhoneEditorTests: XCTestCase {
     /// A link's wallpaper takes the place of this one once the person says so, and its image comes from the web. Needs the network.
     @MainActor func testALinkOpensWithItsImage() {
         let app = XCUIApplication()
-        app.launchEnvironment["_XCAppClipURL"] = "https://wallpaper.fyi/edit#colors=0.8-0.155-62,0.4-0.135-300&texture=linen&image=https://www.gstatic.com/webp/gallery/1.jpg&blend=darken&zoom=1.5"
+        app.launchEnvironment["_XCAppClipURL"] = "https://wallpaper.fyi/edit?colors=0.8-0.155-62,0.4-0.135-300&texture=linen&image=https://www.gstatic.com/webp/gallery/1.jpg&blend=darken&zoom=1.5"
         app.launch()
         XCTAssert(app.alerts.buttons["Replace"].waitForExistence(timeout: 10))
         shoot("1 asked")
