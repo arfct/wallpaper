@@ -5,6 +5,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { type Area, blows, SHEETS } from '../src/core/scatter';
+import { drawTile } from '../src/core/surface';
 
 type Kind = keyof typeof SHEETS;
 interface Golden {
@@ -73,4 +74,14 @@ test('no two blows are nearer than the least, across cells too', () => {
   });
   expect(all.length).toBeGreaterThan(1000);
   expect(least).toBeGreaterThan(19.5);
+});
+
+test.each(KINDS)('%s drawn in bands is the whole', (kind) => {
+  for (const scale of [1.5, 2.625]) {
+    const shape = { kind, w: 61, h: 83, scale };
+    const bands = [0, 20, 41, 83].flatMap((from, i, all) =>
+      i < 3 ? [...drawTile(shape, from, all[i + 1]).values] : [],
+    );
+    expect(bands).toEqual([...drawTile(shape).values]);
+  }
 });

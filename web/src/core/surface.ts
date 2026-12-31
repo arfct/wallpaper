@@ -27,16 +27,17 @@ type Surface = (y: number) => Row;
 /** The pixels a point that every surface is drawn at, at least; a smaller picture is their mean. */
 const LEAST = 2.5;
 
-/** Draws a texture's surface: one tile that wraps, or as much as shows of one that never repeats, the middle of the screen in its middle. */
-export function drawTile({ kind, w, h, scale }: Shape): Tile {
+/** Draws a texture's surface: one tile that wraps, or as much as shows of one that never repeats, the middle of the screen in its middle. Of one that never repeats it can draw only the rows `from` up to `to`. */
+export function drawTile({ kind, w, h, scale }: Shape, from = 0, to = h): Tile {
   const { across, down, slope } = KINDS[kind];
   if (isSheet(kind)) {
     const k = Math.max(Math.ceil(LEAST / scale), 1);
-    const [left, top] = [-Math.floor(w / 2) * k, -Math.floor(h / 2) * k];
+    const [left, top] = [-Math.floor(w / 2) * k, (from - Math.floor(h / 2)) * k];
+    const rows = to - from;
     // A pixel more all round, for the slopes at its edges.
-    const area = { left: left - 1, top: top - 1, w: w * k + 2, h: h * k + 2, scale: scale * k };
+    const area = { left: left - 1, top: top - 1, w: w * k + 2, h: rows * k + 2, scale: scale * k };
     const draw = SHEETS[kind](area);
-    return normals(w, h, k, [scale * k, scale * k], slope, (y) => draw(top + y), 1);
+    return normals(w, rows, k, [scale * k, scale * k], slope, (y) => draw(top + y), 1);
   }
   const k = Math.max(Math.ceil((LEAST * across) / w), 1);
   const fh = h * k;

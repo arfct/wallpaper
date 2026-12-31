@@ -231,7 +231,7 @@ const STROKES = 46;
 
 /** Trowelled plaster: broad overlapping strokes, each a plane with a lip, over fine grit. */
 export function plaster(area: Area): Sheet {
-  const { w, scale } = area;
+  const { left, w, scale } = area;
   // The furthest a stroke reaches: its half length and half width at a slant, its bend and the warp.
   const strokes = over(area, STROKES, 110, (i, j) =>
     Array.from({ length: 4 }, (_, n) => {
@@ -268,6 +268,7 @@ export function plaster(area: Area): Sheet {
     const row = blank(w);
     const [groundRow, sheenRow, across, along] = [ground(y), sheen(y), warpX(y), warpY(y)];
     const [gritRow, dustRow] = [grit(y), dust(y)];
+    const { height } = row;
     for (let x = 0; x < w; x++) {
       row.height[x] = 0.42 * groundRow[x];
       row.sheen[x] = 0.07 * sheenRow[x];
@@ -286,19 +287,26 @@ export function plaster(area: Area): Sheet {
       ];
       const least = Math.max(-s.reachX, Math.min(side[0], side[1]), Math.min(ends[0], ends[1]));
       const most = Math.min(s.reachX, Math.max(side[0], side[1]), Math.max(ends[0], ends[1]));
-      near(s.x, least, most, area, (i, right) => {
+      // A loop of its own, not `near`: most of the drawing time is here.
+      const { x: middle, cosine, sine, long, wide, bend, base } = s;
+      const from = Math.max(Math.ceil((middle + least) * scale - 0.5), left);
+      const to = Math.min(Math.floor((middle + most) * scale - 0.5), left + w - 1);
+      for (let n = from; n <= to; n++) {
+        const i = n - left;
+        const right = (n + 0.5) / scale - middle;
         const dx = right + 3.6 * across[i];
-        const dy = down + right * right * s.bend + 3.6 * along[i];
-        const v = (dy * s.cosine - dx * s.sine) / s.wide;
-        if (Math.abs(v) >= 1) return;
-        const u = (dx * s.cosine + dy * s.sine) / s.long;
-        if (Math.abs(u) >= 1) return;
+        const dy = down + right * right * bend + 3.6 * along[i];
+        const v = (dy * cosine - dx * sine) / wide;
+        if (v >= 1 || v <= -1) continue;
+        const u = (dx * cosine + dy * sine) / long;
+        if (u >= 1 || u <= -1) continue;
         const away = u * u * Math.sqrt(Math.abs(u)) + v * v * Math.sqrt(Math.abs(v));
-        if (away >= 1) return;
+        if (away >= 1) continue;
         const inside = smooth(1 - Math.sqrt(away), 0, 0.45);
-        const blade = s.base + 0.78 * v + 0.31 * u + 0.26 * smooth(v, 0.4, 1);
-        row.height[i] += (blade - row.height[i]) * inside * 0.72;
-      });
+        const lip = v > 0.4 ? 0.26 * smooth(v, 0.4, 1) : 0;
+        const blade = base + 0.78 * v + 0.31 * u + lip;
+        height[i] += (blade - height[i]) * inside * 0.72;
+      }
     }
     for (let x = 0; x < w; x++) row.height[x] += 0.055 * gritRow[x] + 0.03 * dustRow[x];
     return row;

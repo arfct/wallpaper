@@ -298,33 +298,54 @@ export async function photoFrom(bitmap: ImageBitmap): Promise<Photo> {
   return { small, w, h, px: cover(bitmap, w, h) };
 }
 
-/** One tile asked for at a time, and only the latest of those asked for since. */
+/** The most workers that draw one texture between them. */
+const HANDS = 8;
+
+/** One tile asked for at a time, and only the latest of those asked for since. One that never repeats is drawn in bands, each by a worker. */
 class Tiles {
-  private worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+  private workers: Worker[] = [];
   private asked = '';
-  private busy = false;
+  /** The bands still to come. */
+  private left = 0;
+  private bytes = new Uint8Array();
   private next?: Shape;
 
-  constructor(private made: (tile: TileBytes) => void) {
-    this.worker.onmessage = ({ data }: MessageEvent<TileBytes>) => {
-      this.busy = false;
-      this.made(data);
-      if (this.next) this.send(this.next);
-    };
-  }
+  constructor(private made: (shape: Shape, bytes: Uint8Array<ArrayBuffer>) => void) {}
 
   ask(shape: Shape, again = false) {
     const key = keyOf(shape);
     if (key === this.asked && !again) return;
     this.asked = key;
-    if (this.busy) this.next = shape;
+    if (this.left) this.next = shape;
     else this.send(shape);
   }
 
   private send(shape: Shape) {
     this.next = undefined;
-    this.busy = true;
-    this.worker.postMessage({ shape } satisfies Job);
+    const { w, h } = shape;
+    // One is left for the page.
+    const hands = Math.min(Math.max(navigator.hardwareConcurrency - 1, 1), HANDS, h);
+    const bands = isSheet(shape.kind) ? hands : 1;
+    this.bytes = new Uint8Array(w * h * 4);
+    this.left = bands;
+    for (let i = 0; i < bands; i++) {
+      const [from, to] = [i, i + 1].map((n) => Math.floor((n * h) / bands));
+      this.workers[i] ??= this.hire();
+      this.workers[i].postMessage({ shape, from, to } satisfies Job);
+    }
+  }
+
+  private hire(): Worker {
+    const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = ({ data: { shape, from, bytes } }: MessageEvent<TileBytes>) => {
+      this.bytes.set(bytes, from * shape.w * 4);
+      this.left--;
+      if (this.left) return;
+      this.made(shape, this.bytes);
+      this.bytes = new Uint8Array();
+      if (this.next) this.send(this.next);
+    };
+    return worker;
   }
 }
 
@@ -369,7 +390,7 @@ export class Renderer {
     }) as WebGL2RenderingContext | null;
     if (!gl) throw new Error('no WebGL 2');
     this.gl = gl;
-    this.tiles = new Tiles(({ shape, bytes }) => {
+    this.tiles = new Tiles((shape, bytes) => {
       const { w, h } = shape;
       this.bind('tile');
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes);

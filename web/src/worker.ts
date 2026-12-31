@@ -3,16 +3,19 @@ import { render, type Spec } from './core/color';
 import { needs } from './core/curve';
 import type { PhotoPlace } from './core/place';
 import { png } from './core/png';
-import { behind, type Shape, shine, tile } from './core/texture';
+import { drawTile } from './core/surface';
+import { behind, type Shape, shine } from './core/texture';
 import { applyWash } from './core/wash';
 import { cover } from './pixels';
 
 export type Job =
-  { shape: Shape } | { spec: Spec; w: number; h: number; photo?: Blob; place?: PhotoPlace };
+  | { shape: Shape; from: number; to: number }
+  | { spec: Spec; w: number; h: number; photo?: Blob; place?: PhotoPlace };
 
-/** A tile's values as red, green and blue from 1 to 255, 128 the middle. */
+/** The rows of a tile from `from` down, their values as red, green and blue from 1 to 255, 128 the middle. */
 export interface TileBytes {
   shape: Shape;
+  from: number;
   bytes: Uint8Array<ArrayBuffer>;
 }
 
@@ -33,11 +36,12 @@ addEventListener('message', async ({ data }: MessageEvent<Job>) => {
     draw(data).then(postMessage, (error) => postMessage({ failed: String(error) }));
     return;
   }
-  const { w, h, values } = tile(data.shape);
+  const { shape, from, to } = data;
+  const { w, h, values } = drawTile(shape, from, to);
   const bytes = new Uint8Array(w * h * 4);
   for (let i = 0; i < w * h; i++) {
     for (let k = 0; k < 3; k++) bytes[i * 4 + k] = Math.round(128 + 127 * values[i * 3 + k]);
     bytes[i * 4 + 3] = 255;
   }
-  postMessage({ shape: data.shape, bytes } satisfies TileBytes, { transfer: [bytes.buffer] });
+  postMessage({ shape, from, bytes } satisfies TileBytes, { transfer: [bytes.buffer] });
 });
