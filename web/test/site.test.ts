@@ -47,14 +47,24 @@ test('/edit is the page, and /edit/ goes to it', async () => {
   expect(slash.headers.get('Location')).toBe('https://wallpaper.fyi/edit');
 });
 
-test('Apple is told which App Clip opens the links', async () => {
+test('Apple is told which app and App Clip open the links', async () => {
   const response = await answer(
     404,
     'https://wallpaper.fyi/.well-known/apple-app-site-association',
   );
   expect(response.status).toBe(200);
   expect(response.headers.get('Content-Type')).toContain('application/json');
-  expect(await response.json()).toEqual({
-    appclips: { apps: ['TVA9Z8LD95.com.artifact.wallpaper.clip'] },
-  });
+  const { applinks, appclips } = (await response.json()) as {
+    applinks: { details: { appIDs: string[] }[] };
+    appclips: { apps: string[] };
+  };
+  expect(appclips.apps).toEqual(['TVA9Z8LD95.com.artifact.wallpaper.clip']);
+  expect(applinks.details[0].appIDs).toEqual(['TVA9Z8LD95.com.artifact.wallpaper']);
+});
+
+test('Android is told which app opens the links', async () => {
+  const response = await answer(404, 'https://wallpaper.fyi/.well-known/assetlinks.json');
+  expect(response.headers.get('Content-Type')).toContain('application/json');
+  const [{ target }] = (await response.json()) as { target: { package_name: string } }[];
+  expect(target.package_name).toBe('com.artifact.wallpaper');
 });

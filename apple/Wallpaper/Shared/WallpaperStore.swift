@@ -37,6 +37,8 @@ enum WallpaperStore {
     struct Kept {
         var spec = ColorWallpaper.Spec(first: .init(0.74, 0.15, 250), gradient: true, second: .init(0.42, 0.14, 310))
         var photo: Data?
+        /// The photo's address, if it came from the web.
+        var source: String?
         var place = WallpaperPicture.Place()
         var motion = Motion.drift
         /// Seconds the motion takes to come round.
@@ -70,6 +72,8 @@ enum WallpaperStore {
         var light: [Double]?
         /// The photo's `Place`: x, y and zoom. Missing for the middle, whole.
         var place: [Double]?
+        /// The photo's address, if it came from the web.
+        var source: String?
     }
 
     static let secondsRange = 10.0...180.0
@@ -117,6 +121,7 @@ enum WallpaperStore {
         kept.dark = Dark(kept: file.dark)
         if let at = file.light, at.count == 2 { kept.spec.light = SIMD2(at[0], at[1]).clamped(lowerBound: SIMD2(), upperBound: SIMD2(repeating: 1)) }
         if let at = file.place, at.count == 3 { kept.place = .init(x: at[0], y: at[1], zoom: at[2]) }
+        kept.source = file.source
         if spec.wash != nil { kept.photo = try? Data(contentsOf: folder.appendingPathComponent("photo")) }
         return kept
     }
@@ -129,7 +134,8 @@ enum WallpaperStore {
         if photoChanged, let data = kept.photo { try data.write(to: photo, options: .atomic) }
         let (light, place) = (kept.spec.light, kept.place)
         let file = File(colors: ColorWallpaper.write(kept.spec), motion: kept.motion, seconds: kept.seconds, dark: kept.dark.kept,
-                        light: light.map { [$0.x, $0.y] }, place: kept.photo == nil || place == .init() ? nil : [place.x, place.y, place.zoom])
+                        light: light.map { [$0.x, $0.y] }, place: kept.photo == nil || place == .init() ? nil : [place.x, place.y, place.zoom],
+                        source: kept.photo == nil ? nil : kept.source)
         try JSONEncoder().encode(file).write(to: folder.appendingPathComponent("settings.json"), options: .atomic)
         if kept.photo == nil { try? FileManager.default.removeItem(at: photo) }
         announce()

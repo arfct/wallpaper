@@ -22,6 +22,8 @@ final class WallpaperEditorModel {
     /// The color as the field holds it, kept beside the color so black and the grays remember their hue.
     private(set) var pick: ColorWallpaper.Pick
     private(set) var photo: Data?
+    /// The photo's address, if it came from the web. A link can have only that.
+    private(set) var source: String?
     /// The photo at the most pixels the preview needs.
     private(set) var small: CGImage?
     private(set) var wash: PhotoWash.Wash
@@ -48,6 +50,7 @@ final class WallpaperEditorModel {
         seconds = kept.seconds
         chosenDark = kept.dark
         photoPlace = kept.place
+        source = kept.source
         let kept = (wash: spec.wash, photo: kept.photo)
         spec.wash = nil
         self.spec = spec
@@ -136,7 +139,15 @@ final class WallpaperEditorModel {
         return look
     }
 
-    var kept: WallpaperStore.Kept { .init(spec: look, photo: photo, place: photoPlace, motion: motion, seconds: seconds, dark: dark) }
+    var kept: WallpaperStore.Kept { .init(spec: look, photo: photo, source: source, place: photoPlace, motion: motion, seconds: seconds, dark: dark) }
+
+    /// The light side as a link. A photo from this device can't be in one.
+    var link: WallpaperLink {
+        guard photo != nil, let source else { return WallpaperLink(spec: lightSpec) }
+        return WallpaperLink(spec: look, image: source, place: .init(x: photoPlace.x, y: photoPlace.y, zoom: photoPlace.zoom))
+    }
+
+    var leavesPhotoOut: Bool { photo != nil && source == nil }
 
     /// The side being edited, as it is drawn.
     var shown: WallpaperStore.Kept { kept.shown(dark: side == .dark) }
@@ -417,10 +428,21 @@ final class WallpaperEditorModel {
     /// Puts a photo chosen here behind the texture, if there is one, in another photo's place: it starts as Duotone, whole, with the lighter color on top.
     func load(_ data: Data) {
         guard show(data) else { return }
+        source = nil
         lightTop()
         strengths = [:]
         photoPlace = .init()
         wash = PhotoWash.Wash(.duotone, amount: 1)
+    }
+
+    /// Puts a link's image behind its colors, as the link has it.
+    func load(_ data: Data, from link: WallpaperLink) {
+        guard let washed = link.spec.wash, show(data) else { return }
+        source = link.image
+        strengths = [:]
+        photoPlace = .init(x: link.place.x, y: link.place.y, zoom: link.place.zoom)
+        // No blend isn't offered, and one of no strength looks the same.
+        wash = washed.blend == .none ? .init(.tint, amount: 0, saturation: washed.saturation, blur: washed.blur) : washed
     }
 
     @discardableResult
@@ -441,6 +463,7 @@ final class WallpaperEditorModel {
     private func removePhoto() {
         changePhoto {
             photo = nil
+            source = nil
             small = nil
         }
         photoVersion += 1

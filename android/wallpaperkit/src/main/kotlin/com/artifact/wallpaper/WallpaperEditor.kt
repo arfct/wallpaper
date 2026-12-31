@@ -6,12 +6,14 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import com.artifact.wallpaper.core.ColorWallpaper
 import com.artifact.wallpaper.core.PhotoPlace
+import com.artifact.wallpaper.core.WallpaperLink
 
 /**
  * Where a photo for the wallpaper can come from, in the order the sheet's
@@ -79,6 +81,10 @@ class WallpaperEditor(private val context: Context) {
     /** Whether [photo] was picked on the sheet, so Apply keeps it. */
     private var photoNew = false
 
+    /** [photo]'s address, if it came from the web. A link can have only that. */
+    internal var source by mutableStateOf<String?>(null)
+        private set
+
     /** Opens a place to pick a photo from; [WallpaperPhotoPicker] sets it while its activity is there. */
     var picker: ((WallpaperSource) -> Unit)? = null
 
@@ -88,6 +94,7 @@ class WallpaperEditor(private val context: Context) {
         photoMode = kept
         photo = null; photoNew = false
         place = if (kept) OwnWallpaper.place(context) else PhotoPlace()
+        source = if (kept) OwnWallpaper.source(context) else null
         start = spec ?: OwnWallpaper.look(context) ?: ColorWallpaper.Spec(ColorWallpaper.parse(ColorWallpaper.SWATCHES[0])!!, gradient = true)
         model = EditorModel(this, start!!)
         if (kept) {
@@ -100,14 +107,32 @@ class WallpaperEditor(private val context: Context) {
         log { "sheet photo=$kept" }
     }
 
+    /** Opens the editor on a link's wallpaper. Its image comes after its colors; as with any other look, Apply keeps it. */
+    fun open(link: WallpaperLink) {
+        open(link.spec.copy(wash = null))
+        val (address, wash) = (link.image ?: return) to (link.spec.wash ?: return)
+        val opened = model
+        val before = picks
+        Thread {
+            val read = WebImage.read(address)
+            main.post {
+                // Closed, or another was chosen since.
+                if (model !== opened || picks != before) return@post
+                if (read == null) { Toast.makeText(context, "The image couldn't be loaded from its address.", Toast.LENGTH_LONG).show(); return@post }
+                photo = read; photoNew = true; photoMode = true; place = link.place; source = address; picks++
+                opened?.photoLinked(wash)
+            }
+        }.start()
+    }
+
     /** Opens [source] for a photo for the sheet. */
     fun pick(source: WallpaperSource) { picker?.invoke(source) }
 
     /** Takes the photo off the sheet: it is back on a color, with the texture and curve it has, and Apply keeps that in the photo's place. */
-    fun removePhoto() { photo = null; photoNew = false; photoMode = false; place = PhotoPlace() }
+    fun removePhoto() { photo = null; photoNew = false; photoMode = false; place = PhotoPlace(); source = null }
 
     /** Closes the sheet and lets its photo go. */
-    fun close() { start = null; photo = null; overlay = null; photoNew = false; model = null }
+    fun close() { start = null; photo = null; overlay = null; photoNew = false; source = null; model = null }
 
     /**
      * Keeps the sheet's look: [spec] as the color, or with [onPhoto] the
@@ -119,9 +144,10 @@ class WallpaperEditor(private val context: Context) {
         if (!onPhoto) { keepColor(spec.copy(wash = null)); return }
         val picked = photo.takeIf { photoNew }
         val place = place
+        val source = source
         keeping = true
         Thread {
-            val kept = OwnWallpaper.savePicture(context, picked, spec, place)
+            val kept = OwnWallpaper.savePicture(context, picked, spec, place, source)
             main.post { keeping = false; close() }
             finish(kept, "photo new=${picked != null} wash=${spec.wash?.let { ColorWallpaper.write(spec) } ?: "none"}")
         }.start()
@@ -146,7 +172,7 @@ class WallpaperEditor(private val context: Context) {
             Thread {
                 val read = OwnWallpaper.read(context, uri)
                 log { "sheet photo ${read?.let { "${it.width}x${it.height}" } ?: "not read"}" }
-                if (read != null) main.post { if (start != null) { photo = read; photoNew = true; photoMode = true; place = PhotoPlace(); picks++; model?.photoPicked() } }
+                if (read != null) main.post { if (start != null) { photo = read; photoNew = true; photoMode = true; place = PhotoPlace(); source = null; picks++; model?.photoPicked() } }
             }.start()
             return
         }

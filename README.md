@@ -35,7 +35,31 @@ Styles are Tailwind, in `index.html` and `src/style.css`. `src/squircle.css` is 
 
 `/` shows a wallpaper over the whole window, with links to the apps and buttons to download or shuffle it, and goes through palettes and textures at random (`sequence.ts`). Edit takes the one that is showing to `/edit`, which is the editor: the same page, answered at both by `site.ts`. A wallpaper in the address of `/` stays as it is, and so does one made in the editor when Back returns there.
 
-The page's address holds the colors and texture as the line the apps keep, with underscores for spaces. If the light was moved, `&light=x,y` follows it, and it isn't on the line because an older app refuses a line with a word it doesn't know. A photo and its place aren't in the address.
+### Links
+
+A wallpaper is a link's parameters: `https://wallpaper.fyi/edit#colors=0.8-0.155-62,0.4-0.135-300&texture=linen`. The page writes one in its address, and the page, the iPhone and iPad app, its App Clip and the Android app all open it. `WallpaperLink` in both kits is a port of `web/src/core/link.ts`, and `web/test/links.json` holds the three to the same links.
+
+| Parameter | Value | When it is left out |
+| --- | --- | --- |
+| `colors` | One to three, top to bottom, with commas between. Each is OKLCH as `lightness-chroma-hue`, such as `0.8-0.155-62`, or six hex digits of sRGB, such as `ff8800`. One color makes an automatic gradient. | Needed, unless there is an `image` |
+| `type` | `solid` for the first color alone | A gradient |
+| `middle` | How far down the middle of three colors is, 0.25 to 0.75 | 0.5 |
+| `texture` | A texture's key in `texture.ts`, such as `linen` or `damask` | None |
+| `depth`, `size` | The texture's, 0 to 1 and 0.5 to 2 | 0.6 and 1 |
+| `bend` | -1 to 1 | Flat, or 0.5 with an `axis` |
+| `axis` | `vertical`, `horizontal`, `spherical` or `pillow` | `vertical` |
+| `lighting` | 0 to 1 | None |
+| `light` | Where the light is, `x,y`, each 0 to 1 | The gradient places it |
+| `image` | An image's `https` address, percent-encoded | None |
+| `blend` | `recolor`, `darken`, `lighten`, `soft`, `bold`, `tint`, `fade`, `soft-overlay` or `none` | `recolor`, or `none` without `colors` |
+| `strength`, `saturation`, `blur` | The image's: 0 to 1, 0 to 2 and 0 to 2 | The blend's own, 1 and 1 |
+| `position`, `zoom` | The place on the image at the middle of the picture, `x,y`, and 1 to 3 | `0.5,0.5` and 1 |
+
+A number outside its range is brought into it, and a value that can't be read is as if it weren't there. The defaults can't change, since links leave them out.
+
+The parameters go after the #, which a browser doesn't send to the server. They are read after a ? too, for a link written by hand. A link from before them, with the line the apps keep after its #, still opens.
+
+A photo from the device isn't in a link. An image from the web is, by its address. The page asks the image's own site for it, and where that site doesn't let a page read it, `/image?url=…` fetches it (`web/src/image.ts`), only for the site's own pages, only from public `https` names and up to 25 MB. The apps ask the image's site themselves.
 
 The "Deploy web" workflow, run by hand from `main`, publishes to the Cloudflare Worker `wallpaper-fyi`.
 

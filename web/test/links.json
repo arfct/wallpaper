@@ -1,0 +1,134 @@
+{
+  "cases": [
+    {
+      "link": "colors=0.8-0.155-62,0.4-0.135-300",
+      "line": "gradient 0.80000 0.15500 62.000 0.40000 0.13500 300.000",
+      "written": "colors=0.8-0.155-62,0.4-0.135-300"
+    },
+    {
+      "link": "colors=0.8-0.155-62",
+      "line": "gradient 0.80000 0.15500 62.000",
+      "written": "colors=0.8-0.155-62"
+    },
+    {
+      "link": "type=solid&colors=0.8-0.155-62",
+      "line": "solid 0.80000 0.15500 62.000",
+      "written": "type=solid&colors=0.8-0.155-62"
+    },
+    {
+      "link": "colors=0.8-0.155-62,0.66-0.235-12,0.4-0.135-300&middle=0.4",
+      "line": "gradient 0.80000 0.15500 62.000 0.40000 0.13500 300.000 mid 0.66000 0.23500 12.000 0.400",
+      "written": "colors=0.8-0.155-62,0.66-0.235-12,0.4-0.135-300&middle=0.4"
+    },
+    {
+      "link": "colors=0.8-0.155-62,0.66-0.235-12,0.4-0.135-300",
+      "line": "gradient 0.80000 0.15500 62.000 0.40000 0.13500 300.000 mid 0.66000 0.23500 12.000 0.500",
+      "written": "colors=0.8-0.155-62,0.66-0.235-12,0.4-0.135-300"
+    },
+    {
+      "link": "colors=0.8-0.155-62,0.4-0.135-300&texture=linen",
+      "line": "gradient 0.80000 0.15500 62.000 0.40000 0.13500 300.000 texture linen 0.600 1.000",
+      "written": "colors=0.8-0.155-62,0.4-0.135-300&texture=linen"
+    },
+    {
+      "link": "colors=0.8-0.155-62,0.4-0.135-300&texture=damask&depth=0.25&size=1.5&bend=-0.5&axis=pillow&lighting=0.5&light=0.25,0.8",
+      "line": "gradient 0.80000 0.15500 62.000 0.40000 0.13500 300.000 texture damask 0.250 1.500 curve pillow -0.500 reflect 0.500",
+      "written": "colors=0.8-0.155-62,0.4-0.135-300&texture=damask&depth=0.25&size=1.5&bend=-0.5&axis=pillow&lighting=0.5&light=0.25,0.8",
+      "light": [0.25, 0.8]
+    },
+    {
+      "link": "colors=0.8-0.155-62,0.4-0.135-300&axis=horizontal",
+      "line": "gradient 0.80000 0.15500 62.000 0.40000 0.13500 300.000 curve horizontal 0.500",
+      "written": "colors=0.8-0.155-62,0.4-0.135-300&bend=0.5&axis=horizontal"
+    },
+    {
+      "link": "colors=0.8-0.155-62,0.4-0.135-300&image=https://example.com/a/photo.jpg",
+      "line": "gradient 0.80000 0.15500 62.000 0.40000 0.13500 300.000 wash duotone 1.000",
+      "written": "colors=0.8-0.155-62,0.4-0.135-300&image=https://example.com/a/photo.jpg",
+      "image": "https://example.com/a/photo.jpg"
+    },
+    {
+      "link": "colors=0.8-0.155-62,0.4-0.135-300&texture=linen&image=https://example.com/a%3Fw%3D1%26h%3D2%2B3%28%27x%27%29&blend=soft-overlay&strength=0.7&saturation=0.5&blur=1.5&position=0.4,0.6&zoom=2",
+      "line": "gradient 0.80000 0.15500 62.000 0.40000 0.13500 300.000 texture linen 0.600 1.000 wash soft-light 0.700 0.500 1.500",
+      "written": "colors=0.8-0.155-62,0.4-0.135-300&texture=linen&image=https://example.com/a%3Fw%3D1%26h%3D2%2B3%28%27x%27%29&blend=soft-overlay&strength=0.7&saturation=0.5&blur=1.5&position=0.4,0.6&zoom=2",
+      "image": "https://example.com/a?w=1&h=2+3('x')",
+      "place": [0.4, 0.6, 2]
+    },
+    {
+      "link": "image=https://example.com/a/photo.jpg",
+      "line": "gradient 0.80000 0.15500 62.000 0.40000 0.13500 300.000 mid 0.66000 0.23500 12.000 0.500 wash none 0.000",
+      "written": "colors=0.8-0.155-62,0.66-0.235-12,0.4-0.135-300&image=https://example.com/a/photo.jpg&blend=none",
+      "image": "https://example.com/a/photo.jpg"
+    },
+    {
+      "link": "colors=0.8-0.155-62,0.4-0.135-300&image=https://example.com/a/photo.jpg&blend=fade",
+      "line": "gradient 0.80000 0.15500 62.000 0.40000 0.13500 300.000 wash tint 0.500",
+      "written": "colors=0.8-0.155-62,0.4-0.135-300&image=https://example.com/a/photo.jpg&blend=fade",
+      "image": "https://example.com/a/photo.jpg"
+    },
+    {
+      "link": "colors=0.8-0.155-62,0.4-0.135-300&image=https://example.com/a/photo.jpg&blend=tint&strength=0.25",
+      "line": "gradient 0.80000 0.15500 62.000 0.40000 0.13500 300.000 wash color 0.250",
+      "written": "colors=0.8-0.155-62,0.4-0.135-300&image=https://example.com/a/photo.jpg&blend=tint&strength=0.25",
+      "image": "https://example.com/a/photo.jpg"
+    },
+    {
+      "link": "colors=0.8-0.155-62,0.4-0.135-300&texture=linen&depth=4&size=0.1&lighting=7&light=-1,3",
+      "line": "gradient 0.80000 0.15500 62.000 0.40000 0.13500 300.000 texture linen 1.000 0.500 reflect 1.000",
+      "written": "colors=0.8-0.155-62,0.4-0.135-300&texture=linen&depth=1&size=0.5&lighting=1&light=0,1",
+      "light": [0, 1]
+    },
+    {
+      "link": "colors=0.8-0.155-62,0.4-0.135-300&texture=velvet&depth=x&bend=&lighting=0x1&light=1&utm_source=a&more",
+      "line": "gradient 0.80000 0.15500 62.000 0.40000 0.13500 300.000",
+      "written": "colors=0.8-0.155-62,0.4-0.135-300"
+    },
+    {
+      "link": "colors=0.8-0.155-62,0.4-0.135-300&texture=linen&texture=damask&depth=%zz",
+      "line": "gradient 0.80000 0.15500 62.000 0.40000 0.13500 300.000 texture linen 0.600 1.000",
+      "written": "colors=0.8-0.155-62,0.4-0.135-300&texture=linen"
+    },
+    {
+      "link": "colors=0.8-0.155-62,0.4-0.135-300&image=http://example.com/a.jpg",
+      "line": "gradient 0.80000 0.15500 62.000 0.40000 0.13500 300.000",
+      "written": "colors=0.8-0.155-62,0.4-0.135-300"
+    },
+    {
+      "link": "colors=0.8-0.155-62,0.4-0.135-300&image=https://me:secret@example.com/a.jpg",
+      "line": "gradient 0.80000 0.15500 62.000 0.40000 0.13500 300.000",
+      "written": "colors=0.8-0.155-62,0.4-0.135-300"
+    },
+    {
+      "link": "colors=0.8-0.155-62,0.4-0.135-300&blend=fade&zoom=2",
+      "line": "gradient 0.80000 0.15500 62.000 0.40000 0.13500 300.000",
+      "written": "colors=0.8-0.155-62,0.4-0.135-300"
+    },
+    {
+      "link": "type=solid&colors=0.8-0.155-62,0.4-0.135-300",
+      "line": "solid 0.80000 0.15500 62.000",
+      "written": "type=solid&colors=0.8-0.155-62"
+    }
+  ],
+  "hex": {
+    "link": "colors=ff8800,1e1e1e",
+    "colors": ["#ff8800", "#1e1e1e"]
+  },
+  "refused": [
+    "",
+    "colors=",
+    "colors=red",
+    "colors=0.8-0.155",
+    "colors=0.8-0.155-62-1",
+    "colors=0.8-0.155-62,",
+    "colors=0.8-0.155-62,0.8-0.155-62,0.8-0.155-62,0.8-0.155-62",
+    "texture=linen",
+    "image=file:///etc/hosts",
+    "image=https://"
+  ],
+  "old": [
+    {
+      "hash": "gradient_0.80000_0.15500_62.000_texture_damask_0.600_1.000_reflect_0.500&light=0.250,0.800",
+      "written": "colors=0.8-0.155-62&texture=damask&lighting=0.5&light=0.25,0.8"
+    }
+  ]
+}
