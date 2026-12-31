@@ -492,7 +492,6 @@ final class PhoneEditorTests: XCTestCase {
     private func across(_ value: String) -> Int { Int(value.prefix { $0.isNumber })! }
     @MainActor private func percent(_ slider: XCUIElement) -> Int { across(slider.value as! String) }
 
-    /// Opens the editor with nothing on the colors.
     /// A link's wallpaper takes the place of this one once the person says so, and its image comes from the web. Needs the network.
     @MainActor func testALinkOpensWithItsImage() {
         let app = XCUIApplication()
@@ -513,6 +512,7 @@ final class PhoneEditorTests: XCTestCase {
         shoot("4 share")
     }
 
+    /// Opens the editor with nothing on the colors.
     @MainActor private func start() -> XCUIApplication {
         let app = XCUIApplication()
         app.launch()
