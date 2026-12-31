@@ -80,8 +80,31 @@ enum WallpaperStore {
     private static let group = "TVA9Z8LD95.com.artifact.wallpaper"
     static var folder: URL? { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) }
     #else
+    /// Where the App Clip keeps its wallpaper, for the app to take once it is installed.
+    private static var clips: URL? { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.artifact.wallpaper")?.appending(path: "clip") }
+
+    #if APPCLIP
+    static var folder: URL? { clips }
+    #else
     /// The app's own: its Shortcuts action runs in the app's process.
     static var folder: URL? { URL.applicationSupportDirectory.appending(path: "wallpaper") }
+
+    /// Takes the wallpaper made in the App Clip, unless the app has one, and clears the clip's.
+    static func takeClips() {
+        let files = FileManager.default
+        guard let folder, let clips, files.fileExists(atPath: clips.path) else { return }
+        if !files.fileExists(atPath: folder.appending(path: "settings.json").path) {
+            do {
+                try files.createDirectory(at: folder, withIntermediateDirectories: true)
+                // The settings last: with them the app has a wallpaper, and takes no other.
+                for name in ["photo", "settings.json"] where files.fileExists(atPath: clips.appending(path: name).path) {
+                    try Data(contentsOf: clips.appending(path: name)).write(to: folder.appending(path: name), options: .atomic)
+                }
+            } catch { return }
+        }
+        try? files.removeItem(at: clips)
+    }
+    #endif
     #endif
 
     static func load() -> Kept {

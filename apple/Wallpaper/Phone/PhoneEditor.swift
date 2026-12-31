@@ -1,4 +1,8 @@
+#if APPCLIP
+import StoreKit
+#else
 import AboutKit
+#endif
 import OSLog
 import SwiftUI
 import WallpaperKit
@@ -20,9 +24,17 @@ struct PhoneEditor: View {
     @State private var display = Display()
     @State private var choosingFile = false
     @State private var choosingPhoto = false
+    #if APPCLIP
+    /// Whether the full app is offered.
+    @State private var offering = false
+    @State private var sharing: SharedPicture?
+    #else
     /// Whether the shortcut turned out not to be there, so is offered.
     @State private var missing = false
     @State private var about = false
+    /// The wallpaper in a link, until the person says whether it takes the place of theirs.
+    @State private var linked: ColorWallpaper.Spec?
+    #endif
     @State private var notice: String?
     @State private var working = false
     @Environment(\.displayScale) private var scale
@@ -68,6 +80,26 @@ struct PhoneEditor: View {
             }
             .picturePickers(file: $choosingFile, photo: $choosingPhoto, model: model)
             .onChange(of: model.photoVersion) { if model.has(.photo) { selected = .photo } }
+            .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+                if let url = activity.webpageURL { follow(url) }
+            }
+            .task { if let url = WallpaperLink.debug { follow(url) } }
+            #if APPCLIP
+            .appStoreOverlay(isPresented: $offering) { SKOverlay.AppClipConfiguration(position: .bottom) }
+            .sheet(item: $sharing) { picture in
+                ShareSheet(picture: picture) { shared in
+                    sharing = nil
+                    if shared { offering = true }
+                }
+                .presentationDetents([.medium, .large])
+            }
+            #else
+            .alert("Replace Your Wallpaper?", isPresented: Binding { linked != nil } set: { if !$0 { linked = nil } }, presenting: linked) { spec in
+                Button("Replace", role: .destructive) { open(spec) }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("The wallpaper in this link takes the place of the one you're editing.")
+            }
             .alert("Add the Apply Wallpaper Shortcut", isPresented: $missing) {
                 Button("Add Shortcut") { openURL(WallpaperShortcut.link) }
                 Button("Cancel", role: .cancel) {}
@@ -89,6 +121,7 @@ struct PhoneEditor: View {
                 case nil: break
                 }
             }
+            #endif
     }
 
     @ViewBuilder private func editor(_ layout: EditorLayout) -> some View {
@@ -121,9 +154,15 @@ struct PhoneEditor: View {
                 // The checkmark symbol says it is selected.
                 .accessibilityRemoveTraits(.isSelected)
                 .disabled(working)
+            #if APPCLIP
+            Button { share() } label: { RoundLabel(symbol: "square.and.arrow.up") }
+                .accessibilityLabel("Share")
+                .disabled(working)
+            #else
             Button { save() } label: { RoundLabel(symbol: "square.and.arrow.down") }
                 .accessibilityLabel("Save to Photos")
                 .disabled(working)
+            #endif
             if let next = other ? Screens.current(display.size) : Screens.other(display.size) {
                 Button {
                     other.toggle()
@@ -137,15 +176,55 @@ struct PhoneEditor: View {
                 if full { other = false }
             } label: { RoundLabel(symbol: full ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") }
                 .accessibilityLabel(full ? "Inset preview" : "Full screen preview")
+            #if !APPCLIP
             Menu {
                 Button("About", systemImage: "info.circle") { about = true }
             } label: { RoundLabel(symbol: "ellipsis") }
                 .accessibilityLabel("More")
+            #endif
         }
         .buttonStyle(.plain)
     }
 
     private func tell(_ text: String) { notice = text }
+
+    /// Opens a link's wallpaper with the editor over it.
+    private func open(_ spec: ColorWallpaper.Spec) {
+        model = WallpaperEditorModel(.init(spec: spec, motion: .still))
+        (open, selected) = (true, nil)
+        Task {
+            do { try await model.saveNow() } catch { model.problem = "The settings weren't saved. \(error.localizedDescription)" }
+        }
+    }
+
+    #if APPCLIP
+    private func follow(_ url: URL) {
+        if let spec = WallpaperLink.opening(url) { open(spec) }
+    }
+
+    /// Only the full app can set the wallpaper. It opens with this one.
+    private func set() {
+        Task {
+            do {
+                try await model.saveNow()
+                tell("Get the app to set this wallpaper or save it to Photos. It opens with the one you made here.")
+                offering = true
+            } catch { model.problem = "The settings weren't saved. \(error.localizedDescription)" }
+        }
+    }
+
+    private func share() {
+        working = true
+        Task {
+            defer { working = false }
+            do { sharing = try await SharedPicture.make(model.kept) } catch {
+                Self.log.error("share: \(error, privacy: .public)")
+                tell("The wallpaper wasn't drawn.")
+            }
+        }
+    }
+    #else
+    private func follow(_ url: URL) { linked = WallpaperLink.read(url) }
 
     /// Runs the shortcut, on what is chosen now.
     private func set() {
@@ -172,6 +251,7 @@ struct PhoneEditor: View {
             }
         }
     }
+    #endif
 }
 
 /// The wallpaper across `size`, cut from a `picture` that covers it.

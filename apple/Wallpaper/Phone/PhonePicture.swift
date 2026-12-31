@@ -1,5 +1,7 @@
+#if !APPCLIP
 import AppIntents
 import Photos
+#endif
 import UniformTypeIdentifiers
 import WallpaperKit
 
@@ -30,6 +32,7 @@ enum PhonePicture {
         return try WallpaperPicture.png(image)
     }
 
+    #if !APPCLIP
     @concurrent static func save(_ kept: WallpaperStore.Kept) async throws {
         guard await PHPhotoLibrary.requestAuthorization(for: .addOnly) == .authorized else { throw Failure.notAllowed }
         let data = try await png(kept)
@@ -37,8 +40,11 @@ enum PhonePicture {
             PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
         }
     }
+    #endif
 }
 
+// Shortcuts and Photos don't work in a clip.
+#if !APPCLIP
 /// The action the shortcut starts with, shown as Artifact Wallpaper. The shortcut names it by this type's name, so renaming the type breaks the shared one and those already added.
 struct MakeWallpaper: AppIntent {
     static let title: LocalizedStringResource = "Artifact Wallpaper"
@@ -80,3 +86,4 @@ enum WallpaperShortcut {
         return outcome == .failed && value("errorDomain") == NSCocoaErrorDomain && value("errorCode") == "\(CocoaError.fileNoSuchFile.rawValue)" ? .missing : outcome
     }
 }
+#endif

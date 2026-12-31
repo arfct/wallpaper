@@ -111,9 +111,9 @@ archive() {
     CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION="$build" WALLPAPER_COMMIT="$head" \
     -allowProvisioningUpdates archive
 }
-# An app whose extension has another number is refused by the App Store, and by macOS's extension registry.
+# An app whose extension or App Clip has another number is refused by the App Store, and by macOS's extension registry.
 check_numbers() {
-  find "$1" -name Info.plist \( -path '*/Artifact Wallpaper.app/Info.plist' -o -path '*/Artifact Wallpaper.app/Contents/Info.plist' -o -path '*.appex/*' \) | while read -r plist; do
+  find "$1" -name Info.plist \( -path '*/Artifact Wallpaper.app/Info.plist' -o -path '*/Artifact Wallpaper.app/Contents/Info.plist' -o -path '*.appex/*' -o -path '*/AppClips/*.app/Info.plist' \) | while read -r plist; do
     got=$(plutil -extract CFBundleVersion raw "$plist")
     [ "$got" = "$build" ] || fail "$plist is numbered $got, not $build"
   done

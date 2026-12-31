@@ -46,3 +46,15 @@ test('/edit is the page, and /edit/ goes to it', async () => {
   expect(slash.status).toBe(301);
   expect(slash.headers.get('Location')).toBe('https://wallpaper.fyi/edit');
 });
+
+test('Apple is told which App Clip opens the links', async () => {
+  const response = await answer(
+    404,
+    'https://wallpaper.fyi/.well-known/apple-app-site-association',
+  );
+  expect(response.status).toBe(200);
+  expect(response.headers.get('Content-Type')).toContain('application/json');
+  expect(await response.json()).toEqual({
+    appclips: { apps: ['TVA9Z8LD95.com.artifact.wallpaper.clip'] },
+  });
+});
