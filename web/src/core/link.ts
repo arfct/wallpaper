@@ -1,7 +1,7 @@
 /**
- * A wallpaper as the parameters after a link's #, which a browser keeps from the server. The README lists them. `WallpaperLink` in both
+ * A wallpaper as the parameters after a link's ?, where the server can read them too. The README lists them. `WallpaperLink` in both
  * kits is a port, and `test/links.json` holds the three to the same links. An older link
- * has the line the apps keep there, and still opens.
+ * has them, or the line the apps keep, after its #, and still opens.
  */
 import { BIAS_MAX, BIAS_MIN, clamp, type Oklch, parse, type Spec } from './color';
 import { AXES } from './curve';
@@ -48,7 +48,7 @@ const escaped = (text: string) =>
 const colorOf = ({ l, c, h }: Oklch) =>
   [short(l, 4), short(c, 4), short(((h % 360) + 360) % 360, 1)].join('-');
 
-/** The parameters, without the # before them. */
+/** The parameters, without the ? before them. */
 export function writeLink({ spec, image, place }: Link): string {
   const { first, second, mid, bias, texture, curve, reflect, light, wash } = spec;
   const parts: string[] = [];
@@ -195,7 +195,7 @@ function readOld(text: string): Link | undefined {
   return { spec, place: WHOLE };
 }
 
-/** The wallpaper in an address: after its #, or its ? where someone put it there. */
+/** The wallpaper in an address: after its ?, or after the # of an older link, which goes first. */
 export function readLink({
   search = '',
   hash,
@@ -203,10 +203,9 @@ export function readLink({
   search?: string;
   hash: string;
 }): Link | undefined {
-  const text = hash.replace(/^#/, '');
+  const old = hash.replace(/^#/, '');
+  const query = search.replace(/^\?/, '');
   // Some apps send a link on with all of that part escaped.
-  const plain = decoded(text);
-  return (
-    readValues(text) ?? readValues(plain) ?? readOld(plain) ?? readValues(search.replace(/^\?/, ''))
-  );
+  const either = (text: string) => readValues(text) ?? readValues(decoded(text));
+  return either(old) ?? readOld(decoded(old)) ?? either(query);
 }

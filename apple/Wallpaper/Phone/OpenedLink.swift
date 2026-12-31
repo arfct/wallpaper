@@ -3,7 +3,7 @@ import WallpaperKit
 
 /// The links that open the App Clip, or the app once it is installed.
 enum OpenedLink {
-    /// The wallpaper in a wallpaper.fyi link, or in the app's own `artifactwallpaper://edit#…`. Nil for any other.
+    /// The wallpaper in a wallpaper.fyi link, or in the app's own `artifactwallpaper://edit?…`. Nil for any other.
     static func read(_ url: URL) -> WallpaperLink? {
         guard url.host() == "wallpaper.fyi" || url.scheme == "artifactwallpaper" && url.host() == "edit" else { return nil }
         return WallpaperLink(url.absoluteString)

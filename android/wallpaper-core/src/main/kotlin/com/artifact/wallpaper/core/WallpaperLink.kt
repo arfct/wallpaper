@@ -17,7 +17,7 @@ import java.net.URLEncoder
  */
 data class WallpaperLink(val spec: Spec, val image: String? = null, val place: PhotoPlace = PhotoPlace()) {
     /** The link, which the site and the apps open. */
-    fun write(): String = "$SITE#${parameters()}"
+    fun write(): String = "$SITE?${parameters()}"
 
     internal fun parameters(): String {
         val parts = mutableListOf<String>()
@@ -55,12 +55,12 @@ data class WallpaperLink(val spec: Spec, val image: String? = null, val place: P
         /** The colors of an image that came without any, for when some are laid over it. */
         private val PLAIN = listOf(Oklch(0.8, 0.155, 62.0), Oklch(0.66, 0.235, 12.0), Oklch(0.4, 0.135, 300.0))
 
-        /** The wallpaper in [url], or null: after its #, or its ? where someone put it there. An older link has the line the apps keep after its #. */
+        /** The wallpaper in [url], or null: after its ?, or after the # of an older link, which goes first. The oldest have the line the apps keep there. */
         fun read(url: String): WallpaperLink? {
-            val text = url.substringAfter('#', "")
+            val old = url.substringAfter('#', "")
             // Some apps send a link on with all of that part escaped.
-            val plain = decoded(text).orEmpty()
-            return readParameters(text) ?: readParameters(plain) ?: readOld(plain) ?: readParameters(url.substringBefore('#').substringAfter('?', ""))
+            fun either(text: String) = readParameters(text) ?: readParameters(decoded(text).orEmpty())
+            return either(old) ?: readOld(decoded(old).orEmpty()) ?: either(url.substringBefore('#').substringAfter('?', ""))
         }
 
         /** [text], if it is an image's address on the web. */

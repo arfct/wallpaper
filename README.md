@@ -37,7 +37,7 @@ Styles are Tailwind, in `index.html` and `src/style.css`. `src/squircle.css` is 
 
 ### Links
 
-A wallpaper is a link's parameters: `https://wallpaper.fyi/edit#colors=0.8-0.155-62,0.4-0.135-300&texture=linen`. The page writes one in its address, and the page, the iPhone and iPad app, its App Clip and the Android app all open it. `WallpaperLink` in both kits is a port of `web/src/core/link.ts`, and `web/test/links.json` holds the three to the same links.
+A wallpaper is a link's parameters: `https://wallpaper.fyi/edit?colors=0.8-0.155-62,0.4-0.135-300&texture=linen`. The page writes one in its address, and the page, the iPhone and iPad app, its App Clip and the Android app all open it. `WallpaperLink` in both kits is a port of `web/src/core/link.ts`, and `web/test/links.json` holds the three to the same links.
 
 | Parameter | Value | When it is left out |
 | --- | --- | --- |
@@ -57,7 +57,7 @@ A wallpaper is a link's parameters: `https://wallpaper.fyi/edit#colors=0.8-0.155
 
 A number outside its range is brought into it, and a value that can't be read is as if it weren't there. The defaults can't change, since links leave them out.
 
-The parameters go after the #, which a browser doesn't send to the server. They are read after a ? too, for a link written by hand. A link from before them, with the line the apps keep after its #, still opens.
+The parameters go after the ?, so the server receives them and can draw a preview of the link. It doesn't yet. An older link has them, or the line the apps keep, after its #, and still opens.
 
 A photo from the device isn't in a link. An image from the web is, by its address. The page asks the image's own site for it, and where that site doesn't let a page read it, `/image?url=…` fetches it (`web/src/image.ts`), only for the site's own pages, only from public `https` names and up to 25 MB. The apps ask the image's site themselves.
 

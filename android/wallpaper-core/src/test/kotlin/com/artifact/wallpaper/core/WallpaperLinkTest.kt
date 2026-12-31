@@ -23,7 +23,8 @@ class WallpaperLinkTest {
     }
 
     private fun JsonObject.text(key: String) = get(key)?.jsonPrimitive?.content
-    private fun open(parameters: String) = WallpaperLink.read("${WallpaperLink.SITE}#$parameters")
+    private fun open(parameters: String) = WallpaperLink.read("${WallpaperLink.SITE}?$parameters")
+    private fun openOld(parameters: String) = WallpaperLink.read("${WallpaperLink.SITE}#$parameters")
 
     @Test fun readsAndWritesWhatTheWebDoes() {
         val cases = links["cases"]!!.jsonArray.map { it.jsonObject }
@@ -38,7 +39,8 @@ class WallpaperLinkTest {
             assertEquals(case.text("written"), read.parameters())
             assertEquals(read, WallpaperLink.read(read.write()))
             assertEquals(read, open(URLEncoder.encode(link, "UTF-8")))
-            assertEquals(read, WallpaperLink.read("${WallpaperLink.SITE}?$link"))
+            assertEquals(read, openOld(link))
+            assertEquals(read, openOld(URLEncoder.encode(link, "UTF-8")))
         }
     }
 
@@ -49,13 +51,13 @@ class WallpaperLinkTest {
     }
 
     @Test fun whatIsNoWallpaperIsRefused() {
-        for (link in links["refused"]!!.jsonArray) assertNull(open(link.jsonPrimitive.content), link.toString())
-        for (bad in listOf("", "%", "hello", "light=0.1,0.2")) assertNull(WallpaperLink.read("${WallpaperLink.SITE}#$bad"), bad)
+        for (link in links["refused"]!!.jsonArray) for (read in listOf(::open, ::openOld)) assertNull(read(link.jsonPrimitive.content), link.toString())
+        for (bad in listOf("", "%", "hello", "light=0.1,0.2")) for (read in listOf(::open, ::openOld)) assertNull(read(bad), bad)
     }
 
     @Test fun anOlderLinkStillOpens() {
         for (old in links["old"]!!.jsonArray.map { it.jsonObject }) for (hash in listOf(old.text("hash")!!, URLEncoder.encode(old.text("hash")!!, "UTF-8"))) {
-            assertEquals(old.text("written"), WallpaperLink.read("${WallpaperLink.SITE}#$hash")!!.parameters())
+            assertEquals(old.text("written"), openOld(hash)!!.parameters())
         }
     }
 }

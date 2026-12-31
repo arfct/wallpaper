@@ -75,10 +75,10 @@ let bare = false;
 /** The wallpaper as the address has it. A photo from this device can't be in one. */
 function address(): string {
   const { spec, look, photo, photoPlace } = editor;
-  if (photo?.source) return `#${writeLink({ spec: look, image: photo.source, place: photoPlace })}`;
+  if (photo?.source) return `?${writeLink({ spec: look, image: photo.source, place: photoPlace })}`;
   if (coming?.image && !photo)
-    return `#${writeLink({ ...coming, spec: { ...spec, wash: coming.spec.wash } })}`;
-  return `#${writeLink({ spec, place: photoPlace })}`;
+    return `?${writeLink({ ...coming, spec: { ...spec, wash: coming.spec.wash } })}`;
+  return `?${writeLink({ spec, place: photoPlace })}`;
 }
 
 let telling = 0;
@@ -223,7 +223,7 @@ function turn() {
   if (t < 1) return ask();
   turning = undefined;
   // An address with a wallpaper in it goes along with a shuffle.
-  if (location.hash) history.replaceState(null, '', `./${address()}`);
+  if (readLink(location)) history.replaceState(null, '', `./${address()}`);
   if (playing) holding = window.setTimeout(play, HOLD);
 }
 
@@ -361,8 +361,8 @@ function show() {
     // Back from signing in, the address has what the feedback sheet has yet to read.
     if (/[#&]feedback_(token|error)=/.test(location.hash)) return;
     const now = address();
-    // Without the ? a link may have come with, which this takes the place of.
-    if (now !== location.hash || location.search)
+    // Without the # of an older link, which this takes the place of.
+    if (now !== location.search || location.hash)
       history.replaceState(null, '', `${location.pathname}${now}`);
   }, 250);
 }
@@ -807,6 +807,7 @@ edit.addEventListener('click', (e) => {
   begin(edit.matches(':focus-visible'));
 });
 addEventListener('popstate', () => {
+  arrive(readLink(location));
   if (opening() !== opened) go(!opened, false);
 });
 
@@ -833,9 +834,12 @@ addEventListener('resize', () => {
   measure();
   ask();
 });
-addEventListener('hashchange', () => {
-  const link = readLink({ hash: location.hash });
-  if (!link || `#${writeLink(link)}` === address()) return;
+// An older link, put in the address of a page that is open.
+addEventListener('hashchange', () => arrive(readLink({ hash: location.hash })));
+
+/** Shows the wallpaper the address has come to, unless it is the one here. */
+function arrive(link?: Link) {
+  if (!link || `?${writeLink(link)}` === address()) return;
   stop();
   loads++;
   coming = link.image ? link : undefined;
@@ -843,7 +847,7 @@ addEventListener('hashchange', () => {
   follow(link);
   selected = undefined;
   ask();
-});
+}
 
 kind.append(...KIND_KEYS.map((key) => new Option(key[0].toUpperCase() + key.slice(1), key)));
 blend.append(...OFFERED.map((key) => new Option(BLENDS[key].label, key)));
