@@ -371,7 +371,12 @@ enum WallpaperScatter {
 
     /// A number around 0 of spread 1, most often near 0: the four bytes of `v` added.
     private static func bell(_ v: Int) -> Double {
-        Double((v & 255) + ((v >> 8) & 255) + ((v >> 16) & 255) + ((v >> 24) & 255) - 510) / 147.8
+        // In steps: as one expression, Xcode 26's compiler gives up on its types.
+        var sum = v & 255
+        sum += (v >> 8) & 255
+        sum += (v >> 16) & 255
+        sum += (v >> 24) & 255
+        return Double(sum - 510) / 147.8
     }
 
     /// A knot of the thread `knots`: a bell leaning a little to the light side.
