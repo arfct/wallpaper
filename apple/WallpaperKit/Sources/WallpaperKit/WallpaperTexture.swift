@@ -4,7 +4,8 @@ import Foundation
 /// gradient itself lights.
 ///
 /// A port of Android's `WallpaperTexture.kt`, which explains the light and
-/// each choice. `WallpaperSurface` draws each surface.
+/// each choice. `WallpaperSurface` draws the surfaces that are a tile, and
+/// `WallpaperScatter` the ones that never repeat.
 public enum WallpaperTexture {
     /// A surface. The raw value is the key a wallpaper is kept with.
     public enum Kind: String, CaseIterable, Sendable {
@@ -112,14 +113,21 @@ public enum WallpaperTexture {
         let values: [SIMD3<Float>]
     }
 
+    /// What a `Tile` is kept by. `scale` is a sheet's pixels a point; a tile's size says its own.
+    private struct Shape: Equatable {
+        let kind: Kind
+        let w, h: Int
+        let scale: Double
+    }
+
     /// The last tiles made, since a drag of the colors asks for the same ones: the editor draws the wallpaper at two sizes, each also at a smaller one while it changes.
     private final class Last: @unchecked Sendable {
         private let lock = NSLock()
-        private var tiles: [(kind: Kind, tile: Tile)] = []
+        private var tiles: [(shape: Shape, tile: Tile)] = []
 
-        func tile(_ kind: Kind, width w: Int, make: () -> Tile) -> Tile {
+        func tile(_ shape: Shape, make: () -> Tile) -> Tile {
             let kept = lock.withLock { () -> Tile? in
-                guard let at = tiles.firstIndex(where: { $0.kind == kind && $0.tile.w == w }) else { return nil }
+                guard let at = tiles.firstIndex(where: { $0.shape == shape }) else { return nil }
                 tiles.append(tiles.remove(at: at))
                 return tiles[tiles.count - 1].tile
             }
@@ -129,7 +137,7 @@ public enum WallpaperTexture {
             // A stopped one is unfinished.
             if WallpaperStop.current?.isStopped == true { return tile }
             lock.withLock {
-                tiles.append((kind, tile))
+                tiles.append((shape, tile))
                 if tiles.count > 4 { tiles.removeFirst() }
             }
             return tile
@@ -138,11 +146,23 @@ public enum WallpaperTexture {
 
     private static let last = Last()
 
-    /// `texture`'s tile at `unit` pixels a point: a whole number of pixels
-    /// each way, so it repeats with no seam and is drawn unscaled.
-    static func tile(_ texture: Texture, unit: Double) -> Tile {
-        let w = max(Int((texture.kind.across * scale(texture) * unit).rounded()), 1)
-        return last.tile(texture.kind, width: w) { WallpaperSurface.tile(texture.kind, width: w) }
+    /// What a picture `w` by `h` at `unit` pixels a point needs of `texture`: a
+    /// tile a whole number of pixels each way, so it repeats with no seam and
+    /// is drawn unscaled, or for one that never repeats as much as shows of it
+    /// on `curve`.
+    static func tile(_ texture: Texture, unit: Double, width w: Int, height h: Int, curve: WallpaperCurve.Curve? = nil) -> Tile {
+        let (kind, scale) = (texture.kind, scale(texture) * unit)
+        let shape: Shape
+        if WallpaperScatter.sheet(kind) != nil {
+            let seen = WallpaperCurve.shows(curve, width: w, height: h)
+            // As much more at each side, so its middle is the picture's, and two pixels to read between.
+            func most(_ n: Int, _ shows: Double) -> Int { n + 2 * (Int(((shows - Double(n)) / 2).rounded(.up)) + 2) }
+            shape = Shape(kind: kind, w: most(w, seen.x), h: most(h, seen.y), scale: scale)
+        } else {
+            let tw = max(Int((kind.across * scale).rounded()), 1)
+            shape = Shape(kind: kind, w: tw, h: max(Int((Double(tw) * kind.down / kind.across).rounded()), 1), scale: 0)
+        }
+        return last.tile(shape) { WallpaperSurface.tile(kind, width: shape.w, height: shape.h, scale: scale) }
     }
 
     private static func scale(_ texture: Texture) -> Double { min(max(texture.size, sizeRange.lowerBound), sizeRange.upperBound) }
@@ -336,7 +356,7 @@ public enum WallpaperTexture {
             sheet = WallpaperCurve.Sheet(spec.curve, width: w, height: h)
             guard spec.texture != nil || sheet != nil || reflect > 0 else { return nil }
             self.w = w
-            tile = spec.texture.map { WallpaperTexture.tile($0, unit: unit) }
+            tile = spec.texture.map { WallpaperTexture.tile($0, unit: unit, width: w, height: h, curve: spec.curve) }
             if let tile, let kind = spec.texture?.kind { start = WallpaperTexture.start(kind, tile, width: w, height: h) } else { start = (0, 0) }
             middle = SIMD2(Double(start.x) + Double(w) / 2, Double(start.y) + Double(h) / 2)
             light = Light(spec).place
@@ -407,7 +427,8 @@ public enum WallpaperTexture {
         mutating func spot(_ x: Double, _ y: Double) -> WallpaperCurve.Spot {
             var spot = sheet?.spot(x, y) ?? .init(at: SIMD2(x, y) - half)
             if square > 0 {
-                let at = middle + spot.at
+                // The squares are counted from the picture's middle pixel.
+                let at = half - half.rounded(.down) + spot.at
                 spot.at += (((at / square).rounded(.down) + Self.squareMiddle) * square - at) * depth
                 return spot
             }
@@ -434,14 +455,14 @@ public enum WallpaperTexture {
     /// `photo`, at the size `WallpaperCurve.needs`, laid on the sheet and seen through the texture, which scatters it by `Kind.blurs` and the wash's `blur`, at `unit` pixels a point. Mosaic lays it in squares of one color each.
     public static func behind(_ photo: [UInt8], _ spec: ColorWallpaper.Spec, width w: Int, height h: Int, unit: Double) -> [UInt8] {
         guard let texture = spec.texture, texture.depth > 0 else { return WallpaperCurve.lay(photo, spec.curve, width: w, height: h) }
-        let tile = tile(texture, unit: unit)
+        let tile = tile(texture, unit: unit, width: w, height: h, curve: spec.curve)
         let start = start(texture.kind, tile, width: w, height: h)
         let half = SIMD2(Double(w), Double(h)) / 2
         // A larger texture is thicker.
         let depth = ColorWallpaper.clamp(texture.depth)
         let by = depth * scale(texture) * unit
         // Mosaic's squares are 4 points.
-        let square = texture.kind == .mosaic ? 4 * Double(tile.w) / texture.kind.across : 0
+        let square = texture.kind == .mosaic ? 4 * scale(texture) * unit : 0
         let needs = WallpaperCurve.needs(spec.curve, width: w, height: h)
         let blur = texture.kind.blurs * (spec.wash?.blur ?? 1) * by * (Double(needs.width) / (Double(w) * (WallpaperCurve.Bend(spec.curve)?.zoom ?? 1)))
         let soft = WallpaperBlur.soften(photo, width: needs.width, height: needs.height, by: blur)

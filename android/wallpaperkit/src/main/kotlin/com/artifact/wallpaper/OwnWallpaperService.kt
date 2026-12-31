@@ -285,9 +285,10 @@ abstract class OwnWallpaperService : WallpaperService() {
             if (spec != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 // A gradient's ramp, a texture's tile and a curve's shader are each too long for a frame.
                 if (worker.isShutdown) return
+                val w = surfaceW.coerceAtLeast(1); val h = surfaceH.coerceAtLeast(1)
                 worker.execute {
                     if (n != tries.get()) return@execute
-                    val shader = runCatching { shaderFor(spec) }.onFailure { Log.w(OwnWallpaper.host.tag, "home own wallpaper try: $it") }.getOrNull() ?: return@execute
+                    val shader = runCatching { shaderFor(spec, w, h) }.onFailure { Log.w(OwnWallpaper.host.tag, "home own wallpaper try: $it") }.getOrNull() ?: return@execute
                     main.post { if (n == tries.get() && OwnWallpaper.trying == spec) { gradient = shader; draw() } }
                 }
                 return
@@ -309,7 +310,7 @@ abstract class OwnWallpaperService : WallpaperService() {
                 val turns = moving() && !isPreview && OwnWallpaper.parallax(context)
                 val tilts = moving() && OwnWallpaper.motion(context)
                 val room = 1.0 + WallpaperMotion.TILT_ROOM + 2 * WallpaperMotion.TURN_LEAST
-                val shader = if (spec != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) runCatching { shaderFor(spec) }.onFailure { Log.w(OwnWallpaper.host.tag, "home own wallpaper shader: $it") }.getOrNull() else null
+                val shader = if (spec != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) runCatching { shaderFor(spec, w, h) }.onFailure { Log.w(OwnWallpaper.host.tag, "home own wallpaper shader: $it") }.getOrNull() else null
                 // A shader draws the color, and its picture is only measured, small: a textured one is seconds of work whole.
                 val read = if (shader != null) OwnWallpaper.load(context, (w / MEASURED).coerceAtLeast(1), (h / MEASURED).coerceAtLeast(2))
                     else if (spec != null) OwnWallpaper.load(context, w, h, deep = true)
@@ -453,10 +454,10 @@ abstract class OwnWallpaperService : WallpaperService() {
         return BitmapShader(lut, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { filterMode = BitmapShader.FILTER_MODE_LINEAR }
     }
 
-    /** [texture]'s tile at the screen's own pixels: its three values from -1 to 1 as red, green and blue from 1 to 255. */
+    /** The tile of [spec]'s texture for a screen [w] by [h], at its own pixels: its three values from -1 to 1 as red, green and blue from 1 to 255. */
     @Synchronized
-    private fun tileFor(texture: WallpaperTexture.Texture): Pair<WallpaperTexture.Tile, Bitmap> {
-        val tile = WallpaperTexture.tile(texture, resources.displayMetrics.density.toDouble())
+    private fun tileFor(spec: ColorWallpaper.Spec, texture: WallpaperTexture.Texture, w: Int, h: Int): Pair<WallpaperTexture.Tile, Bitmap> {
+        val tile = WallpaperTexture.tile(texture, resources.displayMetrics.density.toDouble(), w, h, spec.curve)
         lastTile?.let { if (it.first === tile) return it }
         val bytes = ByteArray(tile.w * tile.h * 4) { i -> if (i % 4 == 3) -1 else (128 + 127 * tile.values[i / 4 * 3 + i % 4]).roundToInt().toByte() }
         val bitmap = Bitmap.createBitmap(tile.w, tile.h, Bitmap.Config.ARGB_8888)
@@ -467,11 +468,11 @@ abstract class OwnWallpaperService : WallpaperService() {
     /** The last tile's picture: a drag of the colors asks for the same one each time. */
     private var lastTile: Pair<WallpaperTexture.Tile, Bitmap>? = null
 
-    /** [spec]'s gradient as [GRADIENT], its ramp looked up by the rake, with a texture as [TEXTURED], or with a curve, a Highlight or a light that was put somewhere as [SurfaceShader] has it. */
+    /** For a screen [w] by [h], [spec]'s gradient as [GRADIENT], its ramp looked up by the rake, with a texture as [TEXTURED], or with a curve, a Highlight or a light that was put somewhere as [SurfaceShader] has it. */
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private fun shaderFor(spec: ColorWallpaper.Spec): Gradient {
+    private fun shaderFor(spec: ColorWallpaper.Spec, w: Int, h: Int): Gradient {
         val texture = spec.texture
-        val tile = texture?.let(::tileFor)
+        val tile = texture?.let { tileFor(spec, it, w, h) }
         val bend = WallpaperCurve.bend(spec.curve)
         // A flat sheet with no texture has nothing to light.
         val lit = texture != null || bend != null

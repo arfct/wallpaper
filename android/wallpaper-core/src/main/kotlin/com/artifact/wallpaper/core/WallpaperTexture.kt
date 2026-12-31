@@ -4,6 +4,7 @@ import com.artifact.wallpaper.core.ColorWallpaper.Oklch
 import java.util.stream.IntStream
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -17,8 +18,9 @@ import kotlin.math.sqrt
  * The wallpaper's texture: a surface, such as damask or plaster, that the
  * gradient itself lights.
  *
- * A texture is one tile of normals, drawn from shapes at the screen's own
- * pixels ([WallpaperSurface]) and repeated over it. The light is the gradient's lightest color,
+ * A texture is normals, drawn from shapes at the screen's own pixels: one
+ * tile repeated over it ([WallpaperSurface]), or for an irregular one as
+ * much as the screen shows, with no repeat ([WallpaperScatter]). The light is the gradient's lightest color,
  * where it is on the screen ([Light]), a little to the left. A slope that
  * faces it turns toward that color and lighter; one that faces away turns
  * toward the gradient's darkest color and darker. Under a gradient whose
@@ -78,17 +80,37 @@ object WallpaperTexture {
     class Tile(val w: Int, val h: Int, val values: FloatArray)
 
     /** The last few tiles, the newest at the end: the sheet's preview and the wallpaper behind it ask for theirs in turn. */
-    private val kept = LinkedHashMap<Pair<Kind, Int>, Tile>()
+    private val kept = LinkedHashMap<Shape, Tile>()
+
+    /** What a [Tile] is kept by. [scale] is a sheet's pixels a dp; a tile's size says its own. */
+    private data class Shape(val kind: Kind, val w: Int, val h: Int, val scale: Double)
 
     /** The most pixels kept besides the newest tile's: a large one is 30 MB. */
     private const val KEPT_AREA = 1_000_000
 
-    /** [texture]'s tile at [unit] pixels a dp: a whole number of pixels each way, so it repeats with no seam and is drawn unscaled. */
-    fun tile(texture: Texture, unit: Double, stopped: () -> Boolean = ColorWallpaper.NEVER): Tile {
-        val w = (texture.kind.across * texture.size.coerceIn(SIZE_MIN, SIZE_MAX) * unit).roundToInt().coerceAtLeast(1)
-        val key = texture.kind to w
+    private fun shape(texture: Texture, unit: Double, w: Int, h: Int, curve: WallpaperCurve.Curve?): Shape {
+        val kind = texture.kind
+        val scale = texture.size.coerceIn(SIZE_MIN, SIZE_MAX) * unit
+        if (WallpaperScatter.sheet(kind) != null) {
+            val seen = WallpaperCurve.shows(curve, w, h)
+            // As much more at each side, so its middle is the picture's, and two pixels to read between.
+            fun most(n: Int, shows: Double) = n + 2 * (ceil((shows - n) / 2).toInt() + 2)
+            return Shape(kind, most(w, seen.first), most(h, seen.second), scale)
+        }
+        val tw = (kind.across * scale).roundToInt().coerceAtLeast(1)
+        return Shape(kind, tw, (tw * kind.down / kind.across).roundToInt().coerceAtLeast(1), 0.0)
+    }
+
+    /**
+     * What a picture [w] by [h] at [unit] pixels a dp needs of [texture]: a
+     * tile a whole number of pixels each way, so it repeats with no seam and
+     * is drawn unscaled, or for one that never repeats as much as shows of it
+     * on [curve].
+     */
+    fun tile(texture: Texture, unit: Double, w: Int, h: Int, curve: WallpaperCurve.Curve? = null, stopped: () -> Boolean = ColorWallpaper.NEVER): Tile {
+        val key = shape(texture, unit, w, h, curve)
         // Drawn outside the lock: a large tile must not hold up a small one.
-        val drawn = if (synchronized(kept) { key in kept }) null else WallpaperSurface.tile(texture.kind, w, stopped)
+        val drawn = if (synchronized(kept) { key in kept }) null else WallpaperSurface.tile(key.kind, key.w, key.h, texture.size.coerceIn(SIZE_MIN, SIZE_MAX) * unit, stopped)
         return synchronized(kept) {
             val tile = kept.remove(key) ?: drawn
             if (tile != null) {
@@ -96,7 +118,7 @@ object WallpaperTexture {
                 kept[key] = tile
             }
             tile
-        } ?: tile(texture, unit, stopped)
+        } ?: tile(texture, unit, w, h, curve, stopped)
     }
 
     /**
@@ -280,7 +302,7 @@ object WallpaperTexture {
 
     /** The slopes of [spec]'s texture and curve over a picture [w] by [h], at [unit] pixels a dp. */
     private class Slopes(spec: ColorWallpaper.Spec, w: Int, h: Int, unit: Double, stopped: () -> Boolean) {
-        private val tile = spec.texture?.let { tile(it, unit, stopped) }
+        private val tile = spec.texture?.let { tile(it, unit, w, h, spec.curve, stopped) }
         private val start = if (tile == null) 0 to 0 else start(spec.texture!!.kind, tile, w, h)
         private val depth = spec.texture?.depth?.coerceIn(0.0, 1.0) ?: 0.0
         private val sheet = WallpaperCurve.sheet(spec.curve, w, h)
@@ -385,7 +407,7 @@ object WallpaperTexture {
      */
     fun behind(photo: ByteArray, pw: Int, ph: Int, spec: ColorWallpaper.Spec, w: Int, h: Int, unit: Double = ColorWallpaper.unit(w, h), stopped: () -> Boolean = ColorWallpaper.NEVER): ByteArray {
         val texture = spec.texture?.takeIf { it.depth > 0 } ?: return WallpaperCurve.lay(photo, pw, ph, spec.curve, w, h, stopped, through = null)
-        val tile = tile(texture, unit, stopped)
+        val tile = tile(texture, unit, w, h, spec.curve, stopped)
         val values = tile.values; val tw = tile.w; val th = tile.h
         val (startX, startY) = start(texture.kind, tile, w, h)
         // A larger texture is thicker, and moves the photo further.
@@ -393,7 +415,7 @@ object WallpaperTexture {
         val by = depth * texture.size.coerceIn(SIZE_MIN, SIZE_MAX) * unit
         val far = by * texture.kind.bends
         val steep = texture.kind == Kind.Reeded
-        val square = if (texture.kind == Kind.Mosaic) SQUARE * tw / Kind.Mosaic.across else 0.0
+        val square = if (texture.kind == Kind.Mosaic) SQUARE * texture.size.coerceIn(SIZE_MIN, SIZE_MAX) * unit else 0.0
         val scale = pw / (w * (WallpaperCurve.bend(spec.curve)?.zoom ?: 1.0))
         val soft = WallpaperBlur.soften(photo, pw, ph, texture.kind.blurs * (spec.wash?.blur ?: 1.0) * by * scale, stopped)
         val sheet = WallpaperCurve.sheet(spec.curve, w, h)
@@ -402,12 +424,14 @@ object WallpaperTexture {
             val on = sheet?.finder()
             WallpaperCurve.Finder { x, y, out ->
                 if (on != null) on.spot(x, y, out) else { out[0] = x - w / 2.0; out[1] = y - h / 2.0 }
-                val px = midX + out[0]; val py = midY + out[1]
                 if (square > 0) {
-                    out[0] += ((floor((px + 0.5) / square) + SQUARE_MIDDLE) * square - (px + 0.5)) * depth
-                    out[1] += ((floor((py + 0.5) / square) + SQUARE_MIDDLE) * square - (py + 0.5)) * depth
+                    // The squares are counted from the picture's middle pixel.
+                    val ax = w / 2.0 - w / 2 + out[0]; val ay = h / 2.0 - h / 2 + out[1]
+                    out[0] += ((floor(ax / square) + SQUARE_MIDDLE) * square - ax) * depth
+                    out[1] += ((floor(ay / square) + SQUARE_MIDDLE) * square - ay) * depth
                     return@Finder
                 }
+                val px = midX + out[0]; val py = midY + out[1]
                 val x0 = floor(px).toInt(); val y0 = floor(py).toInt()
                 val fx = px - x0; val fy = py - y0
                 val l = Math.floorMod(x0, tw); val r = if (l + 1 == tw) 0 else l + 1

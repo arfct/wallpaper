@@ -83,7 +83,7 @@ struct WallpaperFixtureTests {
     @Test func theShapesAreAndroids() throws {
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<5 { root.deleteLastPathComponent() }
-        for name in ["damask", "linen", "mosaic"] {
+        for name in ["damask", "mosaic"] {
             let mine = root.appendingPathComponent("apple/WallpaperKit/Sources/WallpaperKit/Textures/\(name)")
             let androids = root.appendingPathComponent("android/wallpaper-core/src/main/resources/com/artifact/wallpaper/core/textures/\(name)")
             #expect(try Data(contentsOf: mine) == Data(contentsOf: androids))
@@ -93,7 +93,9 @@ struct WallpaperFixtureTests {
     /// A texture twice the size is the same shapes with twice the pixels: averaged down, it is the smaller one.
     @Test func aLargerTextureIsTheSameShapes() {
         for kind in WallpaperTexture.Kind.allCases {
-            let small = WallpaperTexture.tile(.init(kind), unit: 3), large = WallpaperTexture.tile(.init(kind), unit: 6)
+            // Even, so the middle of the screen is between the same pixels in both.
+            let (w, h) = (Int(kind.across) * 3 / 2 * 2, Int(kind.down) * 3 / 2 * 2)
+            let small = WallpaperSurface.tile(kind, width: w, height: h, scale: 3), large = WallpaperSurface.tile(kind, width: w * 2, height: h * 2, scale: 6)
             #expect(large.w == small.w * 2 && large.h == small.h * 2)
             var off: Float = 0
             for y in 0..<small.h {
