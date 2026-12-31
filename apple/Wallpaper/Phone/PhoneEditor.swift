@@ -7,12 +7,11 @@ import OSLog
 import SwiftUI
 import WallpaperKit
 
-/// The wallpaper drawn small in the display's own shape, with Close and Done
+/// The wallpaper drawn small in the display's own shape, with the buttons
 /// beside it, and the effects under it with a row for the one selected.
-/// The preview can fill the display under them instead. Close shows the wallpaper alone, and a tap brings the editor back.
+/// The preview can fill the display under them instead.
 struct PhoneEditor: View {
     @State var model: WallpaperEditorModel
-    @State private var open = true
     /// The effect the row is for; nil is the colors.
     @State private var selected: WallpaperEditorModel.Effect?
     /// Whether the color picker is on the preview.
@@ -47,11 +46,7 @@ struct PhoneEditor: View {
         DisplayReader(display: $display)
             .background(.black)
             .overlay(alignment: .topLeading) {
-                if !open {
-                    Button { open = true } label: { WholePicture(model: model, kept: model.kept, size: display.size, picture: Screens.picture(covering: display.size, in: display.size)) }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Show controls")
-                } else if display.size.width > 0 {
+                if display.size.width > 0 {
                     ZStack(alignment: .topLeading) { editor(EditorLayout(display, rows: EffectControls.rows(selected, model), full: full, other: other ? Screens.other(display.size) : nil)) }
                         .containerShape(UnevenRoundedRectangle(cornerRadii: display.radii, style: .continuous))
                 }
@@ -59,13 +54,11 @@ struct PhoneEditor: View {
             .ignoresSafeArea()
             .saying($notice)
             .animation(.snappy, value: selected)
-            .animation(.snappy, value: open)
             .animation(.snappy, value: picking)
             .animation(.snappy, value: full)
             .animation(.snappy, value: other)
             .preferredColorScheme(.dark)
             .statusBarHidden()
-            .persistentSystemOverlays(open ? .automatic : .hidden)
             .onChange(of: display.size) { was, size in
                 let largest = Screens.largest(size)
                 PhonePicture.display = PhonePicture.upright(CGSize(width: largest.width * scale, height: largest.height * scale))
@@ -112,9 +105,7 @@ struct PhoneEditor: View {
             .onOpenURL { url in
                 switch WallpaperShortcut.outcome(url) {
                 case .set: tell("Wallpaper set")
-                case .missing:
-                    open = true
-                    missing = true
+                case .missing: missing = true
                 case .failed:
                     Self.log.error("shortcut: \(url.query() ?? "no reason", privacy: .public)")
                     tell("The wallpaper wasn't set. Shortcuts can only replace an ordinary photo, not Photo Shuffle, Weather, Astronomy, Color or Emoji.")
@@ -147,8 +138,6 @@ struct PhoneEditor: View {
 
     private var buttons: some View {
         VStack(spacing: 12) {
-            Button { open = false } label: { RoundLabel(symbol: "xmark") }
-                .accessibilityLabel("Close")
             Button { set() } label: { RoundLabel(symbol: "checkmark", tint: .blue) }
                 .accessibilityLabel("Set Wallpaper")
                 // The checkmark symbol says it is selected.
@@ -191,7 +180,7 @@ struct PhoneEditor: View {
     /// Opens a link's wallpaper with the editor over it.
     private func open(_ spec: ColorWallpaper.Spec) {
         model = WallpaperEditorModel(.init(spec: spec, motion: .still))
-        (open, selected) = (true, nil)
+        selected = nil
         Task {
             do { try await model.saveNow() } catch { model.problem = "The settings weren't saved. \(error.localizedDescription)" }
         }
@@ -252,20 +241,4 @@ struct PhoneEditor: View {
         }
     }
     #endif
-}
-
-/// The wallpaper across `size`, cut from a `picture` that covers it.
-private struct WholePicture: View {
-    let model: WallpaperEditorModel
-    let kept: WallpaperStore.Kept
-    let size: CGSize
-    let picture: CGSize
-
-    var body: some View {
-        LayerPreview(kept: kept, version: model.version)
-            .frame(width: picture.width, height: picture.height)
-            .frame(width: size.width, height: size.height)
-            .clipped()
-            .contentShape(Rectangle())
-    }
 }

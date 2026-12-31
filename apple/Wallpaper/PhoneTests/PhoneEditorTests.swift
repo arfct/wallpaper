@@ -18,19 +18,11 @@ final class PhoneEditorTests: XCTestCase {
         XCTAssertNotEqual(field.value as? String, "")
         app.descendants(matching: .any)["Hue"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
 
-        app.buttons["Close"].tap()
-        XCTAssert(app.buttons["Set Wallpaper"].waitForNonExistence(timeout: 3))
-        sleep(1)
-        shoot("3 alone")
-        app.buttons["Show controls"].tap()
-        XCTAssert(app.buttons["Set Wallpaper"].waitForExistence(timeout: 3))
-
         app.buttons["Save to Photos"].tap()
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"].firstMatch
         if allow.waitForExistence(timeout: 5) { allow.tap() }
         XCTAssert(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Saved to Photos'")).firstMatch.waitForExistence(timeout: 20))
-        shoot("4 saved")
-
+        shoot("3 saved")
     }
 
     /// Set runs the shortcut, and offers it when it isn't there. Needs a simulator without it.
@@ -455,7 +447,7 @@ final class PhoneEditorTests: XCTestCase {
                 app.buttons[effect].firstMatch.tap()
                 sleep(2)
                 shoot("\(name) \(effect)")
-                let parts = ["Close", "Set Wallpaper", "More", "Full screen preview", "Inset preview", "Show Inner Screen", "Image", "Bend", "Lighting"].map { app.buttons[$0].firstMatch }.filter(\.exists) + [effect == "Color" ? app.buttons["Swap Colors"] : app.sliders.firstMatch]
+                let parts = ["Set Wallpaper", "More", "Full screen preview", "Inset preview", "Show Inner Screen", "Image", "Bend", "Lighting"].map { app.buttons[$0].firstMatch }.filter(\.exists) + [effect == "Color" ? app.buttons["Swap Colors"] : app.sliders.firstMatch]
                 XCTAssertGreaterThan(app.buttons["Color"].firstMatch.frame.minX - window.minX, 20)
                 XCTAssertGreaterThan(window.maxX - app.buttons["Lighting"].frame.maxX, 20)
                 for (i, part) in parts.enumerated() {
