@@ -361,7 +361,9 @@ function show() {
     // Back from signing in, the address has what the feedback sheet has yet to read.
     if (/[#&]feedback_(token|error)=/.test(location.hash)) return;
     const now = address();
-    if (now !== location.hash) history.replaceState(null, '', now);
+    // Without the ? a link may have come with, which this takes the place of.
+    if (now !== location.hash || location.search)
+      history.replaceState(null, '', `${location.pathname}${now}`);
   }, 250);
 }
 
