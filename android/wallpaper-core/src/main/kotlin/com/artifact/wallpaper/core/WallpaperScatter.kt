@@ -16,7 +16,7 @@ import kotlin.math.sqrt
 
 /**
  * The surfaces with no pattern to them, drawn without a tile: seeded glass,
- * plaster, beaten metal and mosaic. Each shape comes from a seed and its place
+ * plaster, beaten metal, mosaic and linen. Each shape comes from a seed and its place
  * on a sheet with no edges, whose 0, 0 is the middle of the screen, so any
  * part of the sheet can be drawn by itself and none of it repeats.
  *
@@ -326,6 +326,160 @@ internal object WallpaperScatter {
                 row.sheen[x] = -1 + (shades[(roll(seeds, i) * shades.size).toInt()] + 1) * (edge * area.scale + 0.5).coerceIn(0.0, 1.0)
             }
             row
+        }
+    }
+
+    // Linen
+
+    /** A number around 0 of spread 1, most often near 0: the four bytes of [v] added. */
+    private fun bell(v: Int): Double = ((v and 255) + ((v ushr 8) and 255) + ((v ushr 16) and 255) + (v ushr 24) - 510) / 147.8
+
+    /** A knot of the thread [knots]: a bell leaning a little to the light side. */
+    private fun knotted(knots: Int, knot: Int): Double {
+        val v = bell(branch(knots, knot))
+        return v + 0.05 * (v * v - 1)
+    }
+
+    // Linen, as Quicksilver for iOS weaves it. A thread is half a dp wide and keeps one lightness from a knot
+    // to the next, 7.5 to 16.5 dp on, but for a slope of 2 dp after the knot. A fiber is half as wide, fainter,
+    // and has a new lightness every half a dp to a dp with no slope between. THREADS and FIBERS are the shares
+    // of the cloth's spread, squared, that each way's have where a pixel is one thread wide, and LIFT the share
+    // of a thread's that it has its whole length. The cloth's spread is 1 there: LINEN_HEIGHT and LINEN_SHEEN
+    // are what that is worth, fitted to the 250 threads each way this replaces.
+    private const val THREADS = 0.46
+    private const val FIBERS = 0.04
+    private const val LIFT = 0.05
+    private const val LINEN_HEIGHT = 0.048
+    private const val LINEN_SHEEN = 0.29
+
+    /**
+     * One way's threads, or its fibers if [fine], each [wide] dp and side by side from the middle of the
+     * screen: those under the pixels [from] to [to], at [scale] pixels a dp. Each has the seed of its knots,
+     * how many dp apart they are, where along it the first is, and what its lightness is worth.
+     */
+    private class Lanes(seed: Int, wide: Double, private val fine: Boolean, from: Int, to: Int, scale: Double) {
+        // A pixel in lanes, and how many lanes one can lie over.
+        private val pixel = 1 / (scale * wide)
+        val taps = ceil(pixel).toInt() + 1
+        private val first = whole(from * pixel)
+        val count = whole(to * pixel) + taps - first
+        private val knots = IntArray(count)
+        private val apart = DoubleArray(count)
+        private val phase = DoubleArray(count)
+        private val gain = DoubleArray(count)
+        private val lift = DoubleArray(count)
+
+        init {
+            for (i in 0 until count) {
+                val key = branch(seed, first + i)
+                knots[i] = branch(key, 0)
+                phase[i] = roll(key, 2)
+                // From 0.55 to 1.45: some are plain and some slubby. The mean square of that is 1.0675.
+                val lively = (0.55 + 0.9 * roll(key, 3)) / sqrt(1.0675)
+                if (fine) {
+                    apart[i] = 0.5 + 0.5 * roll(key, 1)
+                    // A lightness is drawn evenly from -1 to 1, of mean square a third, and a pixel as wide as a thread is two fibers.
+                    gain[i] = lively * sqrt(FIBERS * 6)
+                } else {
+                    apart[i] = 7.5 + 9 * roll(key, 1)
+                    // A slope between two knots keeps two thirds of their spread, which is made up for here.
+                    val kept = 1 - 2 / (3 * apart[i])
+                    gain[i] = lively * sqrt(THREADS * (1 - LIFT) / kept)
+                    lift[i] = bell(branch(key, 4)) * sqrt(THREADS * LIFT)
+                }
+            }
+        }
+
+        /** The lightness of lane [i], [place] knots along it. */
+        private fun light(i: Int, place: Double): Double {
+            val knot = whole(place)
+            if (fine) return (roll(knots[i], knot) * 2 - 1) * gain[i]
+            val before = knotted(knots[i], knot)
+            val rise = knotted(knots[i], knot + 1) - before
+            return lift[i] + (before + rise * min((place - knot) * apart[i] / 2, 1.0)) * gain[i]
+        }
+
+        /** The lightness of every lane, [at] dp along them. */
+        fun lights(at: Double) = DoubleArray(count) { light(it, phase[it] + at / apart[it]) }
+
+        /** Calls [body] with each lane the pixel [at] lies over, and the share of the pixel that is on it. */
+        inline fun under(at: Int, body: (Int, Double) -> Unit) {
+            val lane = whole(at * pixel)
+            for (k in 0 until taps) {
+                val low = max((lane + k) / pixel, at.toDouble())
+                val high = min((lane + k + 1) / pixel, at + 1.0)
+                if (high > low) body(lane + k - first, high - low)
+            }
+        }
+
+        /** Adds [share] of lane [i]'s lightness to [out], a row of pixels whose middles are [at] dp along it. */
+        fun add(i: Int, share: Double, at: DoubleArray, out: DoubleArray) {
+            val start = phase[i]; val space = apart[i]
+            var knot = 0; var known = false
+            var level = 0.0
+            // The lightness between this pixel's knot and the next, and whether the pixel may be on the slope between them.
+            var before = 0.0; var rise = 0.0; var slope = false
+            for (x in out.indices) {
+                val place = start + at[x] / space
+                if (!known || whole(place) != knot) {
+                    knot = whole(place); known = true
+                    if (fine) level = share * (roll(knots[i], knot) * 2 - 1) * gain[i]
+                    else {
+                        before = knotted(knots[i], knot)
+                        rise = knotted(knots[i], knot + 1) - before
+                        level = share * (lift[i] + (before + rise) * gain[i])
+                        slope = true
+                    }
+                }
+                if (slope) {
+                    val along = (place - knot) * space / 2
+                    if (along < 1) {
+                        out[x] += share * (lift[i] + (before + rise * along) * gain[i])
+                        continue
+                    }
+                    slope = false
+                }
+                out[x] += level
+            }
+        }
+    }
+
+    /** The lanes that run down, with each pixel's first of them and its share on each it lies over. */
+    private class Warp(val lanes: Lanes, left: Int, w: Int) {
+        val first = IntArray(w) { -1 }
+        val shares = DoubleArray(w * lanes.taps)
+
+        init {
+            for (x in 0 until w) lanes.under(left + x) { i, share ->
+                if (first[x] < 0) first[x] = i
+                shares[x * lanes.taps + i - first[x]] = share
+            }
+        }
+    }
+
+    /** Fine linen woven from a seed: threads down and across, each lighter and darker along its length, and the fibers they are spun from. A pixel is the mean of the cloth under it. */
+    fun linen(area: Area): (Int) -> Row {
+        val left = area.left; val w = area.w; val scale = area.scale
+        val down = listOf(false, true).map { fine -> Warp(Lanes(if (fine) 83 else 81, if (fine) 0.25 else 0.5, fine, left, left + w - 1, scale), left, w) }
+        val across = listOf(false, true).map { fine -> Lanes(if (fine) 84 else 82, if (fine) 0.25 else 0.5, fine, area.top, area.top + area.h - 1, scale) }
+        // How high a thread stands: round, once there are pixels enough to show it.
+        val round = 0.16 * smooth(scale, 4.0, 8.0)
+        fun high(at: Double): Double {
+            val d = at - floor(at) - 0.5
+            return round * (1 - 4 * d * d)
+        }
+        // The middle of each pixel of a row, in dp.
+        val middles = DoubleArray(w) { (left + it + 0.5) / scale }
+        return { line ->
+            val y = (line + 0.5) / scale
+            val light = DoubleArray(w)
+            for (way in down) {
+                val all = way.lanes.lights(y); val taps = way.lanes.taps
+                for (x in 0 until w) for (k in 0 until taps) light[x] += way.shares[x * taps + k] * all[way.first[x] + k]
+            }
+            for (way in across) way.under(line) { i, share -> way.add(i, share, middles, light) }
+            val up = high(y * 2)
+            Row(DoubleArray(w) { LINEN_HEIGHT * light[it] + if (round > 0) high(middles[it] * 2) + up else 0.0 }, DoubleArray(w) { LINEN_SHEEN * light[it] })
         }
     }
 }

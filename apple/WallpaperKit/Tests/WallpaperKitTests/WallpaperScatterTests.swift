@@ -29,6 +29,7 @@ struct WallpaperScatterTests {
         case "plaster": return WallpaperScatter.plaster(area)
         case "hammered": return WallpaperScatter.hammered(area)
         case "mosaic": return WallpaperScatter.mosaic(area)
+        case "linen": return WallpaperScatter.linen(area)
         default: return nil
         }
     }
@@ -37,7 +38,7 @@ struct WallpaperScatterTests {
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<5 { root.deleteLastPathComponent() }
         let golden = try JSONDecoder().decode(Golden.self, from: Data(contentsOf: root.appendingPathComponent("web/test/scatter.json")))
-        #expect(golden.places.count == 12)
+        #expect(golden.places.count == 15)
         for place in golden.places {
             let sheet = try #require(Self.sheet(place))
             for kept in place.rows {

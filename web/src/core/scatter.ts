@@ -1,6 +1,6 @@
 /**
  * The surfaces with no pattern to them, drawn without a tile: seeded glass,
- * plaster, beaten metal and mosaic. Each shape comes from a seed and its place
+ * plaster, beaten metal, mosaic and linen. Each shape comes from a seed and its place
  * on a sheet with no edges, whose 0, 0 is the middle of the screen, so any part
  * of the sheet can be drawn by itself and none of it repeats. All three
  * platforms draw the same numbers, so a change to one is made to the others.
@@ -394,6 +394,168 @@ export function mosaic({ left, w, scale }: Area): Sheet {
   };
 }
 
+/** A number around 0 of spread 1, most often near 0: the four bytes of the whole number `v` added. */
+const bell = (v: number): number =>
+  ((v & 255) + ((v >>> 8) & 255) + ((v >>> 16) & 255) + (v >>> 24) - 510) / 147.8;
+
+/**
+ * Linen, as Quicksilver for iOS weaves it. A thread is half a point wide and keeps one lightness from a knot
+ * to the next, 7.5 to 16.5 points on, but for a slope of 2 points after the knot. A fiber is half as wide,
+ * fainter, and has a new lightness every half a point to a point with no slope between. `threads` and
+ * `fibers` are the shares of the cloth's spread, squared, that each way's have where a pixel is one thread
+ * wide, and `lift` the share of a thread's that it has its whole length. The cloth's spread is 1 there:
+ * `height` and `sheen` are what that is worth, fitted to the 250 threads each way this replaces.
+ */
+const LINEN = {
+  threads: 0.46,
+  fibers: 0.04,
+  lift: 0.05,
+  height: 0.048,
+  sheen: 0.29,
+} as const;
+
+/** A knot of the thread `knots`: a bell leaning a little to the light side. */
+const knotted = (knots: number, knot: number): number => {
+  const v = bell(branch(knots, knot));
+  return v + 0.05 * (v * v - 1);
+};
+
+/**
+ * One way's threads, or its fibers if `fine`, each `wide` points and side by side from the middle of the
+ * screen: those under the pixels `from` to `to`, at `scale` pixels a point. Each has the seed of its knots,
+ * how many points apart they are, where along it the first is, and what its lightness is worth.
+ */
+function lanes(seed: number, wide: number, fine: boolean, from: number, to: number, scale: number) {
+  // A pixel in lanes, and how many lanes one can lie over.
+  const pixel = 1 / (scale * wide);
+  const taps = Math.ceil(pixel) + 1;
+  const first = Math.floor(from * pixel);
+  const count = Math.floor(to * pixel) + taps - first;
+  const [knots, apart, phase, gain, lift] = [0, 1, 2, 3, 4].map(() => new Float64Array(count));
+  for (let i = 0; i < count; i++) {
+    const key = branch(seed, first + i);
+    knots[i] = branch(key, 0);
+    phase[i] = roll(key, 2);
+    // From 0.55 to 1.45: some are plain and some slubby. The mean square of that is 1.0675.
+    const lively = (0.55 + 0.9 * roll(key, 3)) / Math.sqrt(1.0675);
+    if (fine) {
+      apart[i] = 0.5 + 0.5 * roll(key, 1);
+      // A lightness is drawn evenly from -1 to 1, of mean square a third, and a pixel as wide as a thread is two fibers.
+      gain[i] = lively * Math.sqrt(LINEN.fibers * 6);
+    } else {
+      apart[i] = 7.5 + 9 * roll(key, 1);
+      // A slope between two knots keeps two thirds of their spread, which is made up for here.
+      const kept = 1 - 2 / (3 * apart[i]);
+      gain[i] = lively * Math.sqrt((LINEN.threads * (1 - LINEN.lift)) / kept);
+      lift[i] = bell(branch(key, 4)) * Math.sqrt(LINEN.threads * LINEN.lift);
+    }
+  }
+  /** The lightness of lane `i`, `place` knots along it. */
+  const light = (i: number, place: number): number => {
+    const knot = Math.floor(place);
+    if (fine) return (roll(knots[i], knot) * 2 - 1) * gain[i];
+    const before = knotted(knots[i], knot);
+    const rise = knotted(knots[i], knot + 1) - before;
+    return lift[i] + (before + rise * Math.min(((place - knot) * apart[i]) / 2, 1)) * gain[i];
+  };
+  return {
+    count,
+    taps,
+    /** The lightness of every lane, `at` points along them. */
+    lights(at: number): Float64Array {
+      const out = new Float64Array(count);
+      for (let i = 0; i < count; i++) out[i] = light(i, phase[i] + at / apart[i]);
+      return out;
+    },
+    /** Calls `body` with each lane the pixel `at` lies over, and the share of the pixel that is on it. */
+    under(at: number, body: (i: number, share: number) => void) {
+      const lane = Math.floor(at * pixel);
+      for (let k = 0; k < taps; k++) {
+        const low = Math.max((lane + k) / pixel, at);
+        const high = Math.min((lane + k + 1) / pixel, at + 1);
+        if (high > low) body(lane + k - first, high - low);
+      }
+    },
+    /** Adds `share` of lane `i`'s lightness to `out`, a row of pixels whose middles are `at` points along it. */
+    add(i: number, share: number, at: Float64Array, out: Float64Array) {
+      const [start, space] = [phase[i], apart[i]];
+      let knot = Number.NaN;
+      let level = 0;
+      // The lightness between this pixel's knot and the next, and how far the pixel is up the slope between them.
+      let [before, rise, slope] = [0, 0, 0];
+      for (let x = 0; x < out.length; x++) {
+        const place = start + at[x] / space;
+        if (Math.floor(place) !== knot) {
+          knot = Math.floor(place);
+          if (fine) level = share * (roll(knots[i], knot) * 2 - 1) * gain[i];
+          else {
+            before = knotted(knots[i], knot);
+            rise = knotted(knots[i], knot + 1) - before;
+            level = share * (lift[i] + (before + rise) * gain[i]);
+            slope = 1;
+          }
+        }
+        if (slope > 0) {
+          const along = ((place - knot) * space) / 2;
+          if (along < 1) {
+            out[x] += share * (lift[i] + (before + rise * along) * gain[i]);
+            continue;
+          }
+          slope = 0;
+        }
+        out[x] += level;
+      }
+    },
+  };
+}
+
+/** Fine linen woven from a seed: threads down and across, each lighter and darker along its length, and the fibers they are spun from. A pixel is the mean of the cloth under it. */
+export function linen({ left, top, w, h, scale }: Area): Sheet {
+  // The threads and fibers that run down, and each pixel's first of them and its share on each it lies over.
+  const down = [false, true].map((fine) => {
+    const way = lanes(fine ? 83 : 81, fine ? 0.25 : 0.5, fine, left, left + w - 1, scale);
+    const first = new Int32Array(w).fill(-1);
+    const shares = new Float64Array(w * way.taps);
+    for (let x = 0; x < w; x++) {
+      way.under(left + x, (i, share) => {
+        if (first[x] < 0) first[x] = i;
+        shares[x * way.taps + i - first[x]] = share;
+      });
+    }
+    return { ...way, first, shares };
+  });
+  const across = [false, true].map((fine) =>
+    lanes(fine ? 84 : 82, fine ? 0.25 : 0.5, fine, top, top + h - 1, scale),
+  );
+  // How high a thread stands: round, once there are pixels enough to show it.
+  const round = 0.16 * smooth(scale, 4, 8);
+  const high = (at: number) => {
+    const d = at - Math.floor(at) - 0.5;
+    return round * (1 - 4 * d * d);
+  };
+  // The middle of each pixel of a row, in points.
+  const middles = Float64Array.from({ length: w }, (_, x) => (left + x + 0.5) / scale);
+  return (line) => {
+    const y = (line + 0.5) / scale;
+    const row = blank(w);
+    const light = row.sheen;
+    for (const { lights, taps, first, shares } of down) {
+      const all = lights(y);
+      for (let x = 0; x < w; x++) {
+        for (let k = 0; k < taps; k++) light[x] += shares[x * taps + k] * all[first[x] + k];
+      }
+    }
+    for (const way of across) way.under(line, (i, share) => way.add(i, share, middles, light));
+    const up = high(y * 2);
+    for (let x = 0; x < w; x++) {
+      const crown = round > 0 ? high(middles[x] * 2) + up : 0;
+      row.height[x] = LINEN.height * light[x] + crown;
+      row.sheen[x] = LINEN.sheen * light[x];
+    }
+    return row;
+  };
+}
+
 /** The textures that never repeat. Every other one is a tile. */
-export const SHEETS = { seeded, plaster, hammered, mosaic };
+export const SHEETS = { seeded, plaster, hammered, mosaic, linen };
 export const isSheet = (kind: string): kind is keyof typeof SHEETS => Object.hasOwn(SHEETS, kind);

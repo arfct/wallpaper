@@ -20,7 +20,7 @@ class WallpaperScatterTest {
         val file = File("../../web/test/scatter.json")
         assumeTrue(file.isFile, "no web/test/scatter.json")
         val places = Json.parseToJsonElement(file.readText()).jsonObject["places"]!!.jsonArray
-        assertEquals(12, places.size)
+        assertEquals(15, places.size)
         for (place in places) {
             val kind = place.jsonObject["kind"]!!.jsonPrimitive.content
             val at = place.jsonObject["area"]!!.jsonObject
@@ -31,6 +31,7 @@ class WallpaperScatterTest {
                 "plaster" -> WallpaperScatter.plaster(area)
                 "hammered" -> WallpaperScatter.hammered(area)
                 "mosaic" -> WallpaperScatter.mosaic(area)
+                "linen" -> WallpaperScatter.linen(area)
                 else -> error("no $kind")
             }
             for (row in place.jsonObject["rows"]!!.jsonArray) {

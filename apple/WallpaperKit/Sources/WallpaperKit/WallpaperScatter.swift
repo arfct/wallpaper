@@ -1,7 +1,7 @@
 import Foundation
 
 /// The surfaces with no pattern to them, drawn without a tile: seeded glass,
-/// plaster, beaten metal and mosaic. Each shape comes from a seed and its place
+/// plaster, beaten metal, mosaic and linen. Each shape comes from a seed and its place
 /// on a sheet with no edges, whose 0, 0 is the middle of the screen, so any
 /// part of the sheet can be drawn by itself and none of it repeats.
 ///
@@ -363,6 +363,183 @@ enum WallpaperScatter {
                 row.sheen[x] = -1 + (shade + 1) * min(max(edge * area.scale + 0.5, 0), 1)
             }
             return row
+        }
+    }
+
+    // MARK: Linen
+
+    /// A number around 0 of spread 1, most often near 0: the four bytes of `v` added.
+    private static func bell(_ v: Int) -> Double {
+        Double((v & 255) + ((v >> 8) & 255) + ((v >> 16) & 255) + ((v >> 24) & 255) - 510) / 147.8
+    }
+
+    /// A knot of the thread `knots`: a bell leaning a little to the light side.
+    private static func knotted(_ knots: Int, _ knot: Int) -> Double {
+        let v = bell(branch(knots, knot))
+        return v + 0.05 * (v * v - 1)
+    }
+
+    /// Linen, as Quicksilver for iOS weaves it. A thread is half a point wide and keeps one lightness from a knot
+    /// to the next, 7.5 to 16.5 points on, but for a slope of 2 points after the knot. A fiber is half as wide,
+    /// fainter, and has a new lightness every half a point to a point with no slope between. `threads` and
+    /// `fibers` are the shares of the cloth's spread, squared, that each way's have where a pixel is one thread
+    /// wide, and `lift` the share of a thread's that it has its whole length. The cloth's spread is 1 there:
+    /// `height` and `sheen` are what that is worth, fitted to the 250 threads each way this replaces.
+    private static let woven = (threads: 0.46, fibers: 0.04, lift: 0.05, height: 0.048, sheen: 0.29)
+
+    /// One way's threads, or its fibers if `fine`, each `wide` points and side by side from the middle of the
+    /// screen: those under the pixels `from` to `to`, at `scale` pixels a point. Each has the seed of its knots,
+    /// how many points apart they are, where along it the first is, and what its lightness is worth.
+    private struct Lanes: Sendable {
+        let fine: Bool
+        /// A pixel in lanes, and how many lanes one can lie over.
+        let pixel: Double
+        let taps, first, count: Int
+        var knots: [Int] = []
+        var apart: [Double] = [], phase: [Double] = [], gain: [Double] = [], lift: [Double] = []
+
+        init(_ seed: Int, _ wide: Double, fine: Bool, from: Int, to: Int, scale: Double) {
+            self.fine = fine
+            pixel = 1 / (scale * wide)
+            taps = Int(pixel.rounded(.up)) + 1
+            first = whole(Double(from) * pixel)
+            count = whole(Double(to) * pixel) + taps - first
+            let woven = woven
+            for i in 0..<count {
+                let key = branch(seed, first + i)
+                knots.append(branch(key, 0))
+                phase.append(roll(key, 2))
+                // From 0.55 to 1.45: some are plain and some slubby. The mean square of that is 1.0675.
+                let lively = (0.55 + 0.9 * roll(key, 3)) / (1.0675).squareRoot()
+                if fine {
+                    apart.append(0.5 + 0.5 * roll(key, 1))
+                    // A lightness is drawn evenly from -1 to 1, of mean square a third, and a pixel as wide as a thread is two fibers.
+                    gain.append(lively * (woven.fibers * 6).squareRoot())
+                    lift.append(0)
+                } else {
+                    let space = 7.5 + 9 * roll(key, 1)
+                    apart.append(space)
+                    // A slope between two knots keeps two thirds of their spread, which is made up for here.
+                    let kept = 1 - 2 / (3 * space)
+                    gain.append(lively * (woven.threads * (1 - woven.lift) / kept).squareRoot())
+                    lift.append(bell(branch(key, 4)) * (woven.threads * woven.lift).squareRoot())
+                }
+            }
+        }
+
+        /// The lightness of lane `i`, `place` knots along it.
+        private func light(_ i: Int, _ place: Double) -> Double {
+            let knot = whole(place)
+            if fine { return (roll(knots[i], knot) * 2 - 1) * gain[i] }
+            let before = knotted(knots[i], knot)
+            let rise = knotted(knots[i], knot + 1) - before
+            return lift[i] + (before + rise * min((place - Double(knot)) * apart[i] / 2, 1)) * gain[i]
+        }
+
+        /// The lightness of every lane, `at` points along them.
+        func lights(_ at: Double) -> [Double] {
+            (0..<count).map { light($0, phase[$0] + at / apart[$0]) }
+        }
+
+        /// Calls `body` with each lane the pixel `at` lies over, and the share of the pixel that is on it.
+        func under(_ at: Int, _ body: (Int, Double) -> Void) {
+            let lane = whole(Double(at) * pixel)
+            for k in 0..<taps {
+                let low = max(Double(lane + k) / pixel, Double(at))
+                let high = min(Double(lane + k + 1) / pixel, Double(at) + 1)
+                if high > low { body(lane + k - first, high - low) }
+            }
+        }
+
+        /// Adds `share` of lane `i`'s lightness to `out`, a row of pixels whose middles are `at` points along it.
+        func add(_ i: Int, _ share: Double, _ at: [Double], to out: inout [Double]) {
+            let start = phase[i], space = apart[i]
+            var knot: Int?
+            var level = 0.0
+            // The lightness between this pixel's knot and the next, and whether the pixel may be on the slope between them.
+            var before = 0.0, rise = 0.0, slope = false
+            for x in out.indices {
+                let place = start + at[x] / space
+                var here = knot ?? 0
+                if knot != whole(place) {
+                    here = whole(place)
+                    knot = here
+                    if fine {
+                        level = share * (roll(knots[i], here) * 2 - 1) * gain[i]
+                    } else {
+                        before = knotted(knots[i], here)
+                        rise = knotted(knots[i], here + 1) - before
+                        level = share * (lift[i] + (before + rise) * gain[i])
+                        slope = true
+                    }
+                }
+                if slope {
+                    let along = (place - Double(here)) * space / 2
+                    if along < 1 {
+                        out[x] += share * (lift[i] + (before + rise * along) * gain[i])
+                        continue
+                    }
+                    slope = false
+                }
+                out[x] += level
+            }
+        }
+    }
+
+    /// The lanes that run down, with each pixel's first of them and its share on each it lies over.
+    private struct Warp: Sendable {
+        let lanes: Lanes
+        var first: [Int]
+        var shares: [Double]
+
+        init(_ lanes: Lanes, left: Int, w: Int) {
+            self.lanes = lanes
+            first = .init(repeating: -1, count: w)
+            shares = .init(repeating: 0, count: w * lanes.taps)
+            for x in 0..<w {
+                lanes.under(left + x) { i, share in
+                    if first[x] < 0 { first[x] = i }
+                    shares[x * lanes.taps + i - first[x]] = share
+                }
+            }
+        }
+    }
+
+    /// Fine linen woven from a seed: threads down and across, each lighter and darker along its length, and the fibers they are spun from. A pixel is the mean of the cloth under it.
+    static func linen(_ area: Area) -> Sheet {
+        let (left, w, scale) = (area.left, area.w, area.scale)
+        let down = [false, true].map { fine in
+            Warp(Lanes(fine ? 83 : 81, fine ? 0.25 : 0.5, fine: fine, from: left, to: left + w - 1, scale: scale), left: left, w: w)
+        }
+        let across = [false, true].map { fine in
+            Lanes(fine ? 84 : 82, fine ? 0.25 : 0.5, fine: fine, from: area.top, to: area.top + area.h - 1, scale: scale)
+        }
+        // How high a thread stands: round, once there are pixels enough to show it.
+        let round = 0.16 * smooth(scale, 4, 8)
+        @Sendable func high(_ at: Double) -> Double {
+            let d = at - at.rounded(.down) - 0.5
+            return round * (1 - 4 * d * d)
+        }
+        // The middle of each pixel of a row, in points.
+        let middles = (0..<w).map { (Double(left + $0) + 0.5) / scale }
+        let woven = woven
+        return { line in
+            let y = (Double(line) + 0.5) / scale
+            var light = [Double](repeating: 0, count: w)
+            for way in down {
+                let all = way.lanes.lights(y), taps = way.lanes.taps
+                for x in 0..<w {
+                    for k in 0..<taps { light[x] += way.shares[x * taps + k] * all[way.first[x] + k] }
+                }
+            }
+            for way in across {
+                way.under(line) { i, share in way.add(i, share, middles, to: &light) }
+            }
+            let up = high(y * 2)
+            return Row(
+                height: (0..<w).map { woven.height * light[$0] + (round > 0 ? high(middles[$0] * 2) + up : 0) },
+                sheen: light.map { woven.sheen * $0 }
+            )
         }
     }
 }
