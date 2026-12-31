@@ -16,7 +16,7 @@ import { KINDS, type Kind, type Tile } from './texture';
  * that shows light from elsewhere, as glass bends it or metal throws it back,
  * adds that way as its aim, across and down, each -1 to 1.
  */
-interface Row {
+export interface Row {
   height: Float64Array;
   sheen: Float64Array;
   aim?: { x: Float64Array; y: Float64Array };
@@ -75,14 +75,14 @@ const blank = (w: number, height = 0): Row => ({
 });
 
 /** A number from 0 up to 1, the `n`th of `seed`'s, the same on every platform. */
-function roll(seed: number, n: number): number {
+export function roll(seed: number, n: number): number {
   let v = Math.imul(n, 0x9e3779b9) ^ Math.imul(seed, 0x85ebca6b);
   v = Math.imul(v ^ (v >>> 16), 0x7feb352d);
   v = Math.imul(v ^ (v >>> 15), 0x846ca68b);
   return ((v ^ (v >>> 16)) >>> 0) / 4294967296;
 }
 
-function smooth(v: number, from: number, to: number): number {
+export function smooth(v: number, from: number, to: number): number {
   const t = clamp((v - from) / (to - from));
   return t * t * (3 - 2 * t);
 }

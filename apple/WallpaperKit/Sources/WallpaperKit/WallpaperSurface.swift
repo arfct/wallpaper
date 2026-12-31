@@ -461,7 +461,7 @@ enum WallpaperSurface {
     }
 
     /// The mosaic's shades, 64 by 64, a pair of hex digits each: 80 is the middle.
-    private static let shades: [Double] = {
+    static let shades: [Double] = {
         guard let file = Bundle.module.url(forResource: "mosaic", withExtension: nil, subdirectory: "Textures"),
               let text = try? String(contentsOf: file, encoding: .utf8) else { fatalError("no mosaic") }
         return text.split(separator: "\n").flatMap { line -> [Double] in

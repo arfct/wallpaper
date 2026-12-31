@@ -437,7 +437,7 @@ internal object WallpaperSurface {
     }
 
     /** The mosaic's shades, 64 by 64, a pair of hex digits each: 80 is the middle. */
-    private val shades: DoubleArray by lazy { lines("mosaic").flatMap { it.chunked(2) }.map { (it.toInt(16) - 128) / 127.0 }.toDoubleArray() }
+    val shades: DoubleArray by lazy { lines("mosaic").flatMap { it.chunked(2) }.map { (it.toInt(16) - 128) / 127.0 }.toDoubleArray() }
 
     /** Squares of 3 dp, each its own shade, with a dark line of 1 between. */
     private fun mosaic(w: Int, scale: Double): (Double) -> Row {
