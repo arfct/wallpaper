@@ -281,6 +281,15 @@ export class Editor {
     if (top(this.spec).l < bottom(this.spec).l) this.swap();
   }
 
+  /** Puts a photo behind the colors as they are, washed as a link says. */
+  show(photo: Photo, wash: Wash, place: PhotoPlace) {
+    this.removePhoto();
+    this.photo = photo;
+    this.photoPlace = place;
+    // No blend isn't offered, and one of no strength looks the same.
+    this.wash = wash.blend === 'none' ? { ...wash, blend: 'tint', amount: 0 } : wash;
+  }
+
   /** Moves the photo from `start` by a drag of `dx` and `dy` across a preview of `size`. */
   movePhoto(start: PhotoPlace, dx: number, dy: number, size: Size) {
     if (!this.photo) return;

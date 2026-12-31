@@ -1,7 +1,7 @@
-import { readAddress, writeAddress } from './core/address';
 import { colorAt, css, hues, type Oklch, pickColor, type Spec } from './core/color';
 import type { Curve } from './core/curve';
 import { read } from './core/line';
+import { imageAddress, type Link, readLink, writeLink } from './core/link';
 import { KIND_KEYS, type Kind } from './core/texture';
 import { BLENDS, type Blend, OFFERED } from './core/wash';
 import { Drawing } from './drawing';
@@ -59,8 +59,10 @@ const still = matchMedia('(prefers-reduced-motion: reduce)');
 
 /** Whether the wallpaper fills the window, with the page's words on it and no editor. */
 let opened = opening();
-const given = readAddress(location.hash);
-let editor = new Editor(given ?? (opened ? next() : (read(FIRST) as Spec)));
+const given = readLink(location);
+let editor = new Editor(given?.spec ?? (opened ? next() : (read(FIRST) as Spec)));
+/** A link's image until it is here, so that the address keeps it. */
+let coming: Link | undefined = given?.image ? given : undefined;
 /** The effect the row is for; without one it is for the colors. */
 let selected: Effect | undefined;
 /** Whether the color picker is on the preview. */
@@ -69,6 +71,15 @@ let picked = true;
 let full = false;
 /** Whether the wallpaper is shown without the editor. */
 let bare = false;
+
+/** The wallpaper as the address has it. A photo from this device can't be in one. */
+function address(): string {
+  const { spec, look, photo, photoPlace } = editor;
+  if (photo?.source) return `#${writeLink({ spec: look, image: photo.source, place: photoPlace })}`;
+  if (coming?.image && !photo)
+    return `#${writeLink({ ...coming, spec: { ...spec, wash: coming.spec.wash } })}`;
+  return `#${writeLink({ spec, place: photoPlace })}`;
+}
 
 let telling = 0;
 function tell(text = '') {
@@ -212,7 +223,7 @@ function turn() {
   if (t < 1) return ask();
   turning = undefined;
   // An address with a wallpaper in it goes along with a shuffle.
-  if (location.hash) history.replaceState(null, '', `./#${writeAddress(editor.spec)}`);
+  if (location.hash) history.replaceState(null, '', `./${address()}`);
   if (playing) holding = window.setTimeout(play, HOLD);
 }
 
@@ -309,7 +320,7 @@ function show() {
   if (opened) {
     attribute(home, 'data-ink', ink(spec).ink);
     property(home, '--lowest', css(colorAt(spec, 1)));
-    if (!turning) edit.href = `./edit#${writeAddress(spec)}`;
+    if (!turning) edit.href = `./edit${address()}`;
   }
   alone.hidden = !bare;
   for (const part of ['#buttons', '#sheet', '#controls']) $(part).hidden = bare;
@@ -349,8 +360,8 @@ function show() {
   saving = window.setTimeout(() => {
     // Back from signing in, the address has what the feedback sheet has yet to read.
     if (/[#&]feedback_(token|error)=/.test(location.hash)) return;
-    const address = `#${writeAddress(spec)}`;
-    if (address !== location.hash) history.replaceState(null, '', address);
+    const now = address();
+    if (now !== location.hash) history.replaceState(null, '', now);
   }, 250);
 }
 
@@ -571,14 +582,15 @@ stops.middle.addEventListener('keydown', (e) => {
 // The effects
 
 let loads = 0;
-async function load(picture?: Blob | null) {
+async function load(picture?: Blob | null, source?: string) {
   if (!picture) return;
   loads++;
   const own = loads;
   try {
-    const photo = await drawing.load(picture);
+    const photo = { ...(await drawing.load(picture)), source };
     // Another was chosen since.
     if (own !== loads) return;
+    coming = undefined;
     if (opened) begin();
     editor.load(photo);
     selected = 'photo';
@@ -589,6 +601,54 @@ async function load(picture?: Blob | null) {
   }
   ask();
 }
+
+/** An image from the web: from its own site if that lets a page read it, or by way of this one. */
+async function fetched(address: string): Promise<Blob> {
+  const from = async (url: string, how?: RequestInit) => {
+    const response = await fetch(url, { signal: AbortSignal.timeout(30_000), ...how });
+    if (!response.ok) throw new Error(`${response.status} from ${url}`);
+    return response.blob();
+  };
+  try {
+    return await from(address, { credentials: 'omit', referrerPolicy: 'no-referrer' });
+  } catch {
+    return from(`./image?url=${encodeURIComponent(address)}`);
+  }
+}
+
+const MISSING = "The image couldn't be loaded from its address.";
+
+/** Loads an image from an address that was pasted or dropped. */
+async function bring(address: string) {
+  const own = ++loads;
+  try {
+    const picture = await fetched(address);
+    if (own === loads) await load(picture, address);
+  } catch (error) {
+    console.error(error);
+    if (own === loads) tell(MISSING);
+  }
+}
+
+/** Puts a link's image behind its colors, as the link has it. */
+async function follow({ image, spec: { wash }, place }: Link) {
+  if (!image || !wash) return;
+  const own = ++loads;
+  try {
+    const photo = await drawing.load(await fetched(image));
+    if (own !== loads) return;
+    editor.show({ ...photo, source: image }, wash, place);
+    coming = undefined;
+    ask();
+  } catch (error) {
+    console.error(error);
+    if (own === loads) tell(MISSING);
+  }
+}
+
+/** The address of an image on another page, dragged or copied from there. */
+const addressIn = (data: DataTransfer | null) =>
+  imageAddress((data?.getData('text/uri-list') || data?.getData('text/plain'))?.trim());
 
 const picture = (data: DataTransfer | null) =>
   [...(data?.files ?? [])].find((f) => f.type.startsWith('image/'));
@@ -602,9 +662,17 @@ file.addEventListener('change', async () => {
 document.addEventListener('dragover', (e) => e.preventDefault());
 document.addEventListener('drop', (e) => {
   e.preventDefault();
-  load(picture(e.dataTransfer) ?? e.dataTransfer?.files[0]);
+  const address = addressIn(e.dataTransfer);
+  const dropped = picture(e.dataTransfer) ?? e.dataTransfer?.files[0];
+  if (dropped) load(dropped);
+  else if (address) bring(address);
 });
-document.addEventListener('paste', (e) => load(picture(e.clipboardData)));
+document.addEventListener('paste', (e) => {
+  const address = addressIn(e.clipboardData);
+  const pasted = picture(e.clipboardData);
+  if (pasted) load(pasted);
+  else if (address) bring(address);
+});
 
 // Choosing an effect that is off adds it.
 for (const [name, button] of Object.entries(effects)) {
@@ -727,7 +795,7 @@ function go(open: boolean, keys: boolean) {
 /** Edits the wallpaper that is showing, as it is, a turn half done too. */
 function begin(keys = false) {
   if (!editor.photo) editor = new Editor(caught(editor.spec));
-  history.pushState(null, '', `./edit#${writeAddress(editor.spec)}`);
+  history.pushState(null, '', `./edit${address()}`);
   go(false, keys);
 }
 edit.addEventListener('click', (e) => {
@@ -764,10 +832,13 @@ addEventListener('resize', () => {
   ask();
 });
 addEventListener('hashchange', () => {
-  const spec = readAddress(location.hash);
-  if (!spec || writeAddress(spec) === writeAddress(editor.spec)) return;
+  const link = readLink({ hash: location.hash });
+  if (!link || `#${writeLink(link)}` === address()) return;
   stop();
-  editor = new Editor(spec);
+  loads++;
+  coming = link.image ? link : undefined;
+  editor = new Editor(link.spec);
+  follow(link);
   selected = undefined;
   ask();
 });
@@ -792,3 +863,4 @@ if (opened && !given && !still.matches) {
   play(to);
 }
 show();
+if (given) follow(given);
