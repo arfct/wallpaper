@@ -493,6 +493,26 @@ final class PhoneEditorTests: XCTestCase {
     @MainActor private func percent(_ slider: XCUIElement) -> Int { across(slider.value as! String) }
 
     /// Opens the editor with nothing on the colors.
+    /// A link's wallpaper takes the place of this one once the person says so, and its image comes from the web. Needs the network.
+    @MainActor func testALinkOpensWithItsImage() {
+        let app = XCUIApplication()
+        app.launchEnvironment["_XCAppClipURL"] = "https://wallpaper.fyi/edit#colors=0.8-0.155-62,0.4-0.135-300&texture=linen&image=https://www.gstatic.com/webp/gallery/1.jpg&blend=darken&zoom=1.5"
+        app.launch()
+        XCTAssert(app.alerts.buttons["Replace"].waitForExistence(timeout: 10))
+        shoot("1 asked")
+        app.alerts.buttons["Replace"].tap()
+        XCTAssertEqual(app.buttons["Texture"].value as? String, "On")
+        XCTAssert(app.sliders["Image blur"].waitForExistence(timeout: 30))
+        sleep(2)
+        shoot("2 image")
+        app.buttons["More"].tap()
+        XCTAssert(app.buttons["Share Link"].waitForExistence(timeout: 3))
+        shoot("3 more")
+        app.buttons["Share Link"].tap()
+        sleep(4)
+        shoot("4 share")
+    }
+
     @MainActor private func start() -> XCUIApplication {
         let app = XCUIApplication()
         app.launch()

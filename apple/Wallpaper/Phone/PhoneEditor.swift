@@ -32,7 +32,7 @@ struct PhoneEditor: View {
     @State private var missing = false
     @State private var about = false
     /// The wallpaper in a link, until the person says whether it takes the place of theirs.
-    @State private var linked: ColorWallpaper.Spec?
+    @State private var linked: WallpaperLink?
     #endif
     @State private var notice: String?
     @State private var working = false
@@ -76,7 +76,7 @@ struct PhoneEditor: View {
             .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
                 if let url = activity.webpageURL { follow(url) }
             }
-            .task { if let url = WallpaperLink.debug { follow(url) } }
+            .task { if let url = OpenedLink.debug { follow(url) } }
             #if APPCLIP
             .appStoreOverlay(isPresented: $offering) { SKOverlay.AppClipConfiguration(position: .bottom) }
             .sheet(item: $sharing) { picture in
@@ -87,8 +87,8 @@ struct PhoneEditor: View {
                 .presentationDetents([.medium, .large])
             }
             #else
-            .alert("Replace Your Wallpaper?", isPresented: Binding { linked != nil } set: { if !$0 { linked = nil } }, presenting: linked) { spec in
-                Button("Replace", role: .destructive) { open(spec) }
+            .alert("Replace Your Wallpaper?", isPresented: Binding { linked != nil } set: { if !$0 { linked = nil } }, presenting: linked) { link in
+                Button("Replace", role: .destructive) { open(link) }
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
                 Text("The wallpaper in this link takes the place of the one you're editing.")
@@ -109,7 +109,7 @@ struct PhoneEditor: View {
                 case .failed:
                     Self.log.error("shortcut: \(url.query() ?? "no reason", privacy: .public)")
                     tell("The wallpaper wasn't set. Shortcuts can only replace an ordinary photo, not Photo Shuffle, Weather, Astronomy, Color or Emoji.")
-                case nil: break
+                case nil: follow(url)
                 }
             }
             #endif
@@ -167,6 +167,7 @@ struct PhoneEditor: View {
                 .accessibilityLabel(full ? "Inset preview" : "Full screen preview")
             #if !APPCLIP
             Menu {
+                ShareLink(item: model.link.url) { Label(model.leavesPhotoOut ? "Share Link Without Image" : "Share Link", systemImage: "link") }
                 Button("About", systemImage: "info.circle") { about = true }
             } label: { RoundLabel(symbol: "ellipsis") }
                 .accessibilityLabel("More")
@@ -177,18 +178,34 @@ struct PhoneEditor: View {
 
     private func tell(_ text: String) { notice = text }
 
-    /// Opens a link's wallpaper with the editor over it.
-    private func open(_ spec: ColorWallpaper.Spec) {
-        model = WallpaperEditorModel(.init(spec: spec, motion: .still))
+    /// Opens a link's wallpaper with the editor over it. Its image comes after its colors.
+    private func open(_ link: WallpaperLink) {
+        var spec = link.spec
+        spec.wash = nil
+        let opened = WallpaperEditorModel(.init(spec: spec, motion: .still))
+        model = opened
         selected = nil
         Task {
-            do { try await model.saveNow() } catch { model.problem = "The settings weren't saved. \(error.localizedDescription)" }
+            do { try await opened.saveNow() } catch { opened.problem = "The settings weren't saved. \(error.localizedDescription)" }
+        }
+        guard let image = link.image else { return }
+        let photos = opened.photoVersion
+        Task {
+            do {
+                let data = try await OpenedLink.image(image)
+                // Another was chosen since.
+                guard opened.photoVersion == photos else { return }
+                opened.load(data, from: link)
+            } catch {
+                Self.log.error("link's image: \(error, privacy: .public)")
+                opened.problem = "The image couldn't be loaded from its address."
+            }
         }
     }
 
     #if APPCLIP
     private func follow(_ url: URL) {
-        if let spec = WallpaperLink.opening(url) { open(spec) }
+        if let link = OpenedLink.opening(url) { open(link) }
     }
 
     /// Only the full app can set the wallpaper. It opens with this one.
@@ -213,7 +230,7 @@ struct PhoneEditor: View {
         }
     }
     #else
-    private func follow(_ url: URL) { linked = WallpaperLink.read(url) }
+    private func follow(_ url: URL) { linked = OpenedLink.read(url) }
 
     /// Runs the shortcut, on what is chosen now.
     private func set() {

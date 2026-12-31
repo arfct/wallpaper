@@ -102,7 +102,7 @@ data class WallpaperLink(val spec: Spec, val image: String? = null, val place: P
             for (part in query.split("&")) {
                 val at = part.indexOf('=')
                 if (at < 1 || part.take(at) in all) continue
-                decoded(part.drop(at + 1))?.let { all[part.take(at)] = it }
+                decoded(part.drop(at + 1))?.takeIf(String::isNotEmpty)?.let { all[part.take(at)] = it }
             }
             fun amount(key: String, usual: Double, low: Double = 0.0, high: Double = 1.0) = (number(all[key]) ?: usual).coerceIn(low, high)
 
