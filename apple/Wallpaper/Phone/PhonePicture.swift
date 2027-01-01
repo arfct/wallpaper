@@ -1,6 +1,8 @@
 #if !APPCLIP
 import AppIntents
+import OSLog
 import Photos
+import SharedWallpaper
 #endif
 import UniformTypeIdentifiers
 import WallpaperKit
@@ -26,8 +28,7 @@ enum PhonePicture {
         return long > short * 1.6 ? CGSize(width: short, height: long) : size
     }
 
-    @concurrent static func png(_ kept: WallpaperStore.Kept) async throws -> Data {
-        let size = display
+    @concurrent static func png(_ kept: WallpaperStore.Kept, size: CGSize = display) async throws -> Data {
         guard let image = WallpaperLayer.still(kept, width: Int(size.width), height: Int(size.height)) else { throw Failure.notDrawn }
         return try WallpaperPicture.png(image)
     }
@@ -45,13 +46,41 @@ enum PhonePicture {
 
 // Shortcuts and Photos don't work in a clip.
 #if !APPCLIP
+/// The picture the shortcut was last given, kept until Shortcuts says it set it. Then our other apps get it, as `SharedWallpaper`.
+enum GivenPicture {
+    private struct Given: Codable {
+        let wallpaper: SharedWallpaper
+        let png: Data
+    }
+
+    private static var file: URL { URL.cachesDirectory.appending(path: "given.plist") }
+
+    static func keep(_ png: Data, size: CGSize) throws {
+        // One left from before isn't what is being set now.
+        try? FileManager.default.removeItem(at: file)
+        guard let wallpaper = Screens.shared(size) else { return }
+        try PropertyListEncoder().encode(Given(wallpaper: wallpaper, png: png)).write(to: file, options: .atomic)
+    }
+
+    @concurrent static func share() async throws {
+        let given = try PropertyListDecoder().decode(Given.self, from: Data(contentsOf: file))
+        var wallpaper = given.wallpaper
+        wallpaper.date = .now
+        try wallpaper.save(given.png)
+        try? FileManager.default.removeItem(at: file)
+    }
+}
+
 /// The action the shortcut starts with, shown as Artifact Wallpaper. The shortcut names it by this type's name, so renaming the type breaks the shared one and those already added.
 struct MakeWallpaper: AppIntent {
     static let title: LocalizedStringResource = "Artifact Wallpaper"
     static let description = IntentDescription("Returns the wallpaper last made in Artifact Wallpaper as a picture sized for this device's largest display.")
 
     func perform() async throws -> some IntentResult & ReturnsValue<IntentFile> {
-        let data = try await PhonePicture.png(WallpaperStore.load())
+        let size = PhonePicture.display
+        let data = try await PhonePicture.png(WallpaperStore.load(), size: size)
+        // The wallpaper is set whether or not our other apps can be told.
+        do { try GivenPicture.keep(data, size: size) } catch { Logger(subsystem: "com.artifact.wallpaper", category: "phone").error("given: \(error, privacy: .public)") }
         return .result(value: IntentFile(data: data, filename: "Artifact Wallpaper.png", type: .png))
     }
 }
