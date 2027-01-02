@@ -19,10 +19,10 @@ import kotlin.math.sin
  * the ladder, a quadratic in the step, times a light and a dark number of
  * the family's own, and never more near white than [cap] allows.
  *
- * Euclid has eighteen families with a hue; a hue between two of them takes
- * numbers between theirs. Amber's and yellow's own pivots and bends, and
- * chartreuse's mixing, are Euclid's hand adjustments and are left out, so
- * those three ramps are near Euclid's rather than on it.
+ * Euclid has twenty families with a hue; a hue between two of them takes
+ * numbers between theirs. Amber's and yellow's own pivots and bends and
+ * cyan's bend are Euclid's hand adjustments and are left out, so those
+ * three ramps are near Euclid's rather than on it.
  */
 object Euclid {
     /** The steps of a ramp, lightest first. */
@@ -64,15 +64,17 @@ object Euclid {
         Family("orange", 47.6, 0.904, 0.956),
         Family("amber", 77.81, 0.962 * 0.8838, 0.976 * 0.8838, 1.3),
         Family("yellow", 98.32, 0.98, 0.96),
-        Family("chartreuse", 116.0, 0.942, 1.135),
+        Family("chartreuse", 120.0, 0.942, 1.135),
         Family("lime", 130.85, 0.889, 0.931),
         Family("green", 143.58, 0.71, 0.78, 1.3),
         Family("emerald", 162.48, 0.707, 0.836, 1.3),
         Family("teal", 182.5, 0.753, 0.822, 1.3),
         Family("cyan", 210.22, 0.92, 0.832, 1.3),
         Family("sky", 233.02, 0.979 * 0.8475, 0.869 * 0.8475),
-        Family("blue", 259.82, 0.997, 0.851),
-        Family("indigo", 277.12, 1.002, 0.896),
+        Family("blue", 246.0, 1.009, 0.916),
+        Family("cobalt", 259.82, 0.997, 0.851),
+        Family("indigo", 268.0, 1.002, 0.896),
+        Family("iris", 281.02, 1.009, 0.922),
         Family("violet", 292.72, 0.994, 0.985),
         Family("purple", 303.9, 1.015, 0.991),
         Family("fuchsia", 322.15, 0.976, 0.961),
@@ -132,6 +134,20 @@ object Euclid {
         return if (pos >= 0) ColorWallpaper.shadeBend(hue) * amount else series(TINT_BEND, hue) * TINT * amount
     }
 
+    /**
+     * The hue at its 500 of the ramp that has hue [h] at a gray of lightness
+     * [l]: [bend] undone. A hue and its bend together always rise with the
+     * hue, and no bend is as much as [MOST_BEND], so halving finds it.
+     */
+    private fun unbend(h: Double, l: Double): Double {
+        var low = h - MOST_BEND
+        var high = h + MOST_BEND
+        repeat(40) { val mid = (low + high) / 2; if (mid + bend(mid, l) < h) low = mid else high = mid }
+        return norm((low + high) / 2)
+    }
+
+    private const val MOST_BEND = 40.0
+
     /** A color's luminance (CIE Y), white's being 1. */
     fun luminance(color: Oklch): Double {
         val p3 = ColorWallpaper.linearP3(color)
@@ -173,8 +189,7 @@ object Euclid {
     fun around(color: Oklch): List<Oklch> {
         val middle = ColorWallpaper.fit(color)
         val gray = cbrt(luminance(middle).coerceIn(0.0, 1.0))
-        var hue = norm(middle.h)
-        repeat(32) { hue = norm(middle.h - bend(hue, gray)) }
+        val hue = unbend(middle.h, gray)
         val family = family(hue)
         fun chroma(at: Double, l: Double, h: Double): Double = minOf(share(family, at) * ColorWallpaper.maxChroma(l, h), cap(l))
         val own = chroma(gray, middle.l, middle.h)
@@ -210,9 +225,7 @@ object Euclid {
         if (color.c < 0.004) return null
         val y = luminance(color)
         val step = STEPS.minBy { abs(luminance(Oklch(LADDER[index(it)], 0.0, 0.0)) - y) }
-        // The bend depends on the hue it starts from; passes settle it.
-        var hue = color.h
-        repeat(32) { hue = norm(color.h - bend(hue, step)) }
+        val hue = unbend(color.h, LADDER[index(step)])
         val there = step(hue, step)
         val turn = abs(((there.h - color.h + 540.0) % 360.0) - 180.0)
         return if (abs(there.l - color.l) < 0.003 && abs(there.c - color.c) < 0.003 && turn < 0.5) Place(hue, step) else null

@@ -119,12 +119,23 @@ object ColorWallpaper {
     /** Euclid's `hueBend.ease`: the bend grows as distance to this power, so the ramp leaves its color without a corner. */
     const val BEND_EASE = 1.5
 
+    /**
+     * Chartreuse, whose hue Euclid holds as it darkens (`shadeBend` 0 in
+     * `palette/spec.json`), and its neighbors yellow and lime, by where the
+     * bend is whole again.
+     */
+    const val HELD_HUE = 120.0
+    const val HELD_FROM = 98.32
+    const val HELD_TO = 130.85
+
     /** The degrees Euclid's shading turns a ramp of hue [h] by its 950. */
     fun shadeBend(h: Double): Double {
         val th = Math.toRadians(h)
         var sum = 0.0
         for (n in 1..SHADE_BEND.size / 2) sum += SHADE_BEND[2 * n - 2] * cos(n * th) + SHADE_BEND[2 * n - 1] * sin(n * th)
-        return sum
+        val hue = (h % 360.0 + 360.0) % 360.0
+        val share = if (hue < HELD_HUE) (HELD_HUE - hue) / (HELD_HUE - HELD_FROM) else (hue - HELD_HUE) / (HELD_TO - HELD_HUE)
+        return sum * minOf(share, 1.0)
     }
 
     /** The most chroma Home's picker offers: about the most Display P3 holds, at its green. */
