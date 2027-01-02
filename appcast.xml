@@ -4,6 +4,23 @@
         <title>Artifact Wallpaper</title>
         <item>
             <title>1.0</title>
+            <pubDate>Sat, 02 Jan 2027 12:00:50 -0800</pubDate>
+            <link>https://wallpaper.fyi</link>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>55</sparkle:version>
+            <sparkle:shortVersionString>1.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[- **Switches:** each effect has a switch in place of its minus. An effect turned off keeps its row, dimmed, and comes back as it was, the image and its place included.
+- **Turn:** two fingers on the trackpad turn the image. It always covers the wallpaper.
+- **Reset:** in the app's menu. It puts back the wallpaper a new install has, and asks first.
+- **Automatic gradients:** new blues and a greener chartreuse. A wallpaper with an automatic gradient in those hues shifts slightly when redrawn.
+
+Only copies with Beta Updates turned on get this beta through the app's updates.
+]]></description>
+            <enclosure url="https://github.com/arfct/wallpaper/releases/download/v1.0-55/Artifact-Wallpaper.zip" length="5237026" type="application/octet-stream" sparkle:edSignature="ZhXqjsgNSh0UyWKLie1PfxV21z2odA1R91xYyMactRaF3wZ3DfBSBICq32aNjqBc9+nqm84F5IK0CuFJY1h6AQ=="/>
+        </item>
+        <item>
+            <title>1.0</title>
             <pubDate>Thu, 31 Dec 2026 07:46:57 -0800</pubDate>
             <link>https://wallpaper.fyi</link>
             <sparkle:channel>beta</sparkle:channel>
