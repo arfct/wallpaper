@@ -124,6 +124,8 @@ final class PhoneEditorTests: XCTestCase {
         XCTAssertEqual(app.sliders["Highlight strength"].value as? String, "50%")
         sleep(2)
         shoot("1 lighting")
+        // It ends where the buttons beside the preview do, clear of the amount.
+        XCTAssertEqual(app.switches["Lighting"].firstMatch.frame.maxX, app.buttons["More"].frame.maxX, accuracy: 3)
         app.sliders["Highlight strength"].adjust(toNormalizedSliderPosition: 0.8)
         let strength = app.sliders["Highlight strength"].value as? String
         flip("Lighting", app)
