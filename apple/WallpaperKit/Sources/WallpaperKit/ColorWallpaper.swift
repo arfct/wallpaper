@@ -106,6 +106,11 @@ public enum ColorWallpaper {
     /// The first wallpaper's color.
     public static let firstColor = parse("#1e1e1e")!
 
+    /// Chartreuse, whose hue Euclid holds as it darkens, and its neighbors yellow and lime, by where the bend is whole again.
+    static let heldHue = 120.0
+    static let heldFrom = 98.32
+    static let heldTo = 130.85
+
     /// The degrees Euclid's shading turns a ramp of hue `h` by its 950.
     static func shadeBend(_ h: Double) -> Double {
         let th = radians(h)
@@ -113,7 +118,9 @@ public enum ColorWallpaper {
         for n in 1...shadeBendSeries.count / 2 {
             sum += shadeBendSeries[2 * n - 2] * cos(Double(n) * th) + shadeBendSeries[2 * n - 1] * sin(Double(n) * th)
         }
-        return sum
+        let hue = turn(h)
+        let share = hue < heldHue ? (heldHue - hue) / (heldHue - heldFrom) : (hue - heldHue) / (heldTo - heldHue)
+        return sum * min(share, 1)
     }
 
     /// A shade of `color`, darker by `by`, its hue bent as

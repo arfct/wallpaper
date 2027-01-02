@@ -24,22 +24,24 @@ enum Euclid {
     }
 
     /// Rose, red, orange, amber, yellow, chartreuse, lime, green, emerald,
-    /// teal, cyan, sky, blue, indigo, violet, purple, fuchsia and pink.
+    /// teal, cyan, sky, blue, cobalt, indigo, iris, violet, purple, fuchsia and pink.
     private static let families = [
         Family(16.44, 0.842, 0.933),
         Family(29.53, 0.829 * 0.9593, 0.883 * 0.9593),
         Family(47.6, 0.904, 0.956),
         Family(77.81, 0.962 * 0.8838, 0.976 * 0.8838, 1.3),
         Family(98.32, 0.98, 0.96),
-        Family(116, 0.942, 1.135),
+        Family(120, 0.942, 1.135),
         Family(130.85, 0.889, 0.931),
         Family(143.58, 0.71, 0.78, 1.3),
         Family(162.48, 0.707, 0.836, 1.3),
         Family(182.5, 0.753, 0.822, 1.3),
         Family(210.22, 0.92, 0.832, 1.3),
         Family(233.02, 0.979 * 0.8475, 0.869 * 0.8475),
+        Family(246, 1.009, 0.916),
         Family(259.82, 0.997, 0.851),
-        Family(277.12, 1.002, 0.896),
+        Family(268, 1.002, 0.896),
+        Family(281.02, 1.009, 0.922),
         Family(292.72, 0.994, 0.985),
         Family(303.9, 1.015, 0.991),
         Family(322.15, 0.976, 0.961),
@@ -62,6 +64,17 @@ enum Euclid {
     /// Tints keep the 500's hue.
     private static func bend(_ hue: Double, _ l: Double) -> Double {
         ColorWallpaper.shadeBend(hue) * pow(shade(l), ColorWallpaper.bendEase)
+    }
+
+    /// The hue at its 500 of the ramp that has hue `h` at a gray of lightness `l`: `bend` undone.
+    private static func unbend(_ h: Double, _ l: Double) -> Double {
+        var low = h - 40
+        var high = h + 40
+        for _ in 0..<40 {
+            let mid = (low + high) / 2
+            if mid + bend(mid, l) < h { low = mid } else { high = mid }
+        }
+        return ColorWallpaper.turn((low + high) / 2)
     }
 
     private static func bell(_ l: Double) -> Double {
@@ -113,8 +126,7 @@ enum Euclid {
     private static func make(_ color: ColorWallpaper.Oklch) -> [ColorWallpaper.Oklch] {
         let middle = ColorWallpaper.fit(color)
         let gray = cbrt(ColorWallpaper.clamp(luminance(middle)))
-        var hue = ColorWallpaper.turn(middle.h)
-        for _ in 0..<32 { hue = ColorWallpaper.turn(middle.h - bend(hue, gray)) }
+        let hue = unbend(middle.h, gray)
         let family = family(hue)
         func chroma(_ g: Double, _ l: Double, _ h: Double) -> Double { min(share(family, g) * ColorWallpaper.maxChroma(l, h), cap(l)) }
         let own = chroma(gray, middle.l, middle.h)

@@ -71,6 +71,11 @@ export const bottom = (spec: Spec): Oklch => {
   return ramp[ramp.length - 1];
 };
 
+/** Chartreuse, whose hue Euclid holds as it darkens, and its neighbors yellow and lime, by where the bend is whole again. */
+const HELD_HUE = 120;
+const HELD_FROM = 98.32;
+const HELD_TO = 130.85;
+
 /** The degrees Euclid's shading turns a ramp of hue `h` by its 950. */
 export function shadeBend(h: number): number {
   const th = radians(h);
@@ -78,7 +83,12 @@ export function shadeBend(h: number): number {
   for (let n = 1; n <= SHADE_BEND.length / 2; n++) {
     sum += SHADE_BEND[2 * n - 2] * Math.cos(n * th) + SHADE_BEND[2 * n - 1] * Math.sin(n * th);
   }
-  return sum;
+  const hue = turn(h);
+  const share =
+    hue < HELD_HUE
+      ? (HELD_HUE - hue) / (HELD_HUE - HELD_FROM)
+      : (hue - HELD_HUE) / (HELD_TO - HELD_HUE);
+  return sum * Math.min(share, 1);
 }
 
 /** A shade of `color`, darker by `by`, its hue bent as Euclid bends a ramp, and as vivid there. */
