@@ -27,11 +27,13 @@ Each slider has its value beside it, as a whole percentage in digits of one widt
 
 ## The editor
 
-- The wallpaper is drawn small in the display's shape and corners, on black. Under it are a row for the selected effect and the effects: Color, Image, Texture, Bend, Lighting. An effect that is off is dimmed, and choosing it adds it. The minus on its row takes it off.
+- The wallpaper is drawn small in the display's shape and corners, on black. Under it are a row for the selected effect and the effects: Color, Image, Texture, Bend, Lighting. An effect that is off is dimmed, and choosing it turns it on. The switch on its row turns it off and on again as it was, and the row stays, dimmed, while it is off (Nicholas).
 - Color's row has the kind of gradient, Swap and Random. The middle color is moved by its dot on the preview, and has no slider. With a photo there is a second row, the blend and its strength, because the blend is how the colors lie over the photo. A blend starts at 100%, and Fade at 50% (Nicholas, 2026-12-29).
 - The blends are named for what they do, in this order: Recolor (was Duotone), Darken (Multiply), Lighten (Screen), Soft (Soft light), Bold (Hard light), Tint (Color) and Fade (Blend). Their keys in a kept wallpaper don't change, so `tint` is Fade and `color` is Tint.
-- Image's row chooses the photo: a button for each place one can come from (Photos and Files on the iPhone and Mac, the camera too on Android, one button on the web), and the minus. A second row has Blur, which is dimmed until there is a texture.
-- On the preview, the colors have their dots and the picker beside them. With an effect selected, a drag or pinch changes it: a texture's size, a curve's bend, where the light is, the photo's place and size.
+- Image's row chooses the photo: a button for each place one can come from (Photos and Files on the iPhone and Mac, the camera too on Android, one button on the web), and has the switch. A second row has Blur, which is dimmed until there is a texture.
+- On the preview, the colors have their dots and the picker beside them. With an effect selected, a drag or pinch changes it: a texture's size, a curve's bend, where the light is, the photo's place, size and turn. A pinch turns the photo as the fingers turn, and holds it within 4 degrees of upright or a quarter turn. The photo always covers, so a turn can make it larger.
+- Reset puts back the wallpaper a new install has. It asks first on the iPhone, Mac and web, which save as they go. On Android only Apply keeps it, so it doesn't ask.
+- The iPhone and Android can save a picture to Photos each time the wallpaper is set or applied. It is off at first.
 - A button fills the display with the preview, with the controls on a sheet over it.
 
 Android keeps its live wallpaper, tilt-lighting and parallax. Its check sets the wallpaper, with no shortcut to set up. Quicksilver kept `WallpaperSheet`, with the new sliders, until 2026-12-30, when Nicholas chose this editor for it too. An app can give the editor a picture of its own screen (`WallpaperEditor.overlay`), as Quicksilver does with Home, to judge the wallpaper under it.

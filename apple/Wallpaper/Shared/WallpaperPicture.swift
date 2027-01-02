@@ -56,34 +56,8 @@ enum WallpaperPicture {
         ] as CFDictionary)
     }
 
-    /// What part of a photo shows: the place on it at the middle of the picture, 0 to 1 across and down, and how many times larger it is than it need be to cover.
-    struct Place: Equatable {
-        var x = 0.5
-        var y = 0.5
-        var zoom = 1.0
-
-        static let zooms = 1.0...3.0
-
-        /// The size a photo of `image` is drawn at to cover `canvas`.
-        func size(of image: CGSize, covering canvas: CGSize) -> CGSize {
-            let scale = max(canvas.width / image.width, canvas.height / image.height) * zoom
-            return CGSize(width: image.width * scale, height: image.height * scale)
-        }
-
-        /// The nearest place at which the photo covers `canvas`.
-        func fitted(_ image: CGSize, covering canvas: CGSize) -> Place {
-            var place = self
-            place.zoom = min(max(zoom, Self.zooms.lowerBound), Self.zooms.upperBound)
-            let size = place.size(of: image, covering: canvas)
-            let (across, down) = (min(canvas.width / size.width, 1) / 2, min(canvas.height / size.height, 1) / 2)
-            place.x = min(max(x, across), 1 - across)
-            place.y = min(max(y, down), 1 - down)
-            return place
-        }
-    }
-
     /// The wallpaper at `width` by `height`: the colors, or the photo, scaled to cover and put at its `place`, seen through the texture, washed with the colors, lit and, with `dims`, darkened.
-    static func draw(_ spec: ColorWallpaper.Spec, photo: CGImage?, place: Place = Place(), dims: Bool = false, width w: Int, height h: Int) -> CGImage? {
+    static func draw(_ spec: ColorWallpaper.Spec, photo: CGImage?, place: PhotoPlace = PhotoPlace(), dims: Bool = false, width w: Int, height h: Int) -> CGImage? {
         let unit = unit(w, h)
         guard let photo else { return image(ColorWallpaper.render(spec, width: w, height: h, unit: unit), width: w, height: h) }
         // A bent photo is laid on its sheet from a larger one.
@@ -95,8 +69,10 @@ enum WallpaperPicture {
             let (own, canvas) = (CGSize(width: photo.width, height: photo.height), CGSize(width: pw, height: ph))
             let place = place.fitted(own, covering: canvas)
             let size = place.size(of: own, covering: canvas)
-            // Its y axis points up.
-            context.draw(photo, in: CGRect(x: canvas.width / 2 - place.x * size.width, y: canvas.height / 2 - (1 - place.y) * size.height, width: size.width, height: size.height))
+            // Its y axis points up, and a turn the other way.
+            let (cos, sin) = place.bearing
+            context.concatenate(CGAffineTransform(a: cos, b: -sin, c: sin, d: cos, tx: canvas.width / 2, ty: canvas.height / 2))
+            context.draw(photo, in: CGRect(x: -place.x * size.width, y: -(1 - place.y) * size.height, width: size.width, height: size.height))
             return true
         }
         guard drawn else { return nil }

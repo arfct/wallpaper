@@ -37,6 +37,14 @@ export interface Layout {
 }
 
 const BUTTON = 48;
+/** How many buttons are beside the preview, and the sizes and gaps they can have. */
+const COUNT = 7;
+const BUTTONS = [
+  [BUTTON, 12],
+  [44, 8],
+  [40, 8],
+  [36, 8],
+] as const;
 /** How far the sheet is from the window's edges on a phone, and the controls from the sheet's. */
 const MARGIN = 12;
 const PICKER = 216;
@@ -66,7 +74,11 @@ export function layout(
   const pad = small ? 12 : 20;
   const inner = small ? 8 + pad : MARGIN + pad;
 
-  const size = h < 360 ? 40 : h < 600 ? 44 : BUTTON;
+  // Smaller in a short window, so that all of them fit.
+  const column = beside ? h - top : foot - top - (full ? 16 : 0);
+  const [size, gap] =
+    BUTTONS.find(([size, gap]) => COUNT * size + (COUNT - 1) * gap <= column) ??
+    BUTTONS[BUTTONS.length - 1];
 
   let room: Size;
   // The least the controls need beside the preview, and more in a wider window.
@@ -111,13 +123,7 @@ export function layout(
   const most = beside ? Math.min(ph, foot - 12 - y) : full ? foot - 28 : ph;
   return {
     preview: { x, y, w: pw, h: ph },
-    // Smaller in a short window, so that all of them fit.
-    buttons: {
-      x: right + BUTTON - size,
-      y: top,
-      size,
-      gap: h < 600 ? 8 : 12,
-    },
+    buttons: { x: right + BUTTON - size, y: top, size, gap },
     controls,
     sheet: { x: controls.x - pad, y: foot - 16, w: controls.w + 2 * pad, h: tall + 32 },
     dots,

@@ -6,7 +6,7 @@
 import { BIAS_MAX, BIAS_MIN, clamp, type Oklch, parse, type Spec } from './color';
 import { AXES } from './curve';
 import { read } from './line';
-import { type PhotoPlace, WHOLE, ZOOM_MAX, ZOOM_MIN } from './place';
+import { around, type PhotoPlace, WHOLE, ZOOM_MAX, ZOOM_MIN } from './place';
 import { isKind, SIZE_MAX, SIZE_MIN } from './texture';
 import { BLENDS, BLUR_MAX, type Blend, SATURATION_MAX } from './wash';
 
@@ -84,6 +84,7 @@ export function writeLink({ spec, image, place }: Link): string {
     add('blur', short(blur), '1');
     add('position', `${short(place.x)},${short(place.y)}`, '0.5,0.5');
     add('zoom', short(place.zoom), '1');
+    add('rotation', short(place.turn, 1), '0');
   }
   return parts.join('&');
 }
@@ -172,7 +173,12 @@ function readValues(query: string): Link | undefined {
     blur: amount('blur', 1, 0, BLUR_MAX),
   };
   const [x, y] = numbers(all.get('position'), 2) ?? [0.5, 0.5];
-  const place = { x: clamp(x), y: clamp(y), zoom: amount('zoom', 1, ZOOM_MIN, ZOOM_MAX) };
+  const place = {
+    x: clamp(x),
+    y: clamp(y),
+    zoom: amount('zoom', 1, ZOOM_MIN, ZOOM_MAX),
+    turn: around(number(all.get('rotation')) ?? 0),
+  };
   return { spec, image, place };
 }
 

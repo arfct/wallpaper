@@ -34,8 +34,11 @@ enum PhonePicture {
     }
 
     #if !APPCLIP
+    /// Whether pictures can be added to Photos, which it asks the first time.
+    static func allowed() async -> Bool { await PHPhotoLibrary.requestAuthorization(for: .addOnly) == .authorized }
+
     @concurrent static func save(_ kept: WallpaperStore.Kept) async throws {
-        guard await PHPhotoLibrary.requestAuthorization(for: .addOnly) == .authorized else { throw Failure.notAllowed }
+        guard await allowed() else { throw Failure.notAllowed }
         let data = try await png(kept)
         try await PHPhotoLibrary.shared().performChanges { @Sendable in
             PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)

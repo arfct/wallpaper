@@ -31,7 +31,7 @@ struct EditorPreview: View {
         case .bottom: place.dots.bottom
         }
         WallpaperPreview(model: model, size: size, picture: place.picture, shape: place.shape, dots: selected == nil, ends: place.dots, middles: place.middles, picking: $picking)
-            .overlay { if let selected { PreviewTouch(model: model, effect: selected, size: size, picture: place.picture) } }
+            .overlay { if let selected, model.has(selected) { PreviewTouch(model: model, effect: selected, size: size, picture: place.picture) } }
             .overlay(alignment: .topLeading) {
                 if selected == nil, picking {
                     ColorPanel(model: model)
@@ -62,7 +62,31 @@ struct RoundLabel: View {
     }
 }
 
+extension WallpaperEditorModel {
+    /// The wallpaper a new install has, saved in the place of the one there is.
+    static func reset() -> WallpaperEditorModel { replacing(.init()) }
+
+    /// An editor of `kept`, saved at once.
+    static func replacing(_ kept: WallpaperStore.Kept) -> WallpaperEditorModel {
+        let model = WallpaperEditorModel(kept)
+        Task {
+            do { try await model.saveNow() } catch { model.problem = "The settings weren't saved. \(error.localizedDescription)" }
+        }
+        return model
+    }
+}
+
 extension View {
+    /// Asks before a reset, which can't be undone.
+    func resets(_ asking: Binding<Bool>, _ reset: @escaping () -> Void) -> some View {
+        alert("Reset Wallpaper?", isPresented: asking) {
+            Button("Reset", role: .destructive, action: reset)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The colors, image and effects go back to how they started.")
+        }
+    }
+
     /// Says `notice` at the top for a while.
     func saying(_ notice: Binding<String?>) -> some View {
         overlay(alignment: .top) {

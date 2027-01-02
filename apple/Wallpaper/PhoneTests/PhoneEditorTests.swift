@@ -112,7 +112,7 @@ final class PhoneEditorTests: XCTestCase {
         shoot("1 random")
     }
 
-    /// Choosing an effect adds it, its minus takes it off and goes back to Color, and Lighting needs a slope.
+    /// Choosing an effect adds it, its switch turns it off and on as it was, and Lighting needs a slope.
     @MainActor func testEffectsAreAddedAndTakenOff() {
         let app = start()
         XCTAssertFalse(app.buttons["Lighting"].isEnabled)
@@ -124,11 +124,19 @@ final class PhoneEditorTests: XCTestCase {
         XCTAssertEqual(app.sliders["Highlight strength"].value as? String, "50%")
         sleep(2)
         shoot("1 lighting")
-        app.buttons["Remove Lighting"].tap()
-        XCTAssert(app.buttons["Swap Colors"].waitForExistence(timeout: 3))
+        app.sliders["Highlight strength"].adjust(toNormalizedSliderPosition: 0.8)
+        let strength = app.sliders["Highlight strength"].value as? String
+        flip("Lighting", app)
         XCTAssertEqual(app.buttons["Lighting"].value as? String, "Off")
+        XCTAssertFalse(app.sliders["Highlight strength"].isEnabled)
+        sleep(1)
+        shoot("2 off")
+        flip("Lighting", app)
+        XCTAssertEqual(app.buttons["Lighting"].value as? String, "On")
+        XCTAssertEqual(app.sliders["Highlight strength"].value as? String, strength)
+        flip("Lighting", app)
         app.buttons["Bend"].tap()
-        app.buttons["Remove Bend"].tap()
+        flip("Bend", app)
         XCTAssertEqual(app.buttons["Bend"].value as? String, "Off")
         XCTAssertFalse(app.buttons["Lighting"].isEnabled)
     }
@@ -160,7 +168,7 @@ final class PhoneEditorTests: XCTestCase {
         app.buttons["Choose Photo…"].tap()
         sleep(4)
         app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo, '")).firstMatch.tap()
-        XCTAssert(app.buttons["Remove Image"].waitForExistence(timeout: 10))
+        XCTAssert(app.switches["Image"].waitForExistence(timeout: 10))
         XCTAssert(app.buttons["Choose Photo…"].isHittable && app.buttons["Choose File…"].isHittable)
         XCTAssertFalse(app.sliders["Photo strength"].exists)
         XCTAssertEqual(app.buttons["Texture"].value as? String, "On")
@@ -187,8 +195,59 @@ final class PhoneEditorTests: XCTestCase {
         app.launch()
         app.buttons["Image"].tap()
         XCTAssertEqual(app.descendants(matching: .any)["Photo position"].firstMatch.value as? String, moved)
-        app.buttons["Remove Image"].tap()
+        flip("Image", app)
+        XCTAssertEqual(app.buttons["Image"].value as? String, "Off")
         XCTAssertEqual(app.buttons["Texture"].value as? String, "On")
+        flip("Image", app)
+        XCTAssertEqual(app.descendants(matching: .any)["Photo position"].firstMatch.value as? String, moved)
+    }
+
+    /// Two fingers turn the photo, which stays turned, and Reset takes it off.
+    @MainActor func testAPhotoIsTurnedAndReset() {
+        let app = start()
+        app.buttons["Image"].tap()
+        app.buttons["Choose Photo…"].tap()
+        sleep(4)
+        app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo, '")).firstMatch.tap()
+        XCTAssert(app.switches["Image"].waitForExistence(timeout: 10))
+        let photo = app.descendants(matching: .any)["Photo position"].firstMatch
+        sleep(2)
+        shoot("1 upright")
+        photo.rotate(.pi / 6, withVelocity: 1)
+        sleep(1)
+        let turned = photo.value as! String
+        XCTAssert(turned.contains("turned "), turned)
+        XCTAssertFalse(turned.contains("-"), turned)
+        shoot("2 turned")
+        app.terminate()
+        app.launch()
+        app.buttons["Image"].tap()
+        XCTAssertEqual(photo.value as? String, turned)
+        reset(app)
+        XCTAssertEqual(app.buttons["Image"].value as? String, "")
+        sleep(1)
+        shoot("3 reset")
+    }
+
+    /// The setting asks for Photos when it is turned on, and is kept.
+    @MainActor func testSavingWhenSetIsKept() {
+        let app = start()
+        let setting = app.descendants(matching: .any)["Save to Photos When Set"].firstMatch
+        app.buttons["More"].tap()
+        XCTAssert(setting.waitForExistence(timeout: 3))
+        sleep(1)
+        shoot("1 off")
+        setting.tap()
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"].firstMatch
+        if allow.waitForExistence(timeout: 5) { allow.tap() }
+        app.terminate()
+        app.launch()
+        app.buttons["More"].tap()
+        XCTAssert(setting.waitForExistence(timeout: 3))
+        sleep(1)
+        shoot("2 on")
+        XCTAssert(setting.isSelected || setting.value as? String == "1", setting.debugDescription)
+        setting.tap()
     }
 
     /// Blur is on the image's row, and works only with a texture, whose blur it changes.
@@ -198,7 +257,7 @@ final class PhoneEditorTests: XCTestCase {
         app.buttons["Choose Photo…"].tap()
         sleep(4)
         app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo, '")).firstMatch.tap()
-        XCTAssert(app.buttons["Remove Image"].waitForExistence(timeout: 10))
+        XCTAssert(app.switches["Image"].waitForExistence(timeout: 10))
         let blur = app.sliders["Image blur"]
         XCTAssert(blur.waitForExistence(timeout: 3))
         XCTAssertFalse(blur.isEnabled)
@@ -234,7 +293,7 @@ final class PhoneEditorTests: XCTestCase {
         app.buttons["Choose Photo…"].tap()
         sleep(4)
         app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo, '")).firstMatch.tap()
-        XCTAssert(app.buttons["Remove Image"].waitForExistence(timeout: 10))
+        XCTAssert(app.switches["Image"].waitForExistence(timeout: 10))
         app.buttons["Color"].firstMatch.tap()
         XCTAssert(app.buttons["Blend: Recolor"].waitForExistence(timeout: 3))
         XCTAssert(app.buttons["Gradient: Custom"].exists)
@@ -311,7 +370,7 @@ final class PhoneEditorTests: XCTestCase {
         XCTAssert(app.buttons["Curve: Spherical"].exists)
     }
 
-    /// The light goes where the finger is and is kept, and one taken off starts where it did.
+    /// The light goes where the finger is and is kept, also when it is turned off and on.
     @MainActor func testTheLightIsMovedOnThePreview() {
         let app = start()
         app.buttons["Texture"].tap()
@@ -333,9 +392,10 @@ final class PhoneEditorTests: XCTestCase {
         app.launch()
         app.buttons["Lighting"].tap()
         XCTAssertEqual(app.descendants(matching: .any)["Light"].firstMatch.value as? String, moved)
-        app.buttons["Remove Lighting"].tap()
-        app.buttons["Lighting"].tap()
-        XCTAssertEqual(app.descendants(matching: .any)["Light"].firstMatch.value as? String, first)
+        XCTAssertNotEqual(moved, first)
+        flip("Lighting", app)
+        flip("Lighting", app)
+        XCTAssertEqual(app.descendants(matching: .any)["Light"].firstMatch.value as? String, moved)
     }
 
     /// A tap beside the dots puts the picker away and brings it back, and one on a dot brings it.
@@ -517,11 +577,20 @@ final class PhoneEditorTests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
         XCTAssert(app.buttons["Color"].firstMatch.waitForExistence(timeout: 10))
-        for effect in ["Bend", "Image", "Texture", "Lighting"] where app.buttons[effect].value as? String == "On" {
-            app.buttons[effect].tap()
-            app.buttons["Remove \(effect)"].tap()
-        }
+        reset(app)
         return app
+    }
+
+    @MainActor private func reset(_ app: XCUIApplication) {
+        app.buttons["More"].tap()
+        app.buttons["Reset Wallpaper…"].tap()
+        app.alerts.buttons["Reset"].tap()
+        XCTAssert(app.alerts.firstMatch.waitForNonExistence(timeout: 3))
+    }
+
+    /// Turns the selected effect on or off.
+    @MainActor private func flip(_ effect: String, _ app: XCUIApplication) {
+        app.switches[effect].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }
 
     @MainActor private func choose(_ gradient: String, _ app: XCUIApplication) {

@@ -70,7 +70,7 @@ test('effects are added and taken off apart', () => {
   made.addTexture();
   made.bend('vertical');
   made.addHighlight();
-  made.removeTexture();
+  made.remove('texture');
   expect(made.spec.curve).toBeDefined();
   expect(made.spec.reflect).toBeGreaterThan(0);
   made.bend();
@@ -78,31 +78,48 @@ test('effects are added and taken off apart', () => {
   expect(write(made.spec)).toBe(`${THREE} 0.500`);
 });
 
-const texture = { kind: 'damask', depth: 0.6, size: 1 } as const;
-
-test('taking Lighting off puts its light back', () => {
+test('an effect turned on again is as it was', () => {
   const made = editor(`${THREE} 0.500`);
   made.add('texture');
   made.add('highlight');
-  const first = made.lamp;
   made.lamp = [2, 0.4];
+  made.highlight = 0.3;
+  made.bend('pillow');
+  made.curve = -0.2;
+  made.load({ id: 0, file: new Blob(), w: 400, h: 200 });
+  made.pinchPhoto(made.photoPlace, 2, 30, [50, 100], [100, 200]);
+  made.blend = 'multiply';
+  const { look, photoPlace } = made;
+  for (const effect of ['photo', 'texture', 'curve', 'highlight'] as const) {
+    made.remove(effect);
+    expect(made.has(effect)).toBe(false);
+    made.add(effect);
+  }
+  expect(made.look).toEqual(look);
   expect(made.spec.light).toEqual([1, 0.4]);
-  made.remove('highlight');
-  expect(made.spec.light).toBeUndefined();
-  expect(made.lamp).toEqual(first);
-  expect(made.texture).toEqual(texture);
+  expect(made.photoPlace).toEqual(photoPlace);
+});
+
+test('a chosen photo takes the place of one turned off', () => {
+  const made = editor(`${THREE} 0.500`);
+  made.load({ id: 0, file: new Blob(), w: 400, h: 200 });
+  made.remove('photo');
+  made.load({ id: 1, file: new Blob(), w: 400, h: 200 });
+  made.remove('photo');
+  made.add('photo');
+  expect(made.photo?.id).toBe(1);
 });
 
 test("a photo's place goes with it and not into the colors", () => {
   const made = editor(`${THREE} 0.500`);
   made.load({ id: 0, file: new Blob(), w: 400, h: 200 });
-  made.zoomPhoto(made.photoPlace, 2, [50, 100], [100, 200]);
+  made.pinchPhoto(made.photoPlace, 2, 0, [50, 100], [100, 200]);
   made.movePhoto(made.photoPlace, 40, 0, [100, 200]);
   expect(made.photoPlace.zoom).toBe(2);
   expect(made.photoPlace.x).toBeCloseTo(0.45);
   expect(write(made.spec)).toBe(`${THREE} 0.500`);
   made.load({ id: 1, file: new Blob(), w: 400, h: 200 });
-  expect(made.photoPlace).toEqual({ x: 0.5, y: 0.5, zoom: 1 });
+  expect(made.photoPlace).toEqual({ x: 0.5, y: 0.5, zoom: 1, turn: 0 });
 });
 
 test('values are kept as whole percents, inside their ranges', () => {

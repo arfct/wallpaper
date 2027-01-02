@@ -68,8 +68,12 @@ internal class EditorModel(private val editor: WallpaperEditor, start: ColorWall
     /** The colors Custom had when it was left, and the color it left in their place: Custom brings them back while that one is unchanged. */
     private var left: Pair<ColorWallpaper.Spec, Oklch>? = null
 
-    /** The last texture there was, which adding one brings back. */
-    private var lastTexture = WallpaperTexture.Texture(WallpaperTexture.Kind.Damask)
+    /** What each effect was when it was turned off, or what it starts as. */
+    private class OffPhoto(val taken: WallpaperEditor.Taken, val wash: PhotoWash.Wash, val strengths: Map<PhotoWash.Blend, Double>)
+    private var offPhoto by mutableStateOf<OffPhoto?>(null)
+    private var offTexture by mutableStateOf(WallpaperTexture.Texture(WallpaperTexture.Kind.Damask))
+    private var offCurve by mutableStateOf(WallpaperCurve.Curve(WallpaperCurve.Axis.Vertical))
+    private var offHighlight by mutableStateOf<Pair<Double, Point?>?>(null)
 
     /** The look as it is kept: the wash too, where there is a photo. One of nothing stays only beside an effect, without which the line would be a color's. */
     val look: ColorWallpaper.Spec get() = if (editor.photoMode) spec.copy(wash = wash.takeUnless { it.bare && !spec.lit }) else spec
@@ -140,60 +144,62 @@ internal class EditorModel(private val editor: WallpaperEditor, start: ColorWall
     /** Whether Lighting can be chosen: light shows on a slope, and a flat sheet has none. */
     val lights: Boolean get() = kinds.run { texture != null || axis != null || highlight }
 
-    /** Selects an effect, which adds it where there is none. A photo is added by choosing one. */
+    /** Whether there is a photo, or one turned off that can be turned on again. */
+    val holdsPhoto: Boolean get() = editor.photoMode || offPhoto != null
+
+    /** Selects an effect, which turns it on. The first photo is added by choosing one. */
     fun select(effect: Effect?) {
-        when (effect) {
-            Effect.Texture -> if (spec.texture == null) spec = spec.copy(texture = lastTexture)
-            Effect.Curve -> if (spec.curve == null) spec = spec.copy(curve = WallpaperCurve.Curve(WallpaperCurve.Axis.Vertical))
-            Effect.Highlight -> if (spec.reflect == null) spec = spec.copy(reflect = shineFor(spec))
-            Effect.Photo -> {}
-            null -> picking = true
-        }
+        if (effect == null) picking = true else turn(effect, true)
         selected = effect
     }
 
-    /** Takes the selected effect off. */
-    fun remove() {
-        when (selected) {
-            Effect.Photo -> { editor.removePhoto(); fresh() }
-            Effect.Texture -> { spec.texture?.let { lastTexture = it }; spec = spec.copy(texture = null) }
-            Effect.Curve -> spec = spec.copy(curve = null)
-            Effect.Highlight -> spec = spec.copy(reflect = null, light = null)
-            null -> return
+    /** Turns an effect on as it last was, or off. */
+    fun turn(effect: Effect, on: Boolean) {
+        if (has(effect) == on) return
+        when (effect) {
+            Effect.Photo -> if (on) offPhoto?.let {
+                editor.putPhoto(it.taken)
+                wash = it.wash; strengths.clear(); strengths += it.strengths
+                offPhoto = null
+            } else { offPhoto = OffPhoto(editor.takePhoto(), wash, strengths.toMap()); freshWash() }
+            Effect.Texture -> { spec.texture?.let { offTexture = it }; spec = spec.copy(texture = offTexture.takeIf { on }) }
+            Effect.Curve -> { spec.curve?.let { offCurve = it }; spec = spec.copy(curve = offCurve.takeIf { on }) }
+            Effect.Highlight -> spec = if (on) spec.copy(reflect = offHighlight?.first ?: shineFor(spec), light = offHighlight?.second)
+                else { offHighlight = spec.reflect?.let { it to spec.light }; spec.copy(reflect = null, light = null) }
         }
-        selected = null
     }
 
     /** A photo was chosen: it starts as Duotone, whole, with the lighter color on top. */
     fun photoPicked() { fresh(); spec = spec.lightTop; choose(stop); selected = Effect.Photo }
 
     /** A link's image came: it lies under the colors as the link has it. No blend isn't offered, and one of no strength looks the same. */
-    fun photoLinked(to: PhotoWash.Wash) { strengths.clear(); wash = if (to.blend == PhotoWash.Blend.None) to.copy(blend = PhotoWash.Blend.Tint, amount = 0.0) else to }
+    fun photoLinked(to: PhotoWash.Wash) { offPhoto = null; strengths.clear(); wash = if (to.blend == PhotoWash.Blend.None) to.copy(blend = PhotoWash.Blend.Tint, amount = 0.0) else to }
 
-    private fun fresh() { wash = PhotoWash.Wash(PhotoWash.Blend.Duotone); strengths.clear() }
+    private fun fresh() { offPhoto = null; freshWash() }
+    private fun freshWash() { wash = PhotoWash.Wash(PhotoWash.Blend.Duotone); strengths.clear() }
 
     var texture: WallpaperTexture.Kind
-        get() = kinds.texture ?: lastTexture.kind
+        get() = kinds.texture ?: offTexture.kind
         set(kind) { spec = spec.copy(texture = spec.texture?.copy(kind = kind)) }
 
     var depth: Int
-        get() = percent(spec.texture?.depth ?: 0.0)
+        get() = percent((spec.texture ?: offTexture).depth)
         set(to) { spec = spec.copy(texture = spec.texture?.copy(depth = SliderStops.AMOUNT.whole(to.toDouble()) / 100.0)) }
 
     var size: Int
-        get() = percent(spec.texture?.size ?: 1.0)
+        get() = percent((spec.texture ?: offTexture).size)
         set(to) { spec = spec.copy(texture = spec.texture?.copy(size = SliderStops.SIZE.whole(to.toDouble()) / 100.0)) }
 
     var axis: WallpaperCurve.Axis
-        get() = kinds.axis ?: WallpaperCurve.Axis.Vertical
+        get() = kinds.axis ?: offCurve.axis
         set(axis) { spec = spec.copy(curve = spec.curve?.copy(axis = axis)) }
 
     var bend: Int
-        get() = percent(spec.curve?.amount ?: 0.0)
+        get() = percent((spec.curve ?: offCurve).amount)
         set(to) { spec = spec.copy(curve = spec.curve?.copy(amount = SliderStops.CURVE.whole(to.toDouble()) / 100.0)) }
 
     var reflect: Int
-        get() = percent(spec.reflect ?: 0.0)
+        get() = percent(spec.reflect ?: offHighlight?.first ?: 0.0)
         set(to) { spec = spec.copy(reflect = SliderStops.AMOUNT.whole(to.toDouble()) / 100.0) }
 
     private val washing by derivedStateOf { wash.blend }
@@ -223,13 +229,13 @@ internal class EditorModel(private val editor: WallpaperEditor, start: ColorWall
         get() = spec.light ?: Point(0.12, lightest.coerceIn(0.08, 0.92))
         set(to) { spec = spec.copy(light = Point(to.x.coerceIn(0.0, 1.0), to.y.coerceIn(0.0, 1.0))) }
 
-    /** Moves the photo from [start] by a drag of [dx], [dy], then makes it [times] as large about [px], [py] from the middle, over a preview [w] by [h]. */
-    fun movePhoto(start: PhotoPlace, dx: Double, dy: Double, times: Double, px: Double, py: Double, w: Double, h: Double) {
+    /** Moves the photo from [start] by a drag of [dx], [dy], makes it [times] as large and turns it [by] degrees, both about [px], [py] from the middle, over a preview [w] by [h]. */
+    fun movePhoto(start: PhotoPlace, dx: Double, dy: Double, times: Double, by: Double, px: Double, py: Double, w: Double, h: Double) {
         val photo = editor.photo ?: return
         // A bent photo is drawn larger, to reach the edges.
         val (across, down) = WallpaperCurve.needs(spec.curve, w.toInt().coerceAtLeast(1), h.toInt().coerceAtLeast(1))
         val own = photo.width.toDouble() to photo.height.toDouble()
-        val sized = if (times == 1.0) start else start.zoomed(times, px, py, own.first, own.second, across.toDouble(), down.toDouble())
+        val sized = if (times == 1.0 && by == 0.0) start else start.pinched(times, by, px, py, own.first, own.second, across.toDouble(), down.toDouble())
         editor.place = sized.moved(dx, dy, own.first, own.second, across.toDouble(), down.toDouble())
     }
 

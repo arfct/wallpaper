@@ -28,7 +28,7 @@ final class WallpaperEditorModel {
     private(set) var small: CGImage?
     private(set) var wash: PhotoWash.Wash
     /// What part of the photo shows.
-    private(set) var photoPlace: WallpaperPicture.Place
+    private(set) var photoPlace: PhotoPlace
     var motion: WallpaperStore.Motion
     var seconds: Double
     /// Counts the photos chosen and removed.
@@ -144,7 +144,7 @@ final class WallpaperEditorModel {
     /// The light side as a link. A photo from this device can't be in one.
     var link: WallpaperLink {
         guard photo != nil, let source else { return WallpaperLink(spec: lightSpec) }
-        return WallpaperLink(spec: look, image: source, place: .init(x: photoPlace.x, y: photoPlace.y, zoom: photoPlace.zoom))
+        return WallpaperLink(spec: look, image: source, place: photoPlace)
     }
 
     var leavesPhotoOut: Bool { photo != nil && source == nil }
@@ -158,7 +158,7 @@ final class WallpaperEditorModel {
         let motion: WallpaperStore.Motion
         let seconds: Double
         let photo: Int
-        let place: WallpaperPicture.Place
+        let place: PhotoPlace
         let dark: WallpaperStore.Dark
         /// The preview's; a save has both sides.
         var side: Side
@@ -309,57 +309,84 @@ final class WallpaperEditorModel {
     /// Light shows on a slope, and a flat sheet has none.
     var lights: Bool { spec.texture != nil || spec.curve != nil }
 
-    /// Adds any but a photo, which `load` does with one chosen.
+    /// Whether there is a photo, or one turned off that can be turned on again.
+    var holdsPhoto: Bool { photo != nil || off.photo != nil }
+
+    /// Adds an effect as it last was. A photo is added only if one was turned off; `load` takes one chosen.
     func add(_ effect: Effect) {
         guard !has(effect) else { return }
         switch effect {
-        case .curve: axis = .vertical
-        case .photo: break
-        case .texture: spec.texture = lastTexture
+        case .curve: spec.curve = off.curve
+        case .photo:
+            guard let last = off.photo else { return }
+            changePhoto { (photo, source, small) = (last.data, last.source, last.small) }
+            photoVersion += 1
+        case .texture: spec.texture = off.texture
+        case .highlight where off.highlight != nil: (spec.reflect, spec.light) = (off.highlight?.reflect, off.highlight?.light)
         // As much as suits the texture: glass and metal shine more than cloth.
         case .highlight: spec.reflect = spec.texture.map(\.kind.shine).flatMap { $0 > 0 ? $0 : nil } ?? 0.5
-        case .motion: motion = lastMotion
+        case .motion: motion = off.motion
         }
     }
 
     func remove(_ effect: Effect) {
+        guard has(effect) else { return }
         switch effect {
-        case .curve: axis = nil
-        case .photo: removePhoto()
+        case .curve:
+            if let curve = spec.curve { off.curve = curve }
+            spec.curve = nil
+        case .photo:
+            if let photo, let small { off.photo = (photo, source, small) }
+            changePhoto { (photo, source, small) = (nil, nil, nil) }
+            photoVersion += 1
         case .texture:
-            if let texture = spec.texture { lastTexture = texture }
+            if let texture = spec.texture { off.texture = texture }
             spec.texture = nil
-        case .highlight: (spec.reflect, spec.light) = (nil, nil)
+        case .highlight:
+            if let reflect = spec.reflect { off.highlight = (reflect, spec.light) }
+            (spec.reflect, spec.light) = (nil, nil)
         case .motion:
-            if motion != .still { lastMotion = motion }
+            off.motion = motion
             motion = .still
         }
     }
 
-    /// The last texture there was, which adding one brings back.
-    private var lastTexture = WallpaperTexture.Texture(.damask)
-    private var lastMotion = WallpaperStore.Motion.drift
+    /// What each effect was when it was turned off, or what it starts as.
+    private struct Off {
+        var photo: (data: Data, source: String?, small: CGImage)?
+        var texture = WallpaperTexture.Texture(.damask)
+        var curve = WallpaperCurve.Curve(.vertical, amount: 0.5)
+        var highlight: (reflect: Double, light: SIMD2<Double>?)?
+        var motion = WallpaperStore.Motion.drift
+    }
+    private var off = Off()
 
     /// The texture's kind; another keeps the depth and size there are.
     var texture: WallpaperTexture.Kind {
-        get { (spec.texture ?? lastTexture).kind }
+        get { (spec.texture ?? off.texture).kind }
         set { spec.texture?.kind = newValue }
     }
 
-    /// The way the sheet bends, by as much as it did; nil is flat.
-    var axis: WallpaperCurve.Axis? {
-        get { spec.curve?.axis }
-        set { spec.curve = newValue.map { .init($0, amount: spec.curve?.amount ?? 0.5) } }
+    /// The way the sheet bends; another bends it as much.
+    var axis: WallpaperCurve.Axis {
+        get { (spec.curve ?? off.curve).axis }
+        set { spec.curve?.axis = newValue }
+    }
+
+    /// How the colors move, or would.
+    var moves: WallpaperStore.Motion {
+        get { has(.motion) ? motion : off.motion }
+        set { motion = newValue }
     }
 
     var bend: Double {
-        get { spec.curve?.amount ?? 0 }
+        get { (spec.curve ?? off.curve).amount }
         set { spec.curve?.amount = min(max(newValue, WallpaperCurve.range.lowerBound), WallpaperCurve.range.upperBound) }
     }
 
     var reflect: Double {
-        get { spec.reflect ?? 0 }
-        set { spec.reflect = newValue }
+        get { spec.reflect ?? off.highlight?.reflect ?? 0 }
+        set { if spec.reflect != nil { spec.reflect = newValue } }
     }
 
     /// Where the light is, 0 to 1 across and down. Until it is moved, it is at the left, as far down as the gradient is lightest.
@@ -376,33 +403,25 @@ final class WallpaperEditorModel {
     }
 
     /// Moves the photo from where it was at `start` by a drag across a preview of `size`.
-    func move(photoFrom start: WallpaperPicture.Place, by drag: CGSize, in size: CGSize) {
+    func move(photoFrom start: PhotoPlace, by drag: CGSize, in size: CGSize) {
         guard let small else { return }
-        let (own, canvas) = (CGSize(width: small.width, height: small.height), canvas(size))
-        let drawn = start.size(of: own, covering: canvas)
-        photoPlace = WallpaperPicture.Place(x: start.x - drag.width / drawn.width, y: start.y - drag.height / drawn.height, zoom: start.zoom).fitted(own, covering: canvas)
+        photoPlace = start.moved(by: drag, CGSize(width: small.width, height: small.height), covering: canvas(size))
     }
 
-    /// Makes the photo `times` as large as it was at `start`, keeping what is at `point` of a preview of `size` there.
-    func zoom(photoFrom start: WallpaperPicture.Place, by times: Double, at point: CGPoint, in size: CGSize) {
+    /// Makes the photo `times` as large as it was at `start` and turns it by `degrees`, keeping what is at `point` of a preview of `size` there.
+    func pinch(photoFrom start: PhotoPlace, by times: Double, turned degrees: Double = 0, at point: CGPoint, in size: CGSize) {
         guard let small else { return }
-        let (own, canvas) = (CGSize(width: small.width, height: small.height), canvas(size))
-        let (x, y) = (point.x - size.width / 2, point.y - size.height / 2)
-        var next = start
-        next.zoom = min(max(start.zoom * times, WallpaperPicture.Place.zooms.lowerBound), WallpaperPicture.Place.zooms.upperBound)
-        let (was, now) = (start.size(of: own, covering: canvas), next.size(of: own, covering: canvas))
-        next.x += x / was.width - x / now.width
-        next.y += y / was.height - y / now.height
-        photoPlace = next.fitted(own, covering: canvas)
+        photoPlace = start.pinched(times, turned: degrees, at: CGSize(width: point.x - size.width / 2, height: point.y - size.height / 2),
+                                   CGSize(width: small.width, height: small.height), covering: canvas(size))
     }
 
     var depth: Double {
-        get { spec.texture?.depth ?? 0 }
+        get { (spec.texture ?? off.texture).depth }
         set { spec.texture?.depth = newValue }
     }
 
     var size: Double {
-        get { spec.texture?.size ?? 1 }
+        get { (spec.texture ?? off.texture).size }
         set { spec.texture?.size = min(max(newValue, WallpaperTexture.sizeRange.lowerBound), WallpaperTexture.sizeRange.upperBound) }
     }
 
@@ -440,7 +459,7 @@ final class WallpaperEditorModel {
         guard let washed = link.spec.wash, show(data) else { return }
         source = link.image
         strengths = [:]
-        photoPlace = .init(x: link.place.x, y: link.place.y, zoom: link.place.zoom)
+        photoPlace = link.place
         // No blend isn't offered, and one of no strength looks the same.
         wash = washed.blend == .none ? .init(.tint, amount: 0, saturation: washed.saturation, blur: washed.blur) : washed
     }
@@ -452,23 +471,12 @@ final class WallpaperEditorModel {
             return false
         }
         problem = nil
+        off.photo = nil
         changePhoto {
             photo = data
             small = image
         }
         photoVersion += 1
         return true
-    }
-
-    private func removePhoto() {
-        changePhoto {
-            photo = nil
-            source = nil
-            small = nil
-        }
-        photoVersion += 1
-        photoPlace = .init()
-        wash = PhotoWash.Wash(.duotone, amount: 1)
-        strengths = [:]
     }
 }

@@ -35,7 +35,7 @@ class WallpaperLinkTest {
             assertEquals(case.text("line"), ColorWallpaper.write(read.spec), link)
             assertEquals(case["light"]?.jsonArray?.map { it.jsonPrimitive.double }, read.spec.light?.let { listOf(it.x, it.y) }, link)
             assertEquals(case.text("image"), read.image, link)
-            assertEquals(case["place"]?.jsonArray?.map { it.jsonPrimitive.double } ?: listOf(0.5, 0.5, 1.0), read.place.run { listOf(x, y, zoom) }, link)
+            assertEquals(case["place"]?.jsonArray?.map { it.jsonPrimitive.double } .orEmpty().let { it + listOf(0.5, 0.5, 1.0, 0.0).drop(it.size) }, read.place.run { listOf(x, y, zoom, turn) }, link)
             assertEquals(case.text("written"), read.parameters())
             assertEquals(read, WallpaperLink.read(read.write()))
             assertEquals(read, open(URLEncoder.encode(link, "UTF-8")))

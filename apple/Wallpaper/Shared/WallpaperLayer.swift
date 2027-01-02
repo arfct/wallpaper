@@ -263,9 +263,10 @@ final class WallpaperLayer {
     private static func still(_ kept: WallpaperStore.Kept, width: Int, height: Int, from photos: Photos?) -> CGImage? {
         let needs = WallpaperCurve.needs(kept.spec.curve, width: width, height: height)
         return WallpaperPicture.draw(kept.spec, photo: kept.photo.flatMap { data in
-            // A larger photo needs more of its pixels, up to what fits in memory.
+            // A larger or turned photo needs more of its pixels, up to what fits in memory.
             let covers = max(needs.width, needs.height)
-            let side = min(Int(Double(covers) * kept.place.zoom), max(covers, 3072))
+            let (cos, sin) = kept.place.bearing
+            let side = min(Int(Double(covers) * kept.place.zoom * (abs(cos) + abs(sin))), max(covers, 3072))
             return photos.map { $0.photo(data, covering: side) } ?? WallpaperPicture.photo(data, covering: side)
         }, place: kept.place, dims: kept.dims, width: width, height: height)
     }

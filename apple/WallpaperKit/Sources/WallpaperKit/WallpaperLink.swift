@@ -3,18 +3,11 @@ import Foundation
 /// A wallpaper as a wallpaper.fyi link: its `spec`, and the address of its `image`, if it has one, with the part of it at `place`.
 /// The `spec` has a wash where there is an image. A port of `web/src/core/link.ts`; the README lists the parameters, and `web/test/links.json` holds the two together.
 public struct WallpaperLink: Equatable, Sendable {
-    /// What part of the image shows: the place on it at the middle of the picture, and how many times larger it is than it need be to cover.
-    public struct Place: Equatable, Sendable {
-        public var x, y, zoom: Double
-
-        public init(x: Double = 0.5, y: Double = 0.5, zoom: Double = 1) { (self.x, self.y, self.zoom) = (x, y, zoom) }
-    }
-
     public var spec: ColorWallpaper.Spec
     public var image: String?
-    public var place: Place
+    public var place: PhotoPlace
 
-    public init(spec: ColorWallpaper.Spec, image: String? = nil, place: Place = Place()) {
+    public init(spec: ColorWallpaper.Spec, image: String? = nil, place: PhotoPlace = PhotoPlace()) {
         (self.spec, self.image, self.place) = (spec, image, place)
     }
 
@@ -56,6 +49,7 @@ public struct WallpaperLink: Equatable, Sendable {
             add("blur", Self.short(wash.blur), usual: "1")
             add("position", "\(Self.short(place.x)),\(Self.short(place.y))", usual: "0.5,0.5")
             add("zoom", Self.short(place.zoom), usual: "1")
+            add("rotation", Self.short(place.turn, 1), usual: "0")
         }
         return parts.joined(separator: "&")
     }
@@ -148,7 +142,7 @@ public struct WallpaperLink: Equatable, Sendable {
         let blend = PhotoWash.Blend.allCases.first { name($0) == all["blend"] } ?? (given == nil ? .none : .duotone)
         spec.wash = .init(blend, amount: amount("strength", blend.amount), saturation: amount("saturation", 1, 0...PhotoWash.saturationMax), blur: amount("blur", 1, PhotoWash.blurRange))
         let at = point(all["position"]) ?? SIMD2(0.5, 0.5)
-        return WallpaperLink(spec: spec, image: image, place: Place(x: at.x, y: at.y, zoom: amount("zoom", 1, 1...3)))
+        return WallpaperLink(spec: spec, image: image, place: PhotoPlace(x: at.x, y: at.y, zoom: amount("zoom", 1, PhotoPlace.zooms), turn: number(all["rotation"]) ?? 0))
     }
 
     private static func readOld(_ text: String) -> WallpaperLink? {

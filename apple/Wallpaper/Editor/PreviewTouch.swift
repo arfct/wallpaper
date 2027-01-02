@@ -2,7 +2,7 @@ import SwiftUI
 import WallpaperKit
 
 /// Changes the effect selected by a drag or pinch on the preview: a texture's
-/// size, a curve's bend, where the light is, and the photo's place and size.
+/// size, a curve's bend, where the light is, and the photo's place, size and turn.
 struct PreviewTouch: View {
     let model: WallpaperEditorModel
     let effect: WallpaperEditorModel.Effect
@@ -16,7 +16,7 @@ struct PreviewTouch: View {
         let translation: CGSize
         let texture: Double
         let bend: Double
-        let place: WallpaperPicture.Place
+        let place: PhotoPlace
         /// Whether a drag that bends goes sideways.
         var sideways = false
     }
@@ -33,7 +33,7 @@ struct PreviewTouch: View {
             .gesture(DragGesture(minimumDistance: effect == .highlight ? 0 : 6)
                 .updating($dragging) { _, on, _ in on = true }
                 .onChanged(dragged))
-            .simultaneousGesture(MagnifyGesture()
+            .simultaneousGesture(MagnifyGesture().simultaneously(with: RotateGesture())
                 .updating($pinching) { _, on, _ in on = true }
                 .onChanged(pinched), isEnabled: effect == .texture || effect == .photo)
             .onChange(of: dragging) { if !dragging { drag = nil } }
@@ -94,13 +94,15 @@ struct PreviewTouch: View {
         }
     }
 
-    private func pinched(_ value: MagnifyGesture.Value) {
-        let start = pinch ?? start(value.startLocation, .zero)
+    private func pinched(_ value: SimultaneousGesture<MagnifyGesture, RotateGesture>.Value) {
+        guard let at = value.first?.startLocation ?? value.second?.startLocation else { return }
+        let times = value.first?.magnification ?? 1
+        let start = pinch ?? start(at, .zero)
         pinch = start
         if effect == .texture {
-            model.size = start.texture * value.magnification
+            model.size = start.texture * times
         } else {
-            model.zoom(photoFrom: start.place, by: value.magnification, at: whole(value.startLocation), in: picture)
+            model.pinch(photoFrom: start.place, by: times, turned: value.second?.rotation.degrees ?? 0, at: whole(start.at), in: picture)
         }
     }
 }
@@ -125,17 +127,23 @@ private struct Spoken: ViewModifier {
                 .accessibilityAction(named: "Move Down") { model.lamp.y += 0.1 }
         case .photo:
             element.accessibilityLabel("Photo position")
-                .accessibilityValue("\(says(model.photoPlace.x, model.photoPlace.y)), \(percent(model.photoPlace.zoom)) size")
-                .accessibilityAdjustableAction { zoom($0 == .increment ? 1.1 : 1 / 1.1) }
+                .accessibilityValue("\(says(model.photoPlace.x, model.photoPlace.y)), \(percent(model.photoPlace.zoom)) size\(turned)")
+                .accessibilityAdjustableAction { pinch($0 == .increment ? 1.1 : 1 / 1.1) }
                 .accessibilityAction(named: "Move Left") { move(-0.1, 0) }
                 .accessibilityAction(named: "Move Right") { move(0.1, 0) }
                 .accessibilityAction(named: "Move Up") { move(0, -0.1) }
                 .accessibilityAction(named: "Move Down") { move(0, 0.1) }
+                .accessibilityAction(named: "Turn Left") { pinch(1, -15) }
+                .accessibilityAction(named: "Turn Right") { pinch(1, 15) }
         }
     }
 
     private func percent(_ number: Double) -> String { "\(Int((number * 100).rounded()))%" }
     private func says(_ x: Double, _ y: Double) -> String { "\(percent(x)) across, \(percent(y)) down" }
     private func move(_ x: Double, _ y: Double) { model.move(photoFrom: model.photoPlace, by: CGSize(width: x * size.width, height: y * size.height), in: size) }
-    private func zoom(_ times: Double) { model.zoom(photoFrom: model.photoPlace, by: times, at: CGPoint(x: size.width / 2, y: size.height / 2), in: size) }
+    private var turned: String {
+        let turn = Int(model.photoPlace.turn.rounded())
+        return turn == 0 ? "" : ", turned \(turn)°"
+    }
+    private func pinch(_ times: Double, _ degrees: Double = 0) { model.pinch(photoFrom: model.photoPlace, by: times, turned: degrees, at: CGPoint(x: size.width / 2, y: size.height / 2), in: size) }
 }

@@ -31,6 +31,9 @@ struct PhoneEditor: View {
     /// Whether the shortcut turned out not to be there, so is offered.
     @State private var missing = false
     @State private var about = false
+    @State private var resetting = false
+    /// Whether a wallpaper that is set is saved to Photos too.
+    @AppStorage("savesToPhotos") private var saves = false
     /// The wallpaper in a link, until the person says whether it takes the place of theirs.
     @State private var linked: WallpaperLink?
     #endif
@@ -87,6 +90,11 @@ struct PhoneEditor: View {
                 .presentationDetents([.medium, .large])
             }
             #else
+            .resets($resetting) {
+                model = .reset()
+                selected = nil
+                picking = true
+            }
             .alert("Replace Your Wallpaper?", isPresented: Binding { linked != nil } set: { if !$0 { linked = nil } }, presenting: linked) { link in
                 Button("Replace", role: .destructive) { open(link) }
                 Button("Cancel", role: .cancel) {}
@@ -105,7 +113,7 @@ struct PhoneEditor: View {
             .onOpenURL { url in
                 switch WallpaperShortcut.outcome(url) {
                 case .set:
-                    tell("Wallpaper set")
+                    if saves { save("Wallpaper set and saved to Photos") } else { tell("Wallpaper set") }
                     Task {
                         do { try await GivenPicture.share() } catch { Self.log.error("share: \(error, privacy: .public)") }
                     }
@@ -172,6 +180,8 @@ struct PhoneEditor: View {
             #if !APPCLIP
             Menu {
                 ShareLink(item: model.link.url) { Label(model.leavesPhotoOut ? "Share Link Without Image" : "Share Link", systemImage: "link") }
+                Toggle("Save to Photos When Set", systemImage: "photo.badge.plus", isOn: Binding { saves } set: { $0 ? allowSaves() : (saves = false) })
+                Button("Reset Wallpaper…", systemImage: "arrow.counterclockwise", role: .destructive) { resetting = true }
                 Button("About", systemImage: "info.circle") { about = true }
             } label: { RoundLabel(symbol: "ellipsis") }
                 .accessibilityLabel("More")
@@ -186,12 +196,9 @@ struct PhoneEditor: View {
     private func open(_ link: WallpaperLink) {
         var spec = link.spec
         spec.wash = nil
-        let opened = WallpaperEditorModel(.init(spec: spec, motion: .still))
+        let opened = WallpaperEditorModel.replacing(.init(spec: spec, motion: .still))
         model = opened
         selected = nil
-        Task {
-            do { try await opened.saveNow() } catch { opened.problem = "The settings weren't saved. \(error.localizedDescription)" }
-        }
         guard let image = link.image else { return }
         let photos = opened.photoVersion
         Task {
@@ -246,15 +253,25 @@ struct PhoneEditor: View {
         }
     }
 
-    private func save() {
+    /// Asks for Photos when the setting is turned on, so that it isn't in the way of a wallpaper being set.
+    private func allowSaves() {
+        Task {
+            saves = await PhonePicture.allowed()
+            if !saves { tell(Self.notAllowed) }
+        }
+    }
+
+    private static let notAllowed = "To save wallpapers, allow Artifact Wallpaper to add photos in Settings > Privacy & Security > Photos."
+
+    private func save(_ done: String = "Saved to Photos. To use it, open it in Photos, tap Share, then tap Use as Wallpaper.") {
         working = true
         Task {
             defer { working = false }
             do {
                 try await PhonePicture.save(model.kept)
-                tell("Saved to Photos. To use it, open it in Photos, tap Share, then tap Use as Wallpaper.")
+                tell(done)
             } catch PhonePicture.Failure.notAllowed {
-                tell("To save wallpapers, allow Artifact Wallpaper to add photos in Settings > Privacy & Security > Photos.")
+                tell(Self.notAllowed)
             } catch {
                 Self.log.error("save: \(error, privacy: .public)")
                 tell("The wallpaper wasn't saved.")
