@@ -27,8 +27,8 @@ test.each(links.cases)('$link', ({ link, line, written, light, image, place }) =
   expect(write(read.spec)).toBe(line);
   expect(read.spec.light).toEqual(light);
   expect(read.image).toBe(image);
-  const { x, y, zoom } = read.place;
-  expect([x, y, zoom]).toEqual(place ?? [0.5, 0.5, 1]);
+  const { x, y, zoom, turn } = read.place;
+  expect([x, y, zoom, turn]).toEqual([...(place ?? [0.5, 0.5, 1]), 0].slice(0, 4));
   expect(writeLink(read)).toBe(written);
   expect(open(written)).toEqual(read);
   // As some apps send a link on, and as some people write one.

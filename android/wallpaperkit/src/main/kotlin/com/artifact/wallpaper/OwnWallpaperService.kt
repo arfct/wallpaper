@@ -317,7 +317,7 @@ abstract class OwnWallpaperService : WallpaperService() {
                     else {
                         val look = OwnWallpaper.wash(context)
                         val place = OwnWallpaper.place(context)
-                        val (pw, ph) = WallpaperCurve.needs(look?.curve, (w * room * place.zoom).toInt(), (h * room * place.zoom).toInt())
+                        val (pw, ph) = WallpaperCurve.needs(look?.curve, (w * room).toInt(), (h * room).toInt()).let { (across, down) -> place.needs(across, down) }
                         OwnWallpaper.photo(context, pw, ph)?.let { photo ->
                             runCatching { OwnWallpaper.ready(photo, look, w, h, turns, tilts, density, place) }.onFailure { Log.w(OwnWallpaper.host.tag, "home own wallpaper not ready: $it") }.getOrDefault(photo)
                         }

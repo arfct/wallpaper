@@ -47,6 +47,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -54,6 +55,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -86,6 +88,9 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -115,12 +120,16 @@ import com.artifact.wallpaper.core.SliderStops
 import com.artifact.wallpaper.core.WallpaperCurve
 import com.artifact.wallpaper.core.WallpaperTexture
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 private val BUTTON = 48.dp
 private val ROW = 48.dp
 private val GAP = 12.dp
+
+/** As wide as Material's switch, and the space before it. */
+private val SWITCH = 60.dp
 
 /** An effect's circle, and the space between it and its name. */
 private val CIRCLE = 40.dp
@@ -226,6 +235,12 @@ private fun display(): Display {
 fun WallpaperEditorScreen(editor: WallpaperEditor) {
     val model = editor.model ?: return
     BackHandler { editor.close() }
+    // A link or a reset brings another model, and nothing that remembers the one before it stays.
+    key(model) { Editor(editor, model) }
+}
+
+@Composable
+private fun Editor(editor: WallpaperEditor, model: EditorModel) {
     // Its parts have their places on the display, whichever way text runs.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { MaterialTheme(darkColorScheme(primary = Color.White, onPrimary = Color.Black, onSurface = Color.White), typography = MaterialTheme.typography) {
         BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) {}) {
@@ -267,11 +282,26 @@ private fun Buttons(editor: WallpaperEditor, model: EditorModel, overlay: Boolea
         Round(R.drawable.wallpaper_ic_more, "More", "editor-more", model.full) { open = true }
         DropdownMenu(open, { open = false }, shape = RoundedCornerShape(16.dp)) {
             MotionItems()
+            SaveItem()
             if (OwnWallpaper.host.links) DropdownMenuItem({ Text(if (model.leavesPhotoOut) "Share link without image" else "Share link") }, { open = false; share(context, model.link.write()) }, Modifier.testTag("editor-link"))
+            DropdownMenuItem({ Text("Reset wallpaper") }, { open = false; editor.reset() }, Modifier.testTag("editor-reset"))
             if (about != null) DropdownMenuItem({ Text("About") }, { open = false; telling = true }, Modifier.testTag("editor-about"))
         }
         if (telling) about?.invoke { telling = false }
     }
+}
+
+/** A switch for saving what Apply keeps to the phone's photos. */
+@Composable
+private fun SaveItem() {
+    val context = LocalContext.current
+    var saves by remember { mutableStateOf(OwnWallpaper.savesToPhotos(context)) }
+    DropdownMenuItem(
+        text = { Text("Save to Photos on Apply") },
+        trailingIcon = { Switch(checked = saves, onCheckedChange = null) },
+        onClick = { saves = !saves; OwnWallpaper.setSavesToPhotos(context, saves) },
+        modifier = Modifier.testTag("editor-saves").semantics { role = Role.Switch; toggleableState = ToggleableState(saves) },
+    )
 }
 
 private fun share(context: Context, link: String) =
@@ -287,7 +317,7 @@ private fun Round(icon: Int, label: String, tag: String, over: Boolean, fill: Co
 
 // The controls
 
-/** The effects, and over them the row for the one selected: its kind, how much of it, and what takes it off. */
+/** The effects, and over them the row for the one selected: its kind, how much of it, and its switch. What is off is dimmed, all but the switch. */
 @Composable
 private fun Controls(editor: WallpaperEditor, model: EditorModel, modifier: Modifier) = Column(modifier) {
     when (model.selected) {
@@ -309,20 +339,27 @@ private fun Controls(editor: WallpaperEditor, model: EditorModel, modifier: Modi
                         photoSources().forEach { (source, icon) -> Choice(icon.takeIf { pictures }, source.name, source.title, "photo-${source.name.lowercase()}") { editor.pick(source) } }
                     }
                 }
-                Remove(model)
+                Toggle(model, Effect.Photo)
             }
             // Only a texture blurs the photo.
-            val textured = model.has(Effect.Texture)
-            Setting({ Name("Blur", textured) }, { AmountSlider("Image blur", { model.blur }, SliderStops.BLUR, "photo-blur", it, enabled = textured) { p -> model.blur = p } }) { Spacer(Modifier.size(48.dp)) }
+            val textured = model.has(Effect.Texture) && model.has(Effect.Photo)
+            Setting({ Name("Blur", textured) }, { AmountSlider("Image blur", { model.blur }, SliderStops.BLUR, "photo-blur", it, enabled = textured) { p -> model.blur = p } }) { Spacer(Modifier.width(SWITCH)) }
         }
         Effect.Texture -> {
-            Setting({ KindMenu("Texture", "wallpaper-texture", WallpaperTexture.Kind.entries, model.texture, { it.label }, { "texture-${it.key}" }, inset = 0.dp) { model.texture = it } },
-                { AmountSlider("Texture depth", { model.depth }, SliderStops.AMOUNT, "texture-depth", it) { p -> model.depth = p } }) { Remove(model) }
-            Setting({ Name("Size") }, { AmountSlider("Texture size", { model.size }, SliderStops.SIZE, "texture-size", it) { p -> model.size = p } }) { Spacer(Modifier.size(48.dp)) }
+            val on = model.has(Effect.Texture)
+            Setting({ KindMenu("Texture", "wallpaper-texture", WallpaperTexture.Kind.entries, model.texture, { it.label }, { "texture-${it.key}" }, inset = 0.dp, enabled = on) { model.texture = it } },
+                { AmountSlider("Texture depth", { model.depth }, SliderStops.AMOUNT, "texture-depth", it, enabled = on) { p -> model.depth = p } }) { Toggle(model, Effect.Texture) }
+            Setting({ Name("Size", on) }, { AmountSlider("Texture size", { model.size }, SliderStops.SIZE, "texture-size", it, enabled = on) { p -> model.size = p } }) { Spacer(Modifier.width(SWITCH)) }
         }
-        Effect.Curve -> Setting({ KindMenu("Curve", "wallpaper-curve", WallpaperCurve.Axis.entries, model.axis, { it.label }, { "curve-${it.key}" }, inset = 0.dp) { model.axis = it } },
-            { AmountSlider("Curve amount", { model.bend }, SliderStops.CURVE, "curve-amount", it, says = ::saysCurve) { p -> model.bend = p } }) { Remove(model) }
-        Effect.Highlight -> Setting({ Name("Highlight") }, { AmountSlider("Highlight strength", { model.reflect }, SliderStops.AMOUNT, "highlight-amount", it) { p -> model.reflect = p } }) { Remove(model) }
+        Effect.Curve -> {
+            val on = model.has(Effect.Curve)
+            Setting({ KindMenu("Curve", "wallpaper-curve", WallpaperCurve.Axis.entries, model.axis, { it.label }, { "curve-${it.key}" }, inset = 0.dp, enabled = on) { model.axis = it } },
+                { AmountSlider("Curve amount", { model.bend }, SliderStops.CURVE, "curve-amount", it, enabled = on, says = ::saysCurve) { p -> model.bend = p } }) { Toggle(model, Effect.Curve) }
+        }
+        Effect.Highlight -> {
+            val on = model.has(Effect.Highlight)
+            Setting({ Name("Highlight", on) }, { AmountSlider("Highlight strength", { model.reflect }, SliderStops.AMOUNT, "highlight-amount", it, enabled = on) { p -> model.reflect = p } }) { Toggle(model, Effect.Highlight) }
+        }
     }
     Spacer(Modifier.height(GAP))
     HorizontalDivider(color = Color.White.copy(alpha = 0.25f))
@@ -334,8 +371,8 @@ private fun Controls(editor: WallpaperEditor, model: EditorModel, modifier: Modi
                 var open by remember { mutableStateOf(false) }
                 val on = model.has(effect)
                 EffectButton(effect.title, effect.icon, effect.tag, model.selected == effect, on, enabled = effect != Effect.Highlight || model.lights) {
-                    // There is no photo until one is chosen.
-                    if (effect == Effect.Photo && !on) open = true else model.select(effect)
+                    // There is no photo until one is chosen. One turned off comes back.
+                    if (effect == Effect.Photo && !model.holdsPhoto) open = true else model.select(effect)
                 }
                 if (effect == Effect.Photo) DropdownMenu(open, { open = false }, shape = RoundedCornerShape(16.dp)) { PhotoSources(editor) { open = false } }
             }
@@ -355,7 +392,7 @@ private fun Setting(title: @Composable () -> Unit, slider: @Composable (Modifier
 private fun Name(name: String, enabled: Boolean = true) = Text(name, Modifier.alpha(if (enabled) 1f else 0.38f), style = MaterialTheme.typography.bodyLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
 
 @Composable
-private fun Remove(model: EditorModel) = Plain(R.drawable.wallpaper_ic_remove, "Remove ${model.selected?.title?.lowercase()}", "effect-remove") { model.remove() }
+private fun Toggle(model: EditorModel, effect: Effect) = Switch(model.has(effect), { model.turn(effect, it) }, Modifier.width(SWITCH).padding(start = 8.dp).semantics { contentDescription = effect.title }.testTag("effect-switch"))
 
 /** A button with its name beside its picture. A screen reader says [says]. */
 @Composable
@@ -433,7 +470,7 @@ private fun Preview(editor: WallpaperEditor, model: EditorModel, layout: EditorL
             drawImage(overlay, dstOffset = IntOffset(((this.size.width - picture.width) / 2).roundToInt(), ((this.size.height - picture.height) / 2).roundToInt()), dstSize = picture, filterQuality = FilterQuality.Medium)
         }
         val selected = model.selected
-        if (selected != null) PreviewTouch(model, selected, picture)
+        if (selected != null) { if (model.has(selected)) PreviewTouch(model, selected, picture) }
         else {
             Dots(model, layout, shown = overlay == null || model.picking)
             AnimatedVisibility(model.picking, enter = fadeIn(), exit = fadeOut()) { Panel(model, layout, size) }
@@ -545,7 +582,7 @@ private fun MiddleDot(model: EditorModel, layout: EditorLayout) {
 }
 
 /** What a drag or pinch began from. */
-private class Start(model: EditorModel, val at: Offset, val far: Float = 0f, val sideways: Boolean = false) {
+private class Start(model: EditorModel, val at: Offset, val far: Float = 0f, val way: Double = 0.0, val sideways: Boolean = false) {
     val texture = model.size
     val bend = model.bend
     val place: PhotoPlace = model.place
@@ -553,14 +590,14 @@ private class Start(model: EditorModel, val at: Offset, val far: Float = 0f, val
 
 /**
  * Changes the effect selected with a finger or two on the preview: a
- * texture's size, a curve's bend, where the light is, and the photo's place
- * and size. [picture] is the wallpaper's size, of which the preview shows the middle.
+ * texture's size, a curve's bend, where the light is, and the photo's place,
+ * size and turn. [picture] is the wallpaper's size, of which the preview shows the middle.
  */
 @Composable
 private fun PreviewTouch(model: EditorModel, effect: Effect, picture: IntSize) {
     val large by rememberUpdatedState(picture)
     fun light(x: Double, y: Double): Boolean { model.lamp = Point(model.lamp.x + x, model.lamp.y + y); return true }
-    fun photo(x: Double, y: Double, times: Double = 1.0): Boolean { model.movePhoto(model.place, x * picture.width, y * picture.height, times, 0.0, 0.0, picture.width.toDouble(), picture.height.toDouble()); return true }
+    fun photo(x: Double, y: Double, times: Double = 1.0, by: Double = 0.0): Boolean { model.movePhoto(model.place, x * picture.width, y * picture.height, times, by, 0.0, 0.0, picture.width.toDouble(), picture.height.toDouble()); return true }
     fun moves(move: (Double, Double) -> Boolean) = listOf("Move left" to (-0.1 to 0.0), "Move right" to (0.1 to 0.0), "Move up" to (0.0 to -0.1), "Move down" to (0.0 to 0.1)).map { (name, by) -> CustomAccessibilityAction(name) { move(by.first, by.second) } }
     fun says(x: Double, y: Double) = "${(x * 100).roundToInt()}% across, ${(y * 100).roundToInt()}% down"
     Box(
@@ -571,8 +608,9 @@ private fun PreviewTouch(model: EditorModel, effect: Effect, picture: IntSize) {
                 Effect.Highlight -> { contentDescription = "Light"; stateDescription = says(model.lamp.x, model.lamp.y); customActions = moves { x, y -> light(x, y) } }
                 Effect.Photo -> {
                     contentDescription = "Photo position"
-                    stateDescription = "${says(model.place.x, model.place.y)}, ${(model.place.zoom * 100).roundToInt()}% size"
-                    customActions = moves { x, y -> photo(x, y) } + CustomAccessibilityAction("Larger") { photo(0.0, 0.0, 1.1) } + CustomAccessibilityAction("Smaller") { photo(0.0, 0.0, 1 / 1.1) }
+                    stateDescription = "${says(model.place.x, model.place.y)}, ${(model.place.zoom * 100).roundToInt()}% size" + model.place.turn.roundToInt().let { if (it == 0) "" else ", turned $it°" }
+                    customActions = moves { x, y -> photo(x, y) } + CustomAccessibilityAction("Larger") { photo(0.0, 0.0, 1.1) } + CustomAccessibilityAction("Smaller") { photo(0.0, 0.0, 1 / 1.1) } +
+                        CustomAccessibilityAction("Turn left") { photo(0.0, 0.0, by = -15.0) } + CustomAccessibilityAction("Turn right") { photo(0.0, 0.0, by = 15.0) }
                 }
             }
         }.pointerInput(effect) {
@@ -596,11 +634,12 @@ private fun PreviewTouch(model: EditorModel, effect: Effect, picture: IntSize) {
                         val (a, b) = fingers
                         val apart = hypot(a.position.x - b.position.x, a.position.y - b.position.y).coerceAtLeast(1f)
                         val at = (a.position + b.position) / 2f
+                        val way = Math.toDegrees(atan2(b.position.y - a.position.y, b.position.x - a.position.x).toDouble())
                         drag = null
-                        val start = pinch ?: Start(model, at, apart).also { pinch = it }
+                        val start = pinch ?: Start(model, at, apart, way).also { pinch = it }
                         val times = apart / start.far.toDouble()
                         if (effect == Effect.Texture) model.size = (start.texture * times).roundToInt()
-                        else (at - start.at).let { model.movePhoto(start.place, it.x.toDouble(), it.y.toDouble(), times, (start.at.x - middle.x).toDouble(), (start.at.y - middle.y).toDouble(), large.width.toDouble(), large.height.toDouble()) }
+                        else (at - start.at).let { model.movePhoto(start.place, it.x.toDouble(), it.y.toDouble(), times, way - start.way, (start.at.x - middle.x).toDouble(), (start.at.y - middle.y).toDouble(), large.width.toDouble(), large.height.toDouble()) }
                     } else {
                         val at = fingers[0].position
                         // The drag begins again from where a pinch leaves off.
@@ -621,7 +660,7 @@ private fun PreviewTouch(model: EditorModel, effect: Effect, picture: IntSize) {
                                 when (effect) {
                                     Effect.Texture -> model.size = (start.texture * far(at) / far(start.at)).roundToInt()
                                     Effect.Curve -> model.bend = start.bend + ((if (start.sideways) by.x / size.width else -by.y / size.height) * 200).roundToInt()
-                                    else -> model.movePhoto(start.place, by.x.toDouble(), by.y.toDouble(), 1.0, 0.0, 0.0, large.width.toDouble(), large.height.toDouble())
+                                    else -> model.movePhoto(start.place, by.x.toDouble(), by.y.toDouble(), 1.0, 0.0, 0.0, 0.0, large.width.toDouble(), large.height.toDouble())
                                 }
                             }
                         }

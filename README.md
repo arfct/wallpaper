@@ -56,6 +56,7 @@ A wallpaper is a link's parameters: `https://wallpaper.fyi/edit?colors=0.8-0.155
 | `blend` | `recolor`, `darken`, `lighten`, `soft`, `bold`, `tint`, `fade`, `soft-overlay` or `none` | `recolor`, or `none` without `colors` |
 | `strength`, `saturation`, `blur` | The image's: 0 to 1, 0 to 2 and 0 to 2 | The blend's own, 1 and 1 |
 | `position`, `zoom` | The place on the image at the middle of the picture, `x,y`, and 1 to 3 | `0.5,0.5` and 1 |
+| `rotation` | How far the image is turned, in degrees clockwise | 0 |
 
 A number outside its range is brought into it, and a value that can't be read is as if it weren't there. The defaults can't change, since links leave them out.
 

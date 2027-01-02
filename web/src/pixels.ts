@@ -1,6 +1,6 @@
 /** Display P3 pixels to and from canvases, some of which hold only sRGB. Any thread can use these. */
 import { clamp, decode, encode, P3_TO_SRGB, SRGB_TO_P3 } from './core/color';
-import { drawn, fitted, type PhotoPlace, WHOLE } from './core/place';
+import { bearing, drawn, fitted, type PhotoPlace, WHOLE } from './core/place';
 
 const LINEAR = Float64Array.from({ length: 256 }, (_, i) => decode(i / 255));
 
@@ -50,7 +50,9 @@ export function cover(
   ctx.fillRect(0, 0, w, h);
   const at = fitted(place, [photo.width, photo.height], [w, h]);
   const [across, down] = drawn(at, [photo.width, photo.height], [w, h]);
-  ctx.drawImage(photo, w / 2 - at.x * across, h / 2 - at.y * down, across, down);
+  const [cos, sin] = bearing(at.turn);
+  ctx.setTransform(cos, sin, -sin, cos, w / 2, h / 2);
+  ctx.drawImage(photo, -at.x * across, -at.y * down, across, down);
   const { data } = ctx.getImageData(0, 0, w, h);
   if (!wide) convert(data, SRGB_TO_P3);
   // Lets go of its memory now: Safari caps what canvases may hold together.

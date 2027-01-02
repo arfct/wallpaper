@@ -73,10 +73,9 @@ export class Painter {
   private draw() {
     if (!this.next) return;
     const { spec, photo, place, w, h, hue } = this.next;
-    if (photo !== this.shown) {
-      // Lets go of the one before it, and of any that were never shown.
-      const past = photo ?? (this.shown ?? -1) + 1;
-      for (const id of this.photos.keys()) if (id < past) this.photos.delete(id);
+    if (photo !== undefined && photo !== this.shown) {
+      // Lets go of those before it. One turned off stays, to be turned on again.
+      for (const id of this.photos.keys()) if (id < photo) this.photos.delete(id);
       this.shown = photo;
     }
     this.renderer?.draw(

@@ -15,6 +15,7 @@ struct WallpaperEditor: View {
     @State private var choosingFile = false
     @State private var choosingPhoto = false
     @State private var notice: String?
+    @State private var resetting = false
 
     static let least = CGSize(width: 680, height: 560)
 
@@ -30,6 +31,10 @@ struct WallpaperEditor: View {
         .animation(.snappy, value: picking)
         .animation(.snappy, value: full)
         .preferredColorScheme(.dark)
+        .resets($resetting) {
+            model = .reset()
+            selected = nil
+        }
         .task(id: model.version) { await model.save() }
         .onChange(of: model.problem) { _, problem in
             guard let problem else { return }
@@ -79,6 +84,8 @@ struct WallpaperEditor: View {
                 .help(full ? "Inset preview" : "Fill the window")
                 .accessibilityLabel(full ? "Inset preview" : "Fill the window")
             Menu {
+                Button("Reset Wallpaper…") { resetting = true }
+                Divider()
                 UpdatesItems()
                 Button("About Artifact Wallpaper") { NSApp.orderFrontStandardAboutPanel() }
             } label: { RoundLabel(symbol: "ellipsis") }
@@ -134,7 +141,7 @@ private struct WheelZoom: ViewModifier {
             .onContinuousHover { phase in
                 if case .active(let at) = phase { pointer = at } else { pointer = nil }
             }
-            .onChange(of: pointer != nil && (effect == .texture || effect == .photo), initial: true) { _, on in
+            .onChange(of: pointer != nil && (effect == .texture || effect == .photo) && effect.map(model.has) == true, initial: true) { _, on in
                 stop()
                 if on { monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { turned($0) ? nil : $0 } }
             }
@@ -153,7 +160,7 @@ private struct WheelZoom: ViewModifier {
             model.size *= times
         } else {
             let (size, picture) = (place.size, place.picture)
-            model.zoom(photoFrom: model.photoPlace, by: times, at: CGPoint(x: pointer.x + (picture.width - size.width) / 2, y: pointer.y + (picture.height - size.height) / 2), in: picture)
+            model.pinch(photoFrom: model.photoPlace, by: times, at: CGPoint(x: pointer.x + (picture.width - size.width) / 2, y: pointer.y + (picture.height - size.height) / 2), in: picture)
         }
         return true
     }

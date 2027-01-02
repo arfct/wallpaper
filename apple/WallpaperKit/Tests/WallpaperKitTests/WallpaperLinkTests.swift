@@ -36,7 +36,7 @@ struct WallpaperLinkTests {
             #expect(ColorWallpaper.write(link.spec) == item.line)
             #expect(link.spec.light.map { [$0.x, $0.y] } == item.light)
             #expect(link.image == item.image)
-            #expect([link.place.x, link.place.y, link.place.zoom] == item.place ?? [0.5, 0.5, 1])
+            #expect([link.place.x, link.place.y, link.place.zoom, link.place.turn] == Array(((item.place ?? [0.5, 0.5, 1]) + [0]).prefix(4)))
             #expect(link.parameters == item.written)
             #expect(WallpaperLink(link.url.absoluteString) == link)
             #expect(open(escaped(item.link)) == link)

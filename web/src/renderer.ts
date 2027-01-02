@@ -16,7 +16,7 @@ import {
   PHOTO_SHADE,
   sheet,
 } from './core/curve';
-import { fitted, type PhotoPlace, type Size, WHOLE } from './core/place';
+import { bearing, fitted, type PhotoPlace, type Size, scaled, WHOLE } from './core/place';
 import { isSheet } from './core/scatter';
 import {
   bendsBy,
@@ -69,9 +69,9 @@ uniform sampler2D photo;
 uniform vec2 size;
 uniform vec2 tileSize;
 uniform vec2 start;
-uniform vec2 photoSize;
 uniform vec2 stretched;
-uniform vec3 shown;
+uniform vec2 shown;
+uniform mat2 reach;
 uniform float place;
 uniform float depth;
 uniform float bends;
@@ -202,12 +202,10 @@ void main() {
     if (square > 0.0) seen = mix(on, (floor((on - middle) / square) + ${SQUARE.middle}) * square + middle, depth);
     vec2 part = 0.5 + (seen - size / 2.0) / (size * zoom);
     part = 1.0 - abs(1.0 - mod(part, 2.0));
-    float scale = max(size.x / photoSize.x, size.y / photoSize.y);
-    vec2 share = size / (photoSize * scale * shown.z);
-    vec2 uv = shown.xy + (part - 0.5) * share;
+    vec2 uv = shown + reach * (part - 0.5);
     // A square's edge is a jump in the photo and not a small copy of it.
-    vec2 each = share / (size * zoom);
-    vec3 b = (square > 0.0 ? textureGrad(photo, uv, dFdx(on) * each, dFdy(on) * each) : texture(photo, uv)).rgb;
+    vec2 whole = size * zoom;
+    vec3 b = (square > 0.0 ? textureGrad(photo, uv, reach * (dFdx(on) / whole), reach * (dFdy(on) / whole)) : texture(photo, uv)).rgb;
     c = mix(b, washed(b, t), amount);
     c = mix(vec3(dot(LUMA, c)), c, saturation);
   } else {
@@ -251,22 +249,23 @@ const BLUR = `#version 300 es
 precision highp float;
 uniform sampler2D photo;
 uniform vec2 target;
-uniform vec4 part;
+uniform vec2 shown;
+uniform mat2 reach;
 uniform vec2 way;
 out vec4 color;
 
 void main() {
   vec2 at = gl_FragCoord.xy / target;
   // Half a deviation between reads, out to three: as near a Gaussian as eight bits show.
-  vec2 dx = vec2(max(1.0 / target.x, way.x / 2.0), 0.0) * part.zw;
-  vec2 dy = vec2(0.0, max(1.0 / target.y, way.y / 2.0)) * part.zw;
+  vec2 dx = reach * vec2(max(1.0 / target.x, way.x / 2.0), 0.0);
+  vec2 dy = reach * vec2(0.0, max(1.0 / target.y, way.y / 2.0));
   vec3 sum = vec3(0.0);
   float all = 0.0;
   for (int i = -6; i <= 6; i++) {
     float s = float(i) / 2.0;
     vec2 p = 1.0 - abs(1.0 - mod(at + s * way, 2.0));
     float share = exp(-s * s / 2.0);
-    sum += textureGrad(photo, part.xy + (p - 0.5) * part.zw, dx, dy).rgb * share;
+    sum += textureGrad(photo, shown + reach * (p - 0.5), dx, dy).rgb * share;
     all += share;
   }
   color = vec4(sum / all, 1.0);
@@ -274,6 +273,21 @@ void main() {
 
 const SAMPLERS = ['colors', 'tile', 'lights', 'photo'] as const;
 type Sampler = (typeof SAMPLERS)[number];
+
+/** All of a texture. `reach` takes what is across and down the picture, from its middle, to the same on the photo, by columns. */
+const ALL = { shown: [0.5, 0.5], reach: [1, 0, 0, 1] };
+type Part = typeof ALL;
+
+/** The part of a photo of `image` that a picture of `w` by `h` shows at `place`. */
+function partOf(place: PhotoPlace, image: Size, w: number, h: number): Part {
+  const scale = scaled(place, image, [w, h]);
+  const [pw, ph] = [image[0] * scale, image[1] * scale];
+  const [cos, sin] = bearing(place.turn);
+  return {
+    shown: [place.x, place.y],
+    reach: [(cos * w) / pw, (-sin * w) / ph, (sin * h) / pw, (cos * h) / ph],
+  };
+}
 
 /** A photo's pixels for the processor, and a small copy of it. */
 export interface Photo {
@@ -488,7 +502,7 @@ export class Renderer {
     curve: Curve | undefined,
     w: number,
     h: number,
-    part: number[],
+    part: Part,
     amount?: number,
   ) {
     const { gl, made, blur, soft } = this;
@@ -497,7 +511,7 @@ export class Renderer {
     const by = blursBy(texture, unitFor(w, h), amount) * scale;
     const fewer = Math.max(by / BLUR_LEAST, 1);
     const [sw, sh] = [Math.ceil(pw / fewer), Math.ceil(ph / fewer)];
-    const key = [pw, ph, by, ...part].join();
+    const key = [pw, ph, by, ...part.shown, ...part.reach].join();
     if (made.soft !== key) {
       made.soft = key;
       gl.useProgram(blur.program);
@@ -510,7 +524,9 @@ export class Renderer {
         gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
         gl.bindTexture(gl.TEXTURE_2D, i ? soft[0].texture : this.textures.photo);
-        gl.uniform4fv(blur.at.part, i ? [0.5, 0.5, 1, 1] : part);
+        const { shown, reach } = i ? ALL : part;
+        gl.uniform2fv(blur.at.shown, shown);
+        gl.uniformMatrix2fv(blur.at.reach, false, reach);
         gl.uniform2f(blur.at.way, i ? 0 : by / pw, i ? by / ph : 0);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -641,8 +657,8 @@ export class Renderer {
     if (photo && blend === 'duotone') {
       // The lightness is stretched over the part of the photo that shows.
       const [sw, sh] = w > h ? [256, Math.ceil((256 * h) / w)] : [Math.ceil((256 * w) / h), 256];
-      const { x, y, zoom } = shown;
-      const shape: unknown[] = [sw, sh, curve?.axis, curve?.amount, x, y, zoom];
+      const { x, y, zoom, turn } = shown;
+      const shape: unknown[] = [sw, sh, curve?.axis, curve?.amount, x, y, zoom, turn];
       if (texture) shape.push(texture.kind, texture.depth, texture.size, wash?.blur);
       const key = shape.join();
       if (made.stretch !== key) {
@@ -658,19 +674,15 @@ export class Renderer {
       gl.uniform2f(at.stretched, this.stretched.low, this.stretched.span);
     }
     if (photo) {
-      const { x, y, zoom } = fitted(shown, [photo.w, photo.h], needs(curve, w, h));
+      const own: Size = [photo.w, photo.h];
+      let part = partOf(fitted(shown, own, needs(curve, w, h)), own, w, h);
       if (texture?.depth) {
-        const scale = Math.max(w / photo.w, h / photo.h) * zoom;
-        const part = [x, y, w / (photo.w * scale), h / (photo.h * scale)];
         this.soften(texture, curve, w, h, part, wash?.blur);
         // Only the part that shows is in it.
-        gl.uniform2f(at.photoSize, w, h);
-        gl.uniform3f(at.shown, 0.5, 0.5, 1);
-      } else {
-        this.bind('photo');
-        gl.uniform2f(at.photoSize, photo.w, photo.h);
-        gl.uniform3f(at.shown, x, y, zoom);
-      }
+        part = ALL;
+      } else this.bind('photo');
+      gl.uniform2fv(at.shown, part.shown);
+      gl.uniformMatrix2fv(at.reach, false, part.reach);
     }
     gl.uniform1i(at.blend, photo ? BLEND_KEYS.indexOf(wash?.blend ?? 'none') : -1);
     gl.uniform1f(at.amount, wash?.amount ?? 0);

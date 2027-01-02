@@ -40,6 +40,7 @@ data class WallpaperLink(val spec: Spec, val image: String? = null, val place: P
             add("blur", short(wash.blur), "1")
             add("position", "${short(place.x)},${short(place.y)}", "0.5,0.5")
             add("zoom", short(place.zoom), "1")
+            add("rotation", short(place.turn, 1), "0")
         }
         return parts.joinToString("&")
     }
@@ -128,7 +129,7 @@ data class WallpaperLink(val spec: Spec, val image: String? = null, val place: P
             val blend = PhotoWash.Blend.entries.firstOrNull { it.named == all["blend"] } ?: if (given != null) PhotoWash.Blend.Duotone else PhotoWash.Blend.None
             val wash = PhotoWash.Wash(blend, amount("strength", blend.amount), amount("saturation", 1.0, PhotoWash.SATURATION_MIN, PhotoWash.SATURATION_MAX), amount("blur", 1.0, PhotoWash.BLUR_MIN, PhotoWash.BLUR_MAX))
             val at = point(all["position"]) ?: Point(0.5, 0.5)
-            return WallpaperLink(spec.copy(wash = wash), image, PhotoPlace(at.x, at.y, amount("zoom", 1.0, PhotoPlace.ZOOM_MIN, PhotoPlace.ZOOM_MAX)))
+            return WallpaperLink(spec.copy(wash = wash), image, PhotoPlace(at.x, at.y, amount("zoom", 1.0, PhotoPlace.ZOOM_MIN, PhotoPlace.ZOOM_MAX), PhotoPlace.around(number(all["rotation"]) ?: 0.0)))
         }
 
         private fun point(text: String?): Point? = pair(text)?.let { (x, y) -> Point(x.coerceIn(0.0, 1.0), y.coerceIn(0.0, 1.0)) }

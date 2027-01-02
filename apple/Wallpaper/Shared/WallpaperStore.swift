@@ -39,7 +39,7 @@ enum WallpaperStore {
         var photo: Data?
         /// The photo's address, if it came from the web.
         var source: String?
-        var place = WallpaperPicture.Place()
+        var place = PhotoPlace()
         var motion = Motion.drift
         /// Seconds the motion takes to come round.
         var seconds = 60.0
@@ -70,7 +70,7 @@ enum WallpaperStore {
         var dark: String?
         /// Where the light was put, across and down. Missing where the gradient places it.
         var light: [Double]?
-        /// The photo's `Place`: x, y and zoom. Missing for the middle, whole.
+        /// The photo's `PhotoPlace`: x, y, zoom and, if it is turned, by how much. Missing for the middle, whole.
         var place: [Double]?
         /// The photo's address, if it came from the web.
         var source: String?
@@ -120,7 +120,7 @@ enum WallpaperStore {
         kept.seconds = min(max(file.seconds, secondsRange.lowerBound), secondsRange.upperBound)
         kept.dark = Dark(kept: file.dark)
         if let at = file.light, at.count == 2 { kept.spec.light = SIMD2(at[0], at[1]).clamped(lowerBound: SIMD2(), upperBound: SIMD2(repeating: 1)) }
-        if let at = file.place, at.count == 3 { kept.place = .init(x: at[0], y: at[1], zoom: at[2]) }
+        if let at = file.place, at.count == 3 || at.count == 4 { kept.place = .init(x: at[0], y: at[1], zoom: at[2], turn: at.count == 4 ? at[3] : 0) }
         kept.source = file.source
         if spec.wash != nil { kept.photo = try? Data(contentsOf: folder.appendingPathComponent("photo")) }
         return kept
@@ -134,7 +134,7 @@ enum WallpaperStore {
         if photoChanged, let data = kept.photo { try data.write(to: photo, options: .atomic) }
         let (light, place) = (kept.spec.light, kept.place)
         let file = File(colors: ColorWallpaper.write(kept.spec), motion: kept.motion, seconds: kept.seconds, dark: kept.dark.kept,
-                        light: light.map { [$0.x, $0.y] }, place: kept.photo == nil || place == .init() ? nil : [place.x, place.y, place.zoom],
+                        light: light.map { [$0.x, $0.y] }, place: kept.photo == nil || place == .init() ? nil : [place.x, place.y, place.zoom] + (place.turn == 0 ? [] : [place.turn]),
                         source: kept.photo == nil ? nil : kept.source)
         try JSONEncoder().encode(file).write(to: folder.appendingPathComponent("settings.json"), options: .atomic)
         if kept.photo == nil { try? FileManager.default.removeItem(at: photo) }

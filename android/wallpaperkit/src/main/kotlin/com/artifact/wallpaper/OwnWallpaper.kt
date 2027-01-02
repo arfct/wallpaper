@@ -9,6 +9,7 @@ import android.graphics.BitmapFactory
 import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
 import android.net.Uri
+import android.provider.MediaStore
 import android.util.Log
 import androidx.compose.runtime.Composable
 import java.io.File
@@ -90,7 +91,7 @@ object OwnWallpaper {
 
     fun colorFile(context: Context): File = File(context.filesDir, "wallpaper/color.txt")
 
-    /** Where the light and the photo were put, a line for each that was: `light <x> <y>` and `photo <x> <y> <zoom>`. A photo from the web has its address there too, `source <url>`. A wallpaper with none of them has no such file. */
+    /** Where the light and the photo were put, a line for each that was: `light <x> <y>` and `photo <x> <y> <zoom>`, with its turn after them if it has one. A photo from the web has its address there too, `source <url>`. A wallpaper with none of them has no such file. */
     fun placedFile(context: Context): File = File(context.filesDir, "wallpaper/placed.txt")
 
     private fun placed(context: Context, name: String): String? =
@@ -208,7 +209,7 @@ object OwnWallpaper {
             val own = photo.width.toDouble() to photo.height.toDouble()
             val at = place.fitted(own.first, own.second, w.toDouble(), h.toDouble())
             val scale = at.scale(own.first, own.second, w.toDouble(), h.toDouble())
-            val matrix = android.graphics.Matrix().apply { setScale(scale.toFloat(), scale.toFloat()); postTranslate((w / 2.0 - at.x * own.first * scale).toFloat(), (h / 2.0 - at.y * own.second * scale).toFloat()) }
+            val matrix = android.graphics.Matrix().apply { setScale(scale.toFloat(), scale.toFloat()); postTranslate((-at.x * own.first * scale).toFloat(), (-at.y * own.second * scale).toFloat()); postRotate(at.turn.toFloat()); postTranslate(w / 2f, h / 2f) }
             android.graphics.Canvas(out).drawBitmap(photo, matrix, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
             return out
         }
@@ -231,7 +232,7 @@ object OwnWallpaper {
     fun ready(photo: Bitmap, spec: ColorWallpaper.Spec?, w: Int, h: Int, turning: Boolean, tilting: Boolean, unit: Double = ColorWallpaper.unit(w, h), place: PhotoPlace = PhotoPlace()): Bitmap {
         val fit = WallpaperMotion.fit(turning, tilting, w.toDouble(), h.toDouble(), photo.width.toDouble(), photo.height.toDouble(), place)
         // As large as before on a picture that is wider than the screen.
-        val at = if (place == PhotoPlace()) place else place.copy(zoom = fit.scale / maxOf(fit.width.toDouble() / photo.width, fit.height.toDouble() / photo.height))
+        val at = if (place == PhotoPlace()) place else place.copy(zoom = fit.scale / place.copy(zoom = 1.0).scale(photo.width.toDouble(), photo.height.toDouble(), fit.width.toDouble(), fit.height.toDouble()))
         return washed(photo, spec, fit.width, fit.height, w * WallpaperMotion.pose(1.0, 0.0, 0.0, 0.0, tilting).scale, unit, at)
     }
 
@@ -274,9 +275,40 @@ object OwnWallpaper {
         listeners.forEach { it() }
     }
 
+    /** Whether [WallpaperEditorScreen]'s Apply saves a picture of the wallpaper to the phone's photos too. Off unless turned on. */
+    fun savesToPhotos(context: Context): Boolean = prefs(context).getBoolean(SAVES, false)
+
+    fun setSavesToPhotos(context: Context, on: Boolean) = prefs(context).edit().putBoolean(SAVES, on).apply()
+
+    /** Saves the kept wallpaper to the phone's photos as the display shows it standing still. It needs no permission from Android 10. Off the main thread. */
+    fun saveToPhotos(context: Context): Boolean {
+        val size = context.getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds
+        val (w, h) = size.width() to size.height()
+        val photos = context.contentResolver
+        var entry: Uri? = null
+        return runCatching {
+            // A photo with nothing on it is loaded whole.
+            val picture = checkNotNull(load(context, w, h)).let { if (it.width == w && it.height == h) it else cover(it, w, h) }
+            val about = android.content.ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, "Wallpaper ${java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss", java.util.Locale.ROOT).format(java.util.Date())}.png")
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${android.os.Environment.DIRECTORY_PICTURES}/Wallpapers")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val into = checkNotNull(photos.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, about)).also { entry = it }
+            check(checkNotNull(photos.openOutputStream(into)).use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) })
+            photos.update(into, android.content.ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+            true
+        }.onFailure { error ->
+            Log.e(host.tag, "home own wallpaper not saved to photos: $error")
+            entry?.let { runCatching { photos.delete(it, null, null) } }
+        }.getOrDefault(false)
+    }
+
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(host.prefs, Context.MODE_PRIVATE)
     private const val MOTION = "home.wallpaperMotion"
     private const val PARALLAX = "home.wallpaperParallax"
+    private const val SAVES = "wallpaper.savesToPhotos"
 
     /** [listener] is called on any thread when the kept wallpaper or its motion changes. */
     fun listen(listener: () -> Unit) { listeners += listener }
@@ -419,12 +451,12 @@ object OwnWallpaper {
         wash(context)?.let { spec ->
             val (pw, ph) = WallpaperCurve.needs(spec.curve, w, h)
             val place = place(context)
-            val photo = decode(context, (pw * place.zoom).toInt(), (ph * place.zoom).toInt()) ?: return null
+            val photo = place.needs(pw, ph).let { (across, down) -> decode(context, across, down) } ?: return null
             return runCatching { washed(photo, spec, w, h, unit = unit(context, w), place = place) }.onFailure { Log.e(host.tag, "home own wallpaper wash not drawn: $it") }.getOrNull()
         }
         val place = place(context)
         if (place == PhotoPlace()) return decode(context, atLeastW, atLeastH)
-        return decode(context, (w * place.zoom).toInt(), (h * place.zoom).toInt())?.let { cover(it, w, h, place) }
+        return place.needs(w, h).let { (across, down) -> decode(context, across, down) }?.let { cover(it, w, h, place) }
     }
 
     /** The kept picture unwashed, decoded no smaller than [atLeastW] by [atLeastH] where it is larger, or null. Off the main thread. */

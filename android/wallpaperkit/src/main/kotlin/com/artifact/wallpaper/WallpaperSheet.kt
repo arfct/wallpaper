@@ -430,12 +430,12 @@ private fun RowName(name: String) = Text(name, Modifier.padding(start = 8.dp), s
 
 /** An effect's kind in its row, a menu of [kinds] with the one in use checked. [what] is what they are kinds of and [inset] how far its name is from its left. */
 @Composable
-internal fun <T> KindMenu(what: String, tag: String, kinds: List<T>, selected: T, label: (T) -> String, tagOf: (T) -> String, inset: Dp = 8.dp, onChoose: (T) -> Unit) {
+internal fun <T> KindMenu(what: String, tag: String, kinds: List<T>, selected: T, label: (T) -> String, tagOf: (T) -> String, inset: Dp = 8.dp, enabled: Boolean = true, onChoose: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     Box {
         Row(
-            Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.DropdownList, onClickLabel = "Change") { open = true }
+            Modifier.heightIn(min = 48.dp).alpha(if (enabled) 1f else 0.38f).clip(RoundedCornerShape(12.dp)).clickable(enabled, role = Role.DropdownList, onClickLabel = "Change") { open = true }
                 .semantics { contentDescription = "$what: ${label(selected)}" }.testTag(tag).padding(start = inset, end = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

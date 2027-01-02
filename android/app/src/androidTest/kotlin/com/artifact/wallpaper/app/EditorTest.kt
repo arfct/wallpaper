@@ -1,8 +1,10 @@
 package com.artifact.wallpaper.app
 
+import android.content.ContentUris
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.provider.MediaStore
 import android.view.WindowManager
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
@@ -22,6 +24,8 @@ import com.artifact.wallpaper.OwnWallpaper
 import com.artifact.wallpaper.core.ColorWallpaper
 import com.artifact.wallpaper.core.PhotoPlace
 import java.io.File
+import kotlin.math.cos
+import kotlin.math.sin
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -98,26 +102,108 @@ class EditorTest {
         slides("wash-amount", 1f, 0.5f, "50%", 0.4f, "40%", 24, "24%")
     }
 
+    /** An effect's switch turns it off, and on again as it was. */
     @Test
-    fun effectsAreAddedAndTakenOff() {
+    fun effectsAreTurnedOffAndOn() {
         node("effect-lighting").assertIsNotEnabled()
-        for (effect in listOf("effect-texture", "effect-bend")) {
+        for ((effect, slider) in listOf("effect-texture" to "texture-depth", "effect-bend" to "curve-amount")) {
             assertEquals("Off", node(effect).says())
             tap(effect)
             assertEquals("On", node(effect).says())
+            node(slider).performSemanticsAction(SemanticsActions.SetProgress) { it(31f) }
+            val set = node(slider).says()
             node("effect-lighting").assertIsEnabled()
             tap("effect-lighting")
             assertEquals("On", node("effect-lighting").says())
-            tap("effect-remove")
+            tap("effect-switch")
             assertEquals("Off", node("effect-lighting").says())
-            tap(effect); tap("effect-remove")
+            tap(effect); tap("effect-switch")
             assertEquals("Off", node(effect).says())
+            node(slider).assertIsNotEnabled()
+            tap("effect-switch")
+            assertEquals("On", node(effect).says())
+            assertEquals(set, node(slider).says())
+            tap("effect-switch")
         }
         photo()
-        assertEquals("On", node("effect-image").says())
-        tap("effect-remove")
+        swipe(Offset(0.6f, 0.5f), Offset(0.3f, 0.5f))
+        val place = editor.place
+        tap("effect-switch")
         assertEquals("Off", node("effect-image").says())
         assertFalse(editor.photoMode)
+        tap("effect-switch")
+        assertEquals("On", node("effect-image").says())
+        assertEquals(place, editor.place)
+        assertNotNull(editor.photo)
+    }
+
+    /** Two fingers turn the photo, and it opens turned again. */
+    @Test
+    fun aPinchTurnsThePhoto() {
+        photo()
+        node("editor-touch").performTouchInput {
+            val r = width * 0.3f
+            fun at(degrees: Double, way: Int) = Offset(centerX + way * r * cos(Math.toRadians(degrees)).toFloat(), centerY + way * r * sin(Math.toRadians(degrees)).toFloat())
+            down(0, at(0.0, -1)); down(1, at(0.0, 1))
+            for (i in 1..10) { updatePointerTo(0, at(i * 3.0, -1)); updatePointerTo(1, at(i * 3.0, 1)); move() }
+            up(0); up(1)
+        }
+        rule.waitForIdle()
+        assertEquals(30.0, editor.place.turn, 0.5)
+        assertTrue(node("editor-touch").says(), node("editor-touch").says().endsWith("turned 30°"))
+        shoot("turned")
+        tap("editor-apply")
+        rule.waitUntil(20_000) { editor.start == null }
+        assertEquals(30.0, OwnWallpaper.place(app).turn, 0.5)
+        rule.runOnUiThread { editor.open() }
+        assertEquals(30.0, editor.place.turn, 0.5)
+    }
+
+    /** Reset puts the editor on a new install's wallpaper, and only Apply keeps it. */
+    @Test
+    fun resetStartsOver() {
+        tap("effect-texture")
+        shoot("texture on")
+        tap("effect-switch")
+        shoot("texture off")
+        tap("effect-switch")
+        photo()
+        tap("editor-more")
+        shoot("menu")
+        tap("editor-reset")
+        rule.waitForIdle()
+        assertFalse(editor.photoMode)
+        for (effect in listOf("effect-image", "effect-texture")) assertEquals("Off", node(effect).says())
+        assertEquals(line, OwnWallpaper.colorFile(app).readText())
+        shoot("reset")
+        tap("effect-bend")
+        assertEquals("On", node("effect-bend").says())
+    }
+
+    /** With the setting on, Apply saves a picture of the display's size to the phone's photos. */
+    @Test
+    fun applySavesToPhotosWhenAsked() {
+        val bounds = activity.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
+        fun saved(): List<Pair<Uri, Pair<Int, Int>>> = app.contentResolver.query(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.WIDTH, MediaStore.Images.Media.HEIGHT), null, null, null,
+        )!!.use { c -> buildList { while (c.moveToNext()) add(ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, c.getLong(0)) to (c.getInt(1) to c.getInt(2))) } }
+        val before = saved().map { it.first }.toSet()
+        try {
+            tap("editor-more"); tap("editor-saves")
+            assertTrue(OwnWallpaper.savesToPhotos(app))
+            rule.runOnUiThread { editor.keepColor(ColorWallpaper.read(line)!!) }
+            rule.waitUntil(30_000) { saved().any { it.first !in before && it.second.first > 0 } }
+            val new = saved().filter { it.first !in before }
+            assertEquals(listOf(bounds.width() to bounds.height()), new.map { it.second })
+            new.forEach { app.contentResolver.delete(it.first, null, null) }
+        } finally { OwnWallpaper.setSavesToPhotos(app, false) }
+    }
+
+    /** A picture of the screen, kept in the app's files for a person to look at. */
+    private fun shoot(name: String) {
+        Thread.sleep(1200)
+        val picture = instrumentation.uiAutomation.takeScreenshot() ?: return
+        File(app.getExternalFilesDir(null), "shots").apply { mkdirs() }.resolve("$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     /** Only a texture blurs the photo, so without one there is nothing for Blur to change. */

@@ -55,6 +55,27 @@
       "place": [0.4, 0.6, 2]
     },
     {
+      "link": "colors=0.8-0.155-62,0.4-0.135-300&image=https://example.com/a/photo.jpg&zoom=1.5&rotation=-32.5",
+      "line": "gradient 0.80000 0.15500 62.000 0.40000 0.13500 300.000 wash duotone 1.000",
+      "written": "colors=0.8-0.155-62,0.4-0.135-300&image=https://example.com/a/photo.jpg&zoom=1.5&rotation=-32.5",
+      "image": "https://example.com/a/photo.jpg",
+      "place": [0.5, 0.5, 1.5, -32.5]
+    },
+    {
+      "link": "colors=0.8-0.155-62,0.4-0.135-300&image=https://example.com/a/photo.jpg&rotation=270",
+      "line": "gradient 0.80000 0.15500 62.000 0.40000 0.13500 300.000 wash duotone 1.000",
+      "written": "colors=0.8-0.155-62,0.4-0.135-300&image=https://example.com/a/photo.jpg&rotation=-90",
+      "image": "https://example.com/a/photo.jpg",
+      "place": [0.5, 0.5, 1, -90]
+    },
+    {
+      "link": "colors=0.8-0.155-62,0.4-0.135-300&image=https://example.com/a/photo.jpg&rotation=x",
+      "line": "gradient 0.80000 0.15500 62.000 0.40000 0.13500 300.000 wash duotone 1.000",
+      "written": "colors=0.8-0.155-62,0.4-0.135-300&image=https://example.com/a/photo.jpg",
+      "image": "https://example.com/a/photo.jpg",
+      "place": [0.5, 0.5, 1, 0]
+    },
+    {
       "link": "image=https://example.com/a/photo.jpg",
       "line": "gradient 0.80000 0.15500 62.000 0.40000 0.13500 300.000 mid 0.66000 0.23500 12.000 0.500 wash none 0.000",
       "written": "colors=0.8-0.155-62,0.66-0.235-12,0.4-0.135-300&image=https://example.com/a/photo.jpg&blend=none",

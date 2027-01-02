@@ -42,6 +42,10 @@ class WallpaperEditor(private val context: Context) {
     private val main = Handler(Looper.getMainLooper())
     private val host get() = OwnWallpaper.host
 
+    private companion object {
+        val FIRST = ColorWallpaper.Spec(ColorWallpaper.parse(ColorWallpaper.SWATCHES[0])!!, gradient = true)
+    }
+
     /** The look the sheet opens on, or null while it is down. */
     var start by mutableStateOf<ColorWallpaper.Spec?>(null)
 
@@ -74,6 +78,9 @@ class WallpaperEditor(private val context: Context) {
     var keeping by mutableStateOf(false)
         private set
 
+    /** Only [WallpaperEditorScreen] has the setting, so only its Apply saves. */
+    private val saves get() = model != null && OwnWallpaper.savesToPhotos(context)
+
     /** Counts the photos picked on the sheet. */
     var picks by mutableStateOf(0)
         private set
@@ -95,7 +102,7 @@ class WallpaperEditor(private val context: Context) {
         photo = null; photoNew = false
         place = if (kept) OwnWallpaper.place(context) else PhotoPlace()
         source = if (kept) OwnWallpaper.source(context) else null
-        start = spec ?: OwnWallpaper.look(context) ?: ColorWallpaper.Spec(ColorWallpaper.parse(ColorWallpaper.SWATCHES[0])!!, gradient = true)
+        start = spec ?: OwnWallpaper.look(context) ?: FIRST
         model = EditorModel(this, start!!)
         if (kept) {
             val metrics = context.resources.displayMetrics
@@ -131,6 +138,22 @@ class WallpaperEditor(private val context: Context) {
     /** Takes the photo off the sheet: it is back on a color, with the texture and curve it has, and Apply keeps that in the photo's place. */
     fun removePhoto() { photo = null; photoNew = false; photoMode = false; place = PhotoPlace(); source = null }
 
+    /** A photo turned off, for when it is turned on again. */
+    internal class Taken(val photo: Bitmap?, val new: Boolean, val place: PhotoPlace, val source: String?)
+
+    internal fun takePhoto(): Taken = Taken(photo, photoNew, place, source).also { removePhoto() }
+
+    /** Puts back a photo turned off. One kept may have been read since. */
+    internal fun putPhoto(taken: Taken) { photo = taken.photo ?: photo; photoNew = taken.new; photoMode = true; place = taken.place; source = taken.source }
+
+    /** Puts the editor on the wallpaper a new install starts with. As with any other look, Apply keeps it. */
+    internal fun reset() {
+        val was = model ?: return
+        removePhoto()
+        start = FIRST
+        model = EditorModel(this, FIRST).also { it.full = was.full; it.overlaid = was.overlaid; it.picture.value = was.picture.value }
+    }
+
     /** Closes the sheet and lets its photo go. */
     fun close() { start = null; photo = null; overlay = null; photoNew = false; source = null; model = null }
 
@@ -145,23 +168,25 @@ class WallpaperEditor(private val context: Context) {
         val picked = photo.takeIf { photoNew }
         val place = place
         val source = source
+        val saving = saves
         keeping = true
         Thread {
             val kept = OwnWallpaper.savePicture(context, picked, spec, place, source)
             main.post { keeping = false; close() }
-            finish(kept, "photo new=${picked != null} wash=${spec.wash?.let { ColorWallpaper.write(spec) } ?: "none"}")
+            finish(kept, "photo new=${picked != null} wash=${spec.wash?.let { ColorWallpaper.write(spec) } ?: "none"}", saving)
         }.start()
     }
 
     /** Keeps [spec], then, where it is not the wallpaper yet, opens Android's preview of it, as a picked photo does. */
     fun keepColor(spec: ColorWallpaper.Spec) {
         if (keeping) return
+        val saving = saves
         keeping = true
         Thread {
             val kept = OwnWallpaper.saveColor(context, spec)
             // Closed once kept, so the wallpaper goes from the tried color to the kept one with no step back to the old.
             main.post { keeping = false; close() }
-            finish(kept, "color ${ColorWallpaper.write(spec)}")
+            finish(kept, "color ${ColorWallpaper.write(spec)}", saving)
         }.start()
     }
 
@@ -185,9 +210,13 @@ class WallpaperEditor(private val context: Context) {
         log { "preview${if (started) "" else " (refused)"}" }
     }
 
-    private fun finish(kept: Boolean, what: String) {
+    /** [saving] also saves a picture of it to the phone's photos. */
+    private fun finish(kept: Boolean, what: String, saving: Boolean = false) {
         val inUse = OwnWallpaper.inUse(context)
         log { "$what kept=$kept inUse=$inUse" }
+        if (kept && saving) OwnWallpaper.saveToPhotos(context).let { saved ->
+            main.post { Toast.makeText(context, if (saved) "Saved to Photos" else "The wallpaper couldn't be saved to Photos.", Toast.LENGTH_SHORT).show() }
+        }
         if (kept && !inUse) main.post { preview() }
     }
 

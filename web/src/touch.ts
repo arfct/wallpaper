@@ -1,6 +1,6 @@
 /**
  * Changes the effect selected with a pointer or two on the preview: a texture's
- * size, a curve's bend, where the light is, and the photo's place and size.
+ * size, a curve's bend, where the light is, and the photo's place, size and turn.
  * After the Apple app's `PreviewTouch.swift`.
  */
 import type { PhotoPlace, Size } from './core/place';
@@ -20,6 +20,8 @@ const ARROWS: Record<string, Size> = {
 interface Start {
   at: Size;
   spread: number;
+  /** The way from one pointer of a pinch to the other, in degrees. */
+  way: number;
   size: number;
   bend: number;
   place: PhotoPlace;
@@ -41,11 +43,12 @@ export function touches(
   let origin: Size = [0, 0];
   let start: Start | undefined;
 
-  const begin = (at: Size, spread = 0): Start => {
+  const begin = (at: Size, spread = 0, way = 0): Start => {
     const { editor } = now();
     return {
       at,
       spread,
+      way,
       size: editor.size,
       bend: editor.spec.curve?.amount ?? 0,
       place: editor.photoPlace,
@@ -56,10 +59,11 @@ export function touches(
   function pinch(a: Size, b: Size) {
     const { editor, effect } = now();
     const spread = Math.max(far(a[0] - b[0], a[1] - b[1]), 1);
-    start ??= begin([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], spread);
+    const way = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
+    start ??= begin([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], spread, way);
     const times = spread / start.spread;
     if (effect === 'texture') editor.size = start.size * times;
-    else editor.zoomPhoto(start.place, times, start.at, [box.width, box.height]);
+    else editor.pinchPhoto(start.place, times, way - start.way, start.at, [box.width, box.height]);
     changed();
   }
 
@@ -145,7 +149,7 @@ export function touches(
         wheeled = { size: past ? editor.size : from * times, shown: editor.size };
       } else {
         box = surface.getBoundingClientRect();
-        editor.zoomPhoto(editor.photoPlace, times, spot(e), [box.width, box.height]);
+        editor.pinchPhoto(editor.photoPlace, times, 0, spot(e), [box.width, box.height]);
       }
       changed();
     },
@@ -157,15 +161,16 @@ export function touches(
     const [x, y] = ARROWS[e.key] ?? [0, 0];
     const step = e.shiftKey ? 0.1 : 0.02;
     const times = { '+': 1.1, '=': 1.1, '-': 1 / 1.1 }[e.key];
+    const by = { '[': -15, ']': 15 }[e.key];
     if (effect === 'highlight' && (x || y)) {
       const [across, down] = editor.lamp;
       editor.lamp = [across + x * step, down + y * step];
     } else if (effect === 'photo' && (x || y)) {
       const { clientWidth: w, clientHeight: h } = surface;
       editor.movePhoto(editor.photoPlace, x * step * w, y * step * h, [w, h]);
-    } else if (effect === 'photo' && times && !e.metaKey && !e.ctrlKey) {
+    } else if (effect === 'photo' && (times || by) && !e.metaKey && !e.ctrlKey) {
       const { clientWidth: w, clientHeight: h } = surface;
-      editor.zoomPhoto(editor.photoPlace, times, [w / 2, h / 2], [w, h]);
+      editor.pinchPhoto(editor.photoPlace, times ?? 1, by ?? 0, [w / 2, h / 2], [w, h]);
     } else return;
     e.preventDefault();
     changed();

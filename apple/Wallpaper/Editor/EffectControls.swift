@@ -2,7 +2,7 @@ import SwiftUI
 import WallpaperKit
 
 /// The effects, and over them the row for the one selected: its kind, how
-/// much of it, and what takes it off. Choosing one that is off adds it.
+/// much of it, and its switch. Choosing one that is off turns it on.
 struct EffectControls: View {
     typealias Effect = WallpaperEditorModel.Effect
     @Bindable var model: WallpaperEditorModel
@@ -18,6 +18,8 @@ struct EffectControls: View {
     private static let offered: [Effect] = [.texture, .curve, .highlight]
     #endif
     private static let row: CGFloat = 44
+    /// As wide as the iPhone's switch.
+    private static let toggle: CGFloat = 64
     private static let gap: CGFloat = 12
     private static let effects: CGFloat = 60
     /// How many rows are over the effects: a texture has its size too, a photo its blur, and the colors how they lie over a photo.
@@ -44,7 +46,7 @@ struct EffectControls: View {
     @ViewBuilder private var settings: some View {
         switch selected {
         case nil:
-            row(Spacer(minLength: 0), ends: 2) {
+            row(Spacer(minLength: 0), room: 88) {
                 KindMenu("Gradient", $model.second, WallpaperEditorModel.Second.allCases, \.rawValue)
             } end: {
                 HStack(spacing: 0) {
@@ -60,37 +62,39 @@ struct EffectControls: View {
                 choice("Photos", "photo") { choosingPhoto = true }.accessibilityLabel("Choose Photo…")
                 choice("Files", "folder") { choosingFile = true }.accessibilityLabel("Choose File…")
                 Spacer(minLength: 0)
-                remove(.photo)
+                toggle(.photo)
             }
             .frame(height: Self.row)
             // Only a texture blurs the photo.
-            row(AmountSlider("Image blur", $model.blur, in: PhotoWash.blurRange, stops: [0, 0.5, 1, 1.5, 2])) { Text("Blur") } end: { Color.clear }
-                .disabled(!model.has(.texture)).opacity(model.has(.texture) ? 1 : 0.4)
+            row(AmountSlider("Image blur", $model.blur, in: PhotoWash.blurRange, stops: [0, 0.5, 1, 1.5, 2]), on: model.has(.texture) && model.has(.photo)) { Text("Blur") } end: { Color.clear }
         case .texture:
-            row(AmountSlider("Texture depth", $model.depth, in: 0...1)) {
+            row(AmountSlider("Texture depth", $model.depth, in: 0...1), on: model.has(.texture)) {
                 KindMenu("Texture", $model.texture, WallpaperTexture.Kind.allCases, \.label)
-            } end: { remove(.texture) }
-            row(AmountSlider("Texture size", $model.size, in: WallpaperTexture.sizeRange, stops: [0.5, 1, 1.5, 2])) { Text("Size") } end: { Color.clear }
+            } end: { toggle(.texture) }
+            row(AmountSlider("Texture size", $model.size, in: WallpaperTexture.sizeRange, stops: [0.5, 1, 1.5, 2]), on: model.has(.texture)) { Text("Size") } end: { Color.clear }
         case .curve:
-            row(AmountSlider(curve: model)) {
-                KindMenu("Curve", $model.axis, WallpaperCurve.Axis.allCases.map(Optional.some)) { $0?.label ?? "" }
-            } end: { remove(.curve) }
+            row(AmountSlider(curve: model), on: model.has(.curve)) {
+                KindMenu("Curve", $model.axis, WallpaperCurve.Axis.allCases, \.label)
+            } end: { toggle(.curve) }
         case .highlight:
-            row(AmountSlider("Highlight strength", $model.reflect, in: 0...1)) { Text("Highlight") } end: { remove(.highlight) }
+            row(AmountSlider("Highlight strength", $model.reflect, in: 0...1), on: model.has(.highlight)) { Text("Highlight") } end: { toggle(.highlight) }
         case .motion:
             let seconds = Int(model.seconds.rounded())
-            row(AmountSlider("Duration", $model.seconds, in: WallpaperStore.secondsRange, stops: [30, 60, 90, 120, 150], step: 1, shows: "\(seconds) s", says: "\(seconds) seconds")) {
-                KindMenu("Motion", $model.motion, WallpaperStore.Motion.allCases.filter { $0 != .still }, \.label)
-            } end: { remove(.motion) }
+            row(AmountSlider("Duration", $model.seconds, in: WallpaperStore.secondsRange, stops: [30, 60, 90, 120, 150], step: 1, shows: "\(seconds) s", says: "\(seconds) seconds"), on: model.has(.motion)) {
+                KindMenu("Motion", $model.moves, WallpaperStore.Motion.allCases.filter { $0 != .still }, \.label)
+            } end: { toggle(.motion) }
         }
     }
 
-    /// `name` is as wide as its menu, and `ends` is how many buttons are at its end.
-    private func row(_ slider: some View, name wide: CGFloat = 108, ends: Int = 1, @ViewBuilder name: () -> some View, @ViewBuilder end: () -> some View) -> some View {
+    /// `name` is as wide as its menu, and `room` is the width for what is at its end. What is off is dimmed, all but its switch.
+    private func row(_ slider: some View, on: Bool = true, name wide: CGFloat = 108, room: CGFloat = Self.toggle, @ViewBuilder name: () -> some View, @ViewBuilder end: () -> some View) -> some View {
         HStack(spacing: 8) {
-            name().lineLimit(1).minimumScaleFactor(0.7).frame(width: wide, alignment: .leading)
-            slider
-            end().frame(width: 44 * CGFloat(ends))
+            Group {
+                name().lineLimit(1).minimumScaleFactor(0.7).frame(width: wide, alignment: .leading)
+                slider
+            }
+            .disabled(!on).opacity(on ? 1 : 0.4)
+            end().frame(width: room, alignment: .trailing)
         }
         .frame(height: Self.row)
     }
@@ -110,11 +114,9 @@ struct EffectControls: View {
             .accessibilityLabel(name)
     }
 
-    private func remove(_ effect: Effect) -> some View {
-        icon("Remove \(effect.title)", "minus") {
-            model.remove(effect)
-            selected = nil
-        }
+    private func toggle(_ effect: Effect) -> some View {
+        Toggle(effect.title, isOn: Binding { model.has(effect) } set: { $0 ? model.add(effect) : model.remove(effect) })
+            .toggleStyle(.switch).labelsHidden().tint(.green)
     }
 
     @ViewBuilder private var sources: some View {
@@ -124,7 +126,7 @@ struct EffectControls: View {
 
     /// Opens the menu of sources until there is a photo.
     @ViewBuilder private var photo: some View {
-        if model.has(.photo) {
+        if model.holdsPhoto {
             button(.photo)
         } else {
             Menu { sources } label: { EffectLabel(effect: .photo, selected: false, on: false) }

@@ -83,13 +83,19 @@ object WallpaperMotion {
      * is [TURN_LEAST] further in than it was put.
      */
     fun fit(turning: Boolean, tilting: Boolean, w: Double, h: Double, pictureW: Double, pictureH: Double, at: PhotoPlace = PhotoPlace()): Fit {
-        val still = pose(1.0, 0.0, 0.0, 0.0, tilting)
-        val cover = max(w / pictureW, h / pictureH) * still.scale
-        val scale = max(cover * at.zoom, place(still, if (turning) 0.0 else null, w, h, pictureW, pictureH).scale)
-        val put = at.copy(zoom = scale / cover).fitted(pictureW, pictureH, w * still.scale, h * still.scale)
-        val spare = (minOf(put.x, 1 - put.x) * pictureW * scale / w - still.scale / 2).coerceIn(TURN_LEAST, TURN_MOST)
-        val across = w * (still.scale + if (turning) 2 * spare else 0.0)
-        return Fit(scale, ceil(minOf(across, pictureW * scale) - 1e-6).toInt(), ceil(minOf(h * still.scale, pictureH * scale) - 1e-6).toInt())
+        val still = pose(1.0, 0.0, 0.0, 0.0, tilting).scale
+        val down = h * still
+        val whole = at.copy(zoom = 1.0)
+        val cover = whole.scale(pictureW, pictureH, w * still, down)
+        val scale = max(cover * at.zoom, whole.scale(pictureW, pictureH, w * (still + if (turning) 2 * TURN_LEAST else 0.0), down))
+        if (!turning) return Fit(scale, ceil(w * still - 1e-6).toInt(), ceil(down - 1e-6).toInt())
+        val put = at.copy(zoom = scale / cover).fitted(pictureW, pictureH, w * still, down)
+        // How wide a level strip around its place can be before a corner of it is off the photo, which may be turned.
+        val (cos, sin) = at.bearing.let { (c, s) -> abs(c) to abs(s) }
+        val sides = if (cos == 0.0) Double.MAX_VALUE else (2 * minOf(put.x, 1 - put.x) * pictureW * scale - sin * down) / cos
+        val ends = if (sin == 0.0) Double.MAX_VALUE else (2 * minOf(put.y, 1 - put.y) * pictureH * scale - cos * down) / sin
+        val spare = ((minOf(sides, ends) / w - still) / 2).coerceIn(TURN_LEAST, TURN_MOST)
+        return Fit(scale, ceil(w * (still + 2 * spare) - 1e-6).toInt(), ceil(down - 1e-6).toInt())
     }
 
     /**

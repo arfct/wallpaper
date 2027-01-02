@@ -345,7 +345,7 @@ function show() {
   if (selected) showEffect(selected);
   else showColors();
   $('#colors').hidden = Boolean(selected) || bare;
-  surface.hidden = !selected || bare;
+  surface.hidden = !selected || !editor.has(selected) || bare;
 
   drawing.show({
     spec: editor.look,
@@ -417,8 +417,18 @@ function showEffect(effect: Effect) {
   const { spec, photoPlace } = editor;
   const { texture, curve, reflect } = spec;
   // Only a texture blurs the photo.
-  sliders.blur.show(editor.blur, !texture);
-  $('#blur').title = texture ? '' : 'Blur needs a texture';
+  const photo = editor.has('photo');
+  sliders.blur.show(editor.blur);
+  sliders.blur.disable(!texture || !photo);
+  $('#blur').title = texture || !photo ? '' : 'Blur needs a texture';
+  // What is off keeps its row, for its switch.
+  const on = editor.has(effect);
+  $<HTMLInputElement>(`[data-switch=${effect}]`).checked = on;
+  for (const slider of [sliders.depth, sliders.size]) slider.disable(!texture);
+  sliders.curve.disable(!curve);
+  sliders.highlight.disable(reflect === undefined);
+  kind.disabled = !texture;
+  axis.disabled = !curve;
   if (texture) {
     kind.value = texture.kind;
     sliders.depth.show(texture.depth);
@@ -439,8 +449,9 @@ function showEffect(effect: Effect) {
     property(lamp, 'top', `${y * laid.preview.h}px`);
     slides('Light', x, says(x, y));
   } else if (effect === 'photo') {
-    const { x, y, zoom } = photoPlace;
-    slides('Photo position', x, `${says(x, y)}, ${percent(zoom)} size`);
+    const { x, y, zoom, turn } = photoPlace;
+    const turned = turn ? `, turned ${Math.round(turn)}°`.replace('-', '−') : '';
+    slides('Photo position', x, `${says(x, y)}, ${percent(zoom)} size${turned}`);
   } else {
     for (const name of ['role', 'tabindex', 'aria-label', 'aria-valuenow', 'aria-valuetext']) {
       surface.removeAttribute(name);
@@ -680,22 +691,31 @@ document.addEventListener('paste', (e) => {
 for (const [name, button] of Object.entries(effects)) {
   const effect = name === 'color' ? undefined : (name as Effect);
   button.addEventListener('click', () => {
-    if (effect === 'photo' && !editor.has('photo')) return file.click();
     if (effect) editor.add(effect);
     else picked = true;
+    if (effect === 'photo' && !editor.has('photo')) return file.click();
     selected = effect;
     ask();
   });
 }
-for (const button of $$('[data-remove]')) {
-  button.addEventListener('click', () => {
-    editor.remove(button.dataset.remove as Effect);
-    selected = undefined;
-    // Its row goes, and the focus would with it.
-    effects.color.focus({ focusVisible: button.matches(':focus-visible') } as FocusOptions);
-    ask();
-  });
+for (const input of $$('[data-switch]') as HTMLInputElement[]) {
+  const effect = input.dataset.switch as Effect;
+  input.addEventListener(
+    'change',
+    change(() => (input.checked ? editor.add(effect) : editor.remove(effect))),
+  );
 }
+$('#reset').addEventListener(
+  'click',
+  change(() => {
+    // An image on its way belongs to the wallpaper that goes.
+    loads++;
+    coming = undefined;
+    editor = new Editor(read(FIRST) as Spec);
+    selected = undefined;
+    picked = true;
+  }),
+);
 kind.addEventListener(
   'change',
   change(() => editor.changeTexture({ kind: kind.value as Kind })),

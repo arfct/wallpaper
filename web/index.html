@@ -50,6 +50,7 @@
           <select id="screen" class="absolute inset-0 cursor-pointer appearance-none opacity-0" aria-label="Picture size"></select>
         </label>
         <button id="get" class="round" type="button" popovertarget="stores" title="Get the App" aria-label="Get the App"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M280-40q-33 0-56.5-23.5T200-120v-720q0-33 23.5-56.5T280-920h400q33 0 56.5 23.5T760-840v124q18 7 29 22t11 34v80q0 19-11 34t-29 22v404q0 33-23.5 56.5T680-40H280Zm0-80h400v-720H280v720Zm0 0v-720 720Zm200-200 160-160-56-56-64 62v-166h-80v166l-64-62-56 56 160 160Z" /></svg></button>
+        <button id="restart" class="round" type="button" popovertarget="resetting" title="Reset Wallpaper" aria-label="Reset Wallpaper"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M440-122q-121-15-200.5-105.5T160-440q0-66 26-126.5T260-672l57 57q-38 34-57.5 79T240-440q0 88 56 155.5T440-202v80Zm80 0v-80q87-16 143.5-83T720-440q0-100-70-170t-170-70h-3l44 44-56 56-140-140 140-140 56 56-44 44h3q134 0 227 93t93 227q0 121-79.5 211.5T520-122Z" /></svg></button>
         <!-- Shown once Revision, the feedback sheet it opens, has loaded. -->
         <button id="feedback" class="round" type="button" title="Send Feedback" aria-label="Send Feedback" hidden><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M480-360q17 0 28.5-11.5T520-400q0-17-11.5-28.5T480-440q-17 0-28.5 11.5T440-400q0 17 11.5 28.5T480-360Zm-40-160h80v-240h-80v240ZM80-80v-720q0-33 23.5-56.5T160-880h640q33 0 56.5 23.5T880-800v480q0 33-23.5 56.5T800-240H240L80-80Zm126-240h594v-480H160v525l46-45Zm-46 0v-480 480Z" /></svg></button>
       </div>
@@ -70,30 +71,32 @@
             <label class="menu"><span class="sr-only">Blend</span><select id="blend"></select></label>
             <div class="slider" data-slider="strength"><input type="range" min="0" max="1" step="0.01" aria-label="Photo strength" /></div>
           <span class="value" aria-hidden="true"></span>
-            <span class="w-7.5"></span>
+            <span class="w-11 flex-none"></span>
           </div>
           <div class="row" data-row="photo" hidden>
             <button id="replace" class="choice" type="button"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h640q33 0 56.5 23.5T880-720v480q0 33-23.5 56.5T800-160H160Zm0-80h640v-480H160v480Zm80-80h480L570-520 450-360l-90-120-120 160Zm-80 80v-480 480Z" /></svg>Choose Image…</button>
             <span class="flex-1"></span>
-            <button class="icon" data-remove="photo" type="button" title="Remove Image" aria-label="Remove Image"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M200-440v-80h560v80H200Z" /></svg></button>
+            <!-- biome-ignore lint/a11y/useAriaPropsForRole: a checkbox says itself whether it is checked -->
+            <input class="switch" data-switch="photo" type="checkbox" role="switch" aria-label="Image" />
           </div>
           <div id="blur" class="row" data-row="photo" hidden>
             <span>Blur</span>
             <div class="slider" data-slider="blur"><input type="range" min="0" max="2" step="0.01" aria-label="Image blur" /></div>
           <span class="value" aria-hidden="true"></span>
-            <span class="w-7.5"></span>
+            <span class="w-11 flex-none"></span>
           </div>
           <div class="row" data-row="texture" hidden>
             <label class="menu"><span class="sr-only">Texture</span><select id="kind"></select></label>
             <div class="slider" data-slider="depth"><input type="range" min="0" max="1" step="0.01" aria-label="Texture depth" /></div>
           <span class="value" aria-hidden="true"></span>
-            <button class="icon" data-remove="texture" type="button" title="Remove Texture" aria-label="Remove Texture"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M200-440v-80h560v80H200Z" /></svg></button>
+            <!-- biome-ignore lint/a11y/useAriaPropsForRole: a checkbox says itself whether it is checked -->
+            <input class="switch" data-switch="texture" type="checkbox" role="switch" aria-label="Texture" />
           </div>
           <div class="row" data-row="texture" hidden>
             <span>Size</span>
             <div class="slider" data-slider="size"><input type="range" min="0.5" max="2" step="0.01" aria-label="Texture size" /></div>
           <span class="value" aria-hidden="true"></span>
-            <span class="w-7.5"></span>
+            <span class="w-11 flex-none"></span>
           </div>
           <div class="row" data-row="curve" hidden>
             <label class="menu"><span class="sr-only">Bend</span><select id="axis">
@@ -104,13 +107,15 @@
               </select></label>
             <div class="slider" data-slider="curve"><input type="range" min="-1" max="1" step="0.01" aria-label="Curve amount" /></div>
           <span class="value" aria-hidden="true"></span>
-            <button class="icon" data-remove="curve" type="button" title="Remove Bend" aria-label="Remove Bend"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M200-440v-80h560v80H200Z" /></svg></button>
+            <!-- biome-ignore lint/a11y/useAriaPropsForRole: a checkbox says itself whether it is checked -->
+            <input class="switch" data-switch="curve" type="checkbox" role="switch" aria-label="Bend" />
           </div>
           <div class="row" data-row="highlight" hidden>
             <span>Highlight</span>
             <div class="slider" data-slider="highlight"><input type="range" min="0" max="1" step="0.01" aria-label="Highlight strength" /></div>
           <span class="value" aria-hidden="true"></span>
-            <button class="icon" data-remove="highlight" type="button" title="Remove Lighting" aria-label="Remove Lighting"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M200-440v-80h560v80H200Z" /></svg></button>
+            <!-- biome-ignore lint/a11y/useAriaPropsForRole: a checkbox says itself whether it is checked -->
+            <input class="switch" data-switch="highlight" type="checkbox" role="switch" aria-label="Lighting" />
           </div>
         </div>
         <div class="h-px bg-white/25"></div>
@@ -171,6 +176,12 @@
       <!-- https://apps.apple.com/app/id6853150773 once the app is there. -->
       <a class="store" href="https://testflight.apple.com/join/cFj1AHVS" target="_blank" rel="noopener">iOS →<span>TestFlight</span></a>
       <a class="store" href="https://play.google.com/store/apps/details?id=com.artifact.wallpaper" target="_blank" rel="noopener">Android →<span>Play Store testing</span></a>
+    </div>
+    <div id="resetting" class="m-auto w-[min(300px,100%-32px)] flex-col gap-2 rounded-continuous-[28px] bg-sheet p-5 text-center text-white backdrop-blur-[30px] backdrop-saturate-160 open:flex" popover role="dialog" aria-labelledby="resetting-title">
+      <h2 id="resetting-title" class="font-semibold">Reset Wallpaper?</h2>
+      <p class="mb-2">The colors, image and effects go back to how they started.</p>
+      <button id="reset" class="choice w-full justify-center" type="button" popovertarget="resetting" popovertargetaction="hide">Reset</button>
+      <button class="choice w-full justify-center" type="button" popovertarget="resetting" popovertargetaction="hide">Cancel</button>
     </div>
     <p id="problem" class="pointer-events-none fixed top-[max(16px,env(safe-area-inset-top))] left-1/2 max-w-[min(480px,100%-32px)] -translate-x-1/2 rounded-continuous-[22px] bg-sheet px-4.5 py-3 text-center backdrop-blur-[30px]" role="alert" hidden></p>
     <i id="insets" class="invisible fixed pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]"></i>

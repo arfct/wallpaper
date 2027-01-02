@@ -63,8 +63,11 @@ export class Slider {
     this.follow();
   }
 
-  show(value: number, off = false) {
+  disable(off: boolean) {
     this.input.disabled = off;
+  }
+
+  show(value: number) {
     if (value === this.value) return;
     this.value = value;
     const { min, max } = this.range;
